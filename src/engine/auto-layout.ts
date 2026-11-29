@@ -1314,8 +1314,13 @@ export function upgradeLegacyTwoColumnSefer(
     // already trained: bring an earlier version up to date (v2: a blank
     // line between paragraphs), keeping everything else as it is
     const v = settings.pageElements?.twoColumnSeferVersion ?? 1;
-    if (v >= 3) return null;
+    if (v >= 4) return null;
     let next = settings;
+    if (v >= 3) {
+      // v4: columns 8 mm apart (the user)
+      next = DesignSettingsEngine.updateColumnSettings(next, { columnGapPt: 22.68 }, 'ai');
+      return DesignSettingsEngine.updatePageElementsSettings(next, { twoColumnSeferVersion: 4 }, 'ai');
+    }
     if (v < 2) next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'main_source', { spaceAfterPt: settings.roleStyles.main_source.paragraph.leadingPt || 16.5 }, 'ai');
     // v3: chalon second-line indent, first word bold and a little larger,
     // short last line centred, columns a little further apart
@@ -1326,8 +1331,8 @@ export function upgradeLegacyTwoColumnSefer(
       chalonIndentPt: 18,
       lastLineAlignment: 'center',
     }, 'ai');
-    next = DesignSettingsEngine.updateColumnSettings(next, { columnGapPt: 18 }, 'ai');
-    next = DesignSettingsEngine.updatePageElementsSettings(next, { twoColumnSeferVersion: 3 }, 'ai');
+    next = DesignSettingsEngine.updateColumnSettings(next, { columnGapPt: 22.68 }, 'ai');
+    next = DesignSettingsEngine.updatePageElementsSettings(next, { twoColumnSeferVersion: 4 }, 'ai');
     return next;
   }
   if (settings.pageElements?.splitTitleHeader !== undefined) return null; // the user's own choice

@@ -146,7 +146,7 @@ check('the opening words are bold square letters', openers.length > 0 && openers
   check('chalon: the second line of every paragraph is indented', second > 0 && secondOk === second, `${secondOk}/${second}`);
   check('a short last line is centred under its paragraph', last > 0 && lastOk === last, `${lastOk}/${last}`);
   check('the first word (only) is bold and a little larger, square letters', firsts > 0 && firstOk === firsts, `${firstOk}/${firsts}`);
-  check('the columns are 18 pt apart', settings.columns.columnGapPt === 18, String(settings.columns.columnGapPt));
+  check('the columns are 8 mm apart', Math.abs(settings.columns.columnGapPt - 22.68) < 0.1, String(settings.columns.columnGapPt));
 }
 check('no first-line indent', bodyLines.every(l => !(l.firstLineIndentPt ?? 0)));
 

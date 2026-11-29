@@ -1194,8 +1194,8 @@ export function applyGenreTypography(recipeId: string, settings: ProfessionalDes
       );
       next = DesignSettingsEngine.updateRoleCharacterStyle(next, 'heading', { fontFamily: 'Frank Ruhl Libre', isBold: true, fontSizePt: Math.round(bodyPt * 1.35 * 10) / 10, textColor: '#1E1B18' }, 'ai');
       next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'heading', { alignment: 'center', spaceBeforePt: Math.round(bodyPt * 0.6), spaceAfterPt: Math.round(bodyPt * 0.3) }, 'ai');
-      next = DesignSettingsEngine.updateColumnSettings(next, { columnCount: 2, columnGapPt: 18, headingsInColumn: true }, 'ai');
-      next = DesignSettingsEngine.updatePageElementsSettings(next, { catchword: true, splitTitleHeader: true, headerScale: 1.6, showRunningHeader: true, twoColumnSeferVersion: 3 }, 'ai');
+      next = DesignSettingsEngine.updateColumnSettings(next, { columnCount: 2, columnGapPt: 22.68 /* 8 mm (the user) */, headingsInColumn: true }, 'ai');
+      next = DesignSettingsEngine.updatePageElementsSettings(next, { catchword: true, splitTitleHeader: true, headerScale: 1.6, showRunningHeader: true, twoColumnSeferVersion: 4 }, 'ai');
       // the head is in bold square letters (the body is Rashi script)
       if (next.pageElements.runningHeader) {
         next = DesignSettingsEngine.updatePageElementsSettings(next, { runningHeader: { ...next.pageElements.runningHeader, fontFamily: 'Frank Ruhl Libre' } }, 'ai');
