@@ -130,6 +130,24 @@ check('the opening words are bold square letters', openers.length > 0 && openers
   }
   check('a blank line between paragraphs', gaps > 0 && ok === gaps, `${ok}/${gaps}`);
 }
+{
+  // chalon: the second line of every paragraph indented; a short last
+  // line centred; only the first word in the larger bold square letters
+  const all = body.flatMap(lines).filter(l => l.role === 'main_source');
+  const byUnit = new Map<string, TypesetLine[]>();
+  for (const l of all) byUnit.set(l.unitId, [...(byUnit.get(l.unitId) ?? []), l]);
+  let second = 0, secondOk = 0, last = 0, lastOk = 0, firstOk = 0, firsts = 0;
+  for (const ls of byUnit.values()) {
+    if (ls.length >= 2) { second++; if ((ls[1].hangingIndentPt ?? 0) > 10) secondOk++; }
+    if (ls.length >= 2) { last++; if (ls[ls.length - 1].alignment === 'center') lastOk++; }
+    const ws = ls[0].words.filter(w => !w.isSpace);
+    if (ws.length > 2 && !frontIds.has(ls[0].unitId)) { firsts++; if (ws[0].isBold && ws[0].fontFamily === 'Frank Ruhl Libre' && (ws[0].fontSizePt ?? 0) > (ws[2].fontSizePt ?? 0) && ws[1].fontFamily !== 'Frank Ruhl Libre') firstOk++; }
+  }
+  check('chalon: the second line of every paragraph is indented', second > 0 && secondOk === second, `${secondOk}/${second}`);
+  check('a short last line is centred under its paragraph', last > 0 && lastOk === last, `${lastOk}/${last}`);
+  check('the first word (only) is bold and a little larger, square letters', firsts > 0 && firstOk === firsts, `${firstOk}/${firsts}`);
+  check('the columns are 18 pt apart', settings.columns.columnGapPt === 18, String(settings.columns.columnGapPt));
+}
 check('no first-line indent', bodyLines.every(l => !(l.firstLineIndentPt ?? 0)));
 
 const headLines = body.flatMap(lines).filter(l => l.role === 'heading' && !frontIds.has(l.unitId));

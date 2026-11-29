@@ -229,7 +229,9 @@ export class TypesetterEngine {
           ? Boolean(resolvedChar.isBold || (!run.isDibbur && run.isBold) || globalWordIndex < openingBold)
           : Boolean(run.isBold || run.isDibbur);
         if (inOpening && (!effectiveIsBold || globalWordIndex >= 8)) inOpening = false;
-        if (inOpening && openingFace && (run.isBold || globalWordIndex < openingBold)) {
+        // the opening face and size: the paragraph's first word(s) only
+        // (Word's bold run after it stays bold, at the body size)
+        if (inOpening && openingFace && globalWordIndex < Math.max(1, openingBold)) {
           runFontFamily = openingFace;
           if (runFontSizePt && openingScale !== 1) runFontSizePt = Number((runFontSizePt * openingScale).toFixed(2));
           this.shaper.setFontFamily(runFontFamily);
