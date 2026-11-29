@@ -44,7 +44,7 @@ import { planLayoutSwitch } from './engine/layout-transaction';
 // v0.9.0 Part B — Manuscript & Custom Layout Designer: historical layout
 // library + .keter-template.json recipes (Part A's engine).
 import { getRecipeById, resolveHistoricalRecipe } from './engine/historical-layouts';
-import { layoutDisplayLabel } from './engine/layout-presets';
+import { layoutDisplayLabel, startOptionForSetup, START_BOOK_OPTIONS } from './engine/layout-presets';
 import {
   KETER_TEMPLATE_EXTENSION,
   applyGenreTypography,
@@ -123,7 +123,6 @@ import {
 } from './engine/yiddish-sefarim';import { WorkspaceStatusBar } from './components/WorkspaceStatusBar';
 import { UnsavedChangesModal } from './components/UnsavedChangesModal';
 import { NewProjectModal } from './components/NewProjectModal';
-import { LayoutRecipePicker, type LayoutRecipeSelection } from './components/LayoutRecipePicker';
 import { GuidedStepsBar } from './components/GuidedStepsBar';
 import { WelcomeModal, WELCOME_SEEN_KEY } from './components/WelcomeModal';
 import { CommandPalette, PaletteCommand } from './components/CommandPalette';
@@ -423,7 +422,7 @@ export default function App() {
   const [autoLayoutChangeTarget, setAutoLayoutChangeTarget] = useState<BookLayoutType | ''>('');
   // v0.9.9 — the banner picker's latest selection (recipe or plain
   // layout), read when the banner's Apply button is pressed.
-  const bannerSelectionRef = useRef<LayoutRecipeSelection | null>(null);
+  const [bannerOptionId, setBannerOptionId] = useState<string>('shas');
   const [navigatorWidth, setNavigatorWidth] = useState<number>(272);
 
   const [rightDrawerMode, setRightDrawerMode] = useState<RightDrawerMode>(null);
@@ -1790,20 +1789,39 @@ export default function App() {
       nextLayoutType = chosenLayout;
 
       if (mode === 'sample') {
-        if (nextLayoutType === 'single_column') {
-          units = DocxImporter.getSampleMussarSingleColumn();
-        } else if (nextLayoutType === 'two_column') {
-          units = DocxImporter.getSampleShulchanAruchTwoColumn();
-        } else if (nextLayoutType === 'source_top_commentary_bottom') {
-          units = DocxImporter.getSampleMishnahBerurahTopBottom();
-        } else if (nextLayoutType === 'mikraot_gedolot') {
-          units = DocxImporter.getSampleBereishit();
-        } else if (nextLayoutType === 'yiddish_sefer') {
-          // v0.8.0 Part D — Tzenerene-style Yiddish sample.
-          units = DocxImporter.getSampleYiddishSefer();
-        } else {
-          units = DocxImporter.getSampleBerakhot();
-          links = DEFAULT_BERAKHOT_LINKS;
+        // v0.10.34 — each book type gets its own sample text.
+        switch (startOptionForSetup(chosen ?? { baseLayout: nextLayoutType }).id) {
+          case 'chumash':
+            units = DocxImporter.getSampleBereishit();
+            break;
+          case 'mishnayos':
+            units = DocxImporter.getSampleMishnayot();
+            break;
+          case 'halacha':
+            units = DocxImporter.getSampleShulchanAruchTwoColumn();
+            break;
+          case 'source_top_commentary_bottom':
+            units = DocxImporter.getSampleMishnahBerurahTopBottom();
+            break;
+          case 'two_column':
+            units = DocxImporter.getSampleChassidicTwoColumn();
+            break;
+          case 'siddur':
+            units = DocxImporter.getSampleSiddur();
+            break;
+          case 'classic':
+          case 'single_column':
+            units = DocxImporter.getSampleMussarSingleColumn();
+            break;
+          default:
+            if (nextLayoutType === 'yiddish_sefer') {
+              units = DocxImporter.getSampleYiddishSefer();
+            } else if (nextLayoutType === 'mikraot_gedolot') {
+              units = DocxImporter.getSampleBereishit();
+            } else {
+              units = DocxImporter.getSampleBerakhot();
+              links = DEFAULT_BERAKHOT_LINKS;
+            }
         }
       }
 
@@ -1824,7 +1842,9 @@ export default function App() {
       // OFF for wizard books only) is gone.
       const chosenRecipeId = chosen?.archetypeId
         ? getArchetypeById(chosen.archetypeId)?.recipeId
-        : chosen?.recipeId;
+        : chosen?.recipeId
+          // the "two balanced columns" card is the trained two-column sefer design
+          ?? (nextLayoutType === 'two_column' ? twoColumnRecipeFor(undefined) : undefined);
       if (chosenRecipeId && newSnapshot.designSettings) {
         const switched = DesignSettingsEngine.updateLayoutSettings(
           newSnapshot.designSettings,
@@ -2204,6 +2224,31 @@ export default function App() {
       recipe,
       `${t('הוחלה תבנית היסטורית')}: ${lang === 'en' ? recipe.metadata.name : (recipe.metadata.nameHe ?? recipe.metadata.name)}`
     );
+  };
+
+  // v0.10.34 — which of the ten book types the open book is.
+  const currentStartOptionId = useMemo(() => {
+    const recipeId = designSettings.layout?.customLayout?.activeTemplateId;
+    const recipe = recipeId ? getRecipeById(recipeId) : undefined;
+    const base: BookLayoutType = layoutType === 'custom_layout' && recipe?.baseLayout ? recipe.baseLayout : layoutType;
+    return startOptionForSetup({ baseLayout: base, ...(recipe ? { recipeId } : {}) }).id;
+  }, [designSettings.layout?.customLayout?.activeTemplateId, layoutType]);
+  useEffect(() => {
+    if (autoLayoutNotice) setBannerOptionId(currentStartOptionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLayoutNotice]);
+
+  /**
+   * v0.10.34 — switch the open book to one of the ten book types (the
+   * same list as the start screen). A type with a calibrated recipe
+   * applies it; the rest switch the layout (two balanced columns lands
+   * on the trained two-column sefer design in handleLayoutTypeChange).
+   */
+  const handleApplyStartOption = (optionId: string) => {
+    const option = START_BOOK_OPTIONS.find(o => o.id === optionId);
+    if (!option) return;
+    if (option.recipeId) handleApplyHistoricalRecipe(option.recipeId);
+    else handleLayoutTypeChange(option.baseLayout);
   };
 
   /** Apply an already-parsed recipe (template import path). */
@@ -3797,6 +3842,8 @@ export default function App() {
         isModified={isDirty}
         layoutType={layoutType}
         onLayoutTypeChange={handleLayoutTypeChange}
+        currentStartOptionId={currentStartOptionId}
+        onStartOptionChange={handleApplyStartOption}
         layoutDisplayName={layoutDisplayLabel(designSettings, lang)}
         currentPage={safePageIndex + 1}
         totalPages={totalPages}
@@ -3928,9 +3975,11 @@ export default function App() {
           // an inline form, so the guard runs at create time instead).
           // 'sample' is this screen's old inline-wizard default, kept
           // as the form's initialMode.
-          onCreateNewProject={(title, nextLayout, mode) => {
+          onCreateNewProject={(title, nextLayout, mode, setup) => {
             runWithUnsavedChangesGuard(t("יצירת פרויקט חדש"), () => {
-              handleCreateNewProject(title, nextLayout, mode);
+              // the chosen book type travels with it (it was dropped, so
+              // every sample opened as the base layout's generic text)
+              handleCreateNewProject(title, nextLayout, mode, setup);
             });
           }}
           onOpenDocxImport={handleRequestOpenDocx}
@@ -4067,26 +4116,21 @@ export default function App() {
                     recipe path as everywhere else. A recipe choice applies
                     through handleApplyHistoricalRecipe (single id-based
                     applier); a plain layout through handleLayoutTypeChange. */}
-                <LayoutRecipePicker
-                  key={`${autoLayoutNotice.recipeId}|${autoLayoutChangeTarget}`}
-                  initialRecipeId={autoLayoutNotice.recipeId || undefined}
-                  initialLayout={autoLayoutChangeTarget}
-                  lang={lang}
+                <select
+                  data-testid="auto-layout-change-select"
+                  value={bannerOptionId}
+                  onChange={e => setBannerOptionId(e.target.value)}
                   title={t("בחר תבנית עימוד אחרת")}
-                  onSelectionChange={sel => { bannerSelectionRef.current = sel; }}
-                />
+                  className="px-2 py-1 rounded-md bg-stone-900 border border-stone-600 text-stone-100"
+                >
+                  {START_BOOK_OPTIONS.map(o => (
+                    <option key={o.id} value={o.id}>{lang === 'en' ? o.labelEn : o.labelHe}</option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={() => {
-                    const sel = bannerSelectionRef.current;
-                    if (sel?.kind === 'recipe') {
-                      handleApplyHistoricalRecipe(sel.recipeId);
-                    } else if (sel?.kind === 'layout') {
-                      handleLayoutTypeChange(sel.layoutType);
-                    } else if (autoLayoutChangeTarget) {
-                      handleLayoutTypeChange(autoLayoutChangeTarget);
-                    }
-                    bannerSelectionRef.current = null;
+                    handleApplyStartOption(bannerOptionId);
                     setAutoLayoutNotice(null);
                   }}
                   className="px-3 py-1 rounded-md bg-amber-700 hover:bg-amber-600 text-white font-semibold"

@@ -437,7 +437,7 @@ console.log('§E  photo-recipe geometry + tier placement');
   check('siddur: marginal strip at the outer (right) edge', !!marginal && approx(marginal.xPct, 90) && approx(marginal.widthPct, 10));
   check('siddur: running header is a rule, not a box', !boxes.some(b => b.role === 'header'));
   const settings = applyRecipeToSettings(recipe, DesignSettingsEngine.createDefaultSettings({}));
-  check('siddur: centred running header “מנחה לשבת”', settings.pageElements.runningHeader.centerText === 'מנחה לשבת' && settings.pageElements.runningHeader.alignment === 'center');
+  check('siddur: centred running header (automatic text)', settings.pageElements.runningHeader.centerText === '' && settings.pageElements.runningHeader.alignment === 'center');
   check('siddur: folio numbers at the outer top corners', settings.pageLayout.pageNumberPosition === 'top_outside' && settings.pageElements.folioNumberPosition === 'top_outside');
   check('siddur: plain-number folios, no דף prefix', settings.pageElements.pageNumberStyle === 'numbers' && settings.pageElements.showDafPrefix === false);
   const units: ContentUnit[] = [

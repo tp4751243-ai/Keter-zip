@@ -513,3 +513,38 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     designSettings,
   } as BookTypesetDocument;
 }
+
+/**
+ * v0.10.34 — where the optional rule between the two columns goes: one
+ * vertical run per stretch of column text, broken by anything that spans
+ * the centre (a book title, a full-width front-matter page). Content
+ * coordinates (pt); the rule is at x = contentWidth / 2.
+ */
+export function columnRuleSegments(
+  lines: ReadonlyArray<{ xLeft?: number; xRight?: number; yBaseline: number; ascent: number; descent: number; text?: string }>,
+  contentWidth: number
+): Array<{ top: number; bottom: number }> {
+  const mid = contentWidth / 2;
+  const placed = lines
+    .filter(l => l.xLeft !== undefined && l.xRight !== undefined)
+    .sort((a, b) => a.yBaseline - b.yBaseline);
+  const out: Array<{ top: number; bottom: number }> = [];
+  let cur: { top: number; bottom: number; left: boolean; right: boolean } | null = null;
+  const close = () => {
+    if (cur && cur.left && cur.right) out.push({ top: cur.top, bottom: cur.bottom });
+    cur = null;
+  };
+  for (const l of placed) {
+    const top = l.yBaseline - l.ascent;
+    const bottom = l.yBaseline + l.descent;
+    const crosses = l.xLeft! < mid - 1 && l.xRight! > mid + 1;
+    if (crosses) { close(); continue; }
+    if (!cur) cur = { top, bottom, left: false, right: false };
+    cur.top = Math.min(cur.top, top);
+    cur.bottom = Math.max(cur.bottom, bottom);
+    if (l.xRight! <= mid + 1) cur.left = true;
+    else cur.right = true;
+  }
+  close();
+  return out;
+}

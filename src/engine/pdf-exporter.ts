@@ -5,6 +5,7 @@
  * typography with full Nikud, Taamim, Noto Rashi Hebrew font, and mathematical word spacing justification.
  */
 
+import { columnRuleSegments } from './prose-columns';
 import { isTalmudFolio } from './sefer-type';
 import { jsPDF } from 'jspdf';
 import {
@@ -2543,15 +2544,16 @@ export class PdfExporter {
 
     // 4. Layout-Specific Decorative Rules (Two-Column / Top-Bottom)
     // two columns: no rule between them (no lines on the page)
-    if ((page.designSettings?.columns as { columnRule?: boolean } | undefined)?.columnRule === true && layoutType === 'two_column' && column2Lines && column2Lines.length > 0) {
-      const colGutter = page.designSettings?.columns?.columnGapPt ?? 16.0;
-      const colW = (contentW - colGutter) / 2.0;
+    if ((page.designSettings?.columns as { columnRule?: boolean } | undefined)?.columnRule === true && layoutType === 'two_column') {
+      const divX = mLeft + contentW / 2;
       ctx.strokeStyle = '#D8CFC2';
       ctx.lineWidth = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(mRight - colW - colGutter / 2, mTop);
-      ctx.lineTo(mRight - colW - colGutter / 2, mBottom - 10);
-      ctx.stroke();
+      for (const seg of columnRuleSegments([...page.sourceLines, ...(column2Lines ?? [])], contentW)) {
+        ctx.beginPath();
+        ctx.moveTo(divX, mTop + seg.top);
+        ctx.lineTo(divX, mTop + seg.bottom);
+        ctx.stroke();
+      }
     } else if (layoutType === 'source_top_commentary_bottom') {
       const divY = mTop + (dividerY || contentH * 0.44);
       ctx.strokeStyle = '#8B2500';
@@ -3009,14 +3011,14 @@ export class PdfExporter {
 
     // 4. Layout-Specific Decorative Vector Rules (Two-Column / Top-Bottom)
     // two columns: no rule between them (no lines on the page)
-    if ((page.designSettings?.columns as { columnRule?: boolean } | undefined)?.columnRule === true && layoutType === 'two_column' && column2Lines && column2Lines.length > 0) {
-      const colGutter = page.designSettings?.columns?.columnGapPt ?? 16.0;
-      const colW = (contentW - colGutter) / 2.0;
-      const divX = mRight - colW - colGutter / 2;
+    if ((page.designSettings?.columns as { columnRule?: boolean } | undefined)?.columnRule === true && layoutType === 'two_column') {
+      const divX = mLeft + contentW / 2;
       const divRgb = grgb(216, 207, 194);
       doc.setDrawColor(divRgb[0], divRgb[1], divRgb[2]);
       doc.setLineWidth(0.5);
-      doc.line(divX, mTop, divX, mBottom - 10);
+      for (const seg of columnRuleSegments([...page.sourceLines, ...(column2Lines ?? [])], contentW)) {
+        doc.line(divX, mTop + seg.top, divX, mTop + seg.bottom);
+      }
     } else if (layoutType === 'source_top_commentary_bottom') {
       const divY = mTop + (dividerY || contentH * 0.44);
       const srcDivRgb = grgb(139, 37, 0);

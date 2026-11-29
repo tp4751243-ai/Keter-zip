@@ -18,20 +18,14 @@ import {
   defaultBoxesForBaseLayout,
 } from '../engine/custom-layout-engine';
 import {
-  getHistoricalLayoutLibrary,
-  getRecipeById,
   HistoricalLayoutSummary,
 } from '../engine/historical-layouts';
-import { CORE_START_LAYOUTS } from '../engine/layout-presets';
+import { START_BOOK_OPTIONS, startOptionForSetup, type StartBookOption } from '../engine/layout-presets';
 // v0.9.8 Phase 1 — Sefer Wizard Step 1: archetype presets. An archetype
 // is a SELECTION of an existing core layout / historical recipe (see
 // engine/sefer-wizard.ts) — never a parallel preset table.
 import {
-  SEFER_ARCHETYPES,
   getArchetypeById,
-  archetypeDefaultsSummary,
-  archetypeLabel,
-  archetypeDescription,
   type ChosenSetup,
   type SeferArchetypeId,
 } from '../engine/sefer-wizard';
@@ -210,7 +204,6 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   // state below (no second form state); clearing it (picking a core
   // card directly) clears the pick.
   const [archetypeId, setArchetypeId] = useState<SeferArchetypeId | null>(null);
-  const selectedArchetype = getArchetypeById(archetypeId);
   const pickArchetype = (id: SeferArchetypeId | null) => {
     setArchetypeId(id);
     onArchetypeChange?.(id);
@@ -228,6 +221,21 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   // id is saved (pending seam) on submit and App applies it to the fresh
   // project. Clearing the pick (choosing a base preset) clears it.
   const [historicalRecipeId, setHistoricalRecipeId] = useState<string | null>(null);
+  // v0.10.34 — the ONE start-list card shown as selected.
+  const [optionId, setOptionId] = useState<string>(
+    () => startOptionForSetup({ baseLayout: initialLayout }).id
+  );
+  const pickOption = (option: StartBookOption) => {
+    setOptionId(option.id);
+    if (option.archetypeId) {
+      pickArchetype(option.archetypeId);
+      return;
+    }
+    setSelectedLayout(option.baseLayout);
+    setHistoricalRecipeId(option.recipeId ?? null);
+    setArchetypeId(null);
+    onArchetypeChange?.(null);
+  };
   // v0.5.0 Part C — Module 3: boxes drawn for a custom layout (saved to
   // the pending-template store on submit; see REPORT.md).
   const [customBaseLayout, setCustomBaseLayout] = useState<BookLayoutType>('rav_text');
@@ -296,118 +304,32 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         />
       </div>
 
-      {/* v0.9.8 Phase 1 — Wizard Step 1: archetype presets. Five cards;
-          each one MAPS ONTO the existing core layout / historical recipe
-          below (a preset is a selection + its calibrated defaults, not
-          a new preset table): picking one selects that core card and
-          that recipe in the existing state, and notifies the parent so
-          the DOCX hub (Step 2, on Home) can tailor its slots. Picking a
-          core card directly clears the archetype. */}
+      {/* v0.10.34 — ONE book-type list (START_BOOK_OPTIONS, 10 cards,
+          no doubles): the calibrated wizard archetypes and the base
+          layouts in a single grid. An archetype card selects its mapped
+          layout + recipe; the rest select a base layout (or the Siddur
+          recipe). Everything stays changeable afterwards in the editor. */}
       <div className="space-y-2">
         <label className="block font-semibold text-[var(--ui-text-secondary)]">
-          {t("סוג הספר — אשף ספר חדש (שלב 1 מתוך 3)")}
-        </label>
-        <div
-          data-testid={`${testId}-wizard-archetypes`}
-          className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-        >
-          {SEFER_ARCHETYPES.map(archetype => {
-            const isSelected = archetypeId === archetype.id;
-            return (
-              <button
-                key={archetype.id}
-                type="button"
-                data-testid={`${testId}-wizard-archetype-${archetype.id}`}
-                onClick={() => pickArchetype(isSelected ? null : archetype.id)}
-                className={`flex items-start gap-3 p-3 rounded-xl border text-start transition-all ${
-                  isSelected
-                    ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-selected-border)] text-[var(--ui-selected-text)] shadow-2xs'
-                    : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-                }`}
-              >
-                <div
-                  className={`p-2 rounded-lg shrink-0 ${
-                    isSelected
-                      ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
-                      : 'bg-[var(--ui-surface)] border border-[var(--ui-border)] text-[var(--ui-text-secondary)]'
-                  }`}
-                >
-                  <Scroll className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-xs flex items-center justify-between">
-                    <span>{archetypeLabel(archetype, lang)}</span>
-                    {isSelected && (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ui-accent)] shrink-0" />
-                    )}
-                  </div>
-                  <p className="text-[11px] text-[var(--ui-text-secondary)] mt-1 leading-relaxed">
-                    {archetypeDescription(archetype, lang)}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-        {selectedArchetype && (
-          <div className="space-y-1">
-            <p className="text-[11px] text-[var(--ui-text-secondary)] leading-snug">
-              {t("תבנית מכוילת: גודל הדף, השוליים והגופנים נקבעו מראש — אפשר לשנות הכול אחר כך בעיצוב.")}
-            </p>
-            {/* Technical numbers stay one click away, not in the label. */}
-            <details className="text-[11px] text-[var(--ui-text-muted)]">
-              <summary className="cursor-pointer hover:text-[var(--ui-text-secondary)]">{t("פרטים נוספים")}</summary>
-              <p className="mt-1 leading-snug">
-                {selectedArchetype.recipeId
-                  ? `${selectedArchetype.recipeId} — ${archetypeDefaultsSummary(selectedArchetype)}`
-                  : t("טור יחיד — ברירות המחדל של התוכנה (Frank Ruhl Libre 14.5pt)")}
-              </p>
-            </details>
-          </div>
-        )}
-      </div>
-
-      {/* v0.9.7 — Layout Type Selection: the ONE shared core list
-          (CORE_START_LAYOUTS in layout-presets.ts): exactly 11 cards
-          in ONE grid — the 7 base layouts + the 4 promoted historical
-          recipes. The full historical library in shelves is GONE from
-          this form (it overwhelmed the start screen, user photos
-          2026-11-12); every recipe still lives in the unified library
-          and stays pickable post-creation in the Design / Page design
-          pickers. One-line descriptions only — the recipes' paragraph
-          descriptions are NOT reused here. */}
-      <div className="space-y-2">
-        <label className="block font-semibold text-[var(--ui-text-secondary)]">
-          {t("מתכונת עימוד (Book Layout)")}
+          {t("סוג הספר ומתכונת העימוד")}
         </label>
         <div
           data-testid={`${testId}-core-layouts`}
           className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
         >
-          {CORE_START_LAYOUTS.map((option) => {
-            const isRecipe = option.kind === 'recipe';
-            const isSelected = isRecipe
-              ? historicalRecipeId === option.id
-              : selectedLayout === option.baseLayout && !historicalRecipeId;
+          {START_BOOK_OPTIONS.map((option) => {
+            const isSelected = optionId === option.id;
+            const tid = option.archetypeId
+              ? `${testId}-wizard-archetype-${option.archetypeId}`
+              : option.recipeId
+                ? `${testId}-recipe-${option.recipeId}`
+                : `${testId}-layout-${option.id}`;
             return (
               <button
                 key={option.id}
                 type="button"
-                data-testid={`${testId}-${isRecipe ? 'recipe' : 'layout'}-${option.id}`}
-                onClick={() => {
-                  if (isRecipe) {
-                    const recipe = getRecipeById(option.id);
-                    if (!recipe) return;
-                    if (recipe.baseLayout) setSelectedLayout(recipe.baseLayout);
-                    setHistoricalRecipeId(option.id);
-                    // A directly-picked recipe is not a wizard archetype.
-                    setArchetypeId(null);
-                    onArchetypeChange?.(null);
-                  } else {
-                    setSelectedLayout(option.baseLayout);
-                    pickArchetype(null);
-                  }
-                }}
+                data-testid={tid}
+                onClick={() => pickOption(option)}
                 className={`flex items-start gap-3 p-3 rounded-xl border text-start transition-all ${
                   isSelected
                     ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-selected-border)] text-[var(--ui-selected-text)] shadow-2xs'
@@ -421,7 +343,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
                       : 'bg-[var(--ui-surface)] border border-[var(--ui-border)] text-[var(--ui-text-secondary)]'
                   }`}
                 >
-                  {isRecipe ? (
+                  {option.archetypeId || option.recipeId ? (
                     <Scroll className="w-4 h-4" />
                   ) : (
                     LAYOUT_PRESET_ICONS[option.baseLayout]
@@ -442,67 +364,9 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
             );
           })}
         </div>
-        {historicalRecipeId && (
-          <p className="text-[11px] text-[var(--ui-text-secondary)] leading-snug">
-            {t('התבנית ההיסטורית תוחל על הספר החדש עם יצירתו — כולל גדלי גופנים ומסגרות.')}
-          </p>
-        )}
-
-        {/* v0.9.9 — the full historical library, back as a collapsed
-            view of the ONE registry (groupHistoricalLibrary over
-            getHistoricalLayoutLibrary, 27 real recipes). Collapsed by
-            default: the v0.9.7 start screen dropped the shelves because
-            they overwhelmed it; a <details> keeps the 11-card grid the
-            first thing the user sees while every recipe stays pickable
-            here, not only post-creation. Picking one selects it exactly
-            like a promoted recipe card above. */}
-        <details className="pt-1">
-          <summary className="cursor-pointer text-[11px] font-semibold text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]">
-            {t("כל התבניות ההיסטוריות (27) — לחצו להצגה")}
-          </summary>
-          <div className="mt-2 space-y-3">
-            {groupHistoricalLibrary(getHistoricalLayoutLibrary()).map(group => (
-              <div key={group.key} className="space-y-1.5">
-                <div className="text-[11px] font-bold text-[var(--ui-text-secondary)]">{group.labelHe}</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {group.entries.map(entry => {
-                    const isSelected = historicalRecipeId === entry.id;
-                    return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        data-testid={`${testId}-shelf-recipe-${entry.id}`}
-                        onClick={() => {
-                          const recipe = getRecipeById(entry.id);
-                          if (!recipe) return;
-                          if (recipe.baseLayout) setSelectedLayout(recipe.baseLayout);
-                          setHistoricalRecipeId(entry.id);
-                          setArchetypeId(null);
-                          onArchetypeChange?.(null);
-                        }}
-                        className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-start transition-all ${
-                          isSelected
-                            ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-selected-border)] text-[var(--ui-selected-text)]'
-                            : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-                        }`}
-                      >
-                        <Scroll className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--ui-text-secondary)]" />
-                        <span className="min-w-0">
-                          <span className="block font-bold text-xs truncate">
-                            {lang === 'he' ? entry.nameHe : entry.nameEn}
-                          </span>
-                          <span className="block text-[11px] text-[var(--ui-text-secondary)] leading-snug">
-                            {lang === 'he' ? entry.descriptionHe : entry.descriptionEn}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </details>
+        <p className="text-[11px] text-[var(--ui-text-secondary)] leading-snug">
+          {t("אפשר לשנות הכול אחר כך בעורך: גופן, גודל, חלון, ריווח, כותרת עליונה ותחתונה.")}
+        </p>
       </div>
 
       {/* v0.5.0 Part C — Module 3: draw the boxes for a custom layout */}
@@ -561,14 +425,14 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
             <div className="font-bold flex items-center justify-between">
               <span className="flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                <span>{t("טקסט תורני לדוגמה (מסכת ברכות דף ב׳)")}</span>
+                <span>{t("טקסט לדוגמה בסוג הספר שנבחר")}</span>
               </span>
               {mode === 'sample' && (
                 <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
               )}
             </div>
             <p className="text-[11px] text-[var(--ui-text-secondary)] mt-1">
-              {t("טוען טקסט מלא של גמרא, רש״י ותוספות לבחינת העימוד והברכיים הדינמיות.")}
+              {t("פותח את הספר עם טקסט לדוגמה המתאים לסוג הספר (גמרא, חומש, משניות, סידור…) כדי לראות את העימוד מיד.")}
             </p>
           </button>
         </div>

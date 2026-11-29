@@ -367,13 +367,17 @@ export function migratePendingChosenSetup(): ChosenSetup | null {
  */
 export function slotArchetypeForStartOption(optionId: string): SeferArchetypeId {
   switch (optionId) {
+    case 'shas':
     case 'rav_text':
       return 'shas';
+    case 'chumash':
     case 'mikraot_gedolot':
     case 'chumash-rishonim':
       return 'chumash';
+    case 'mishnayos':
     case 'mishnah-classic':
       return 'mishnayos';
+    case 'halacha':
     case 'shulchan-aruch':
       return 'halacha';
     default:
@@ -394,13 +398,17 @@ export function slotMatrixForStartOption(optionId: string): WizardSlot[] {
   const archetypeSlots = (id: SeferArchetypeId): WizardSlot[] =>
     [...(getArchetypeById(id)?.slots ?? [])];
   switch (optionId) {
+    case 'shas':
     case 'rav_text':
       return archetypeSlots('shas');
+    case 'chumash':
     case 'mikraot_gedolot':
     case 'chumash-rishonim':
       return archetypeSlots('chumash');
+    case 'mishnayos':
     case 'mishnah-classic':
       return archetypeSlots('mishnayos');
+    case 'halacha':
     case 'shulchan-aruch':
       return archetypeSlots('halacha');
     // Yiddish sefer: Hebrew source (right column) facing Yiddish

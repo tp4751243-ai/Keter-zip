@@ -17,6 +17,7 @@
 import type { BookLayoutType } from '../types/typesetter';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
 import { getHistoricalRecipe } from './historical-layouts';
+import { seferTypeForRecipe } from './sefer-type';
 
 export interface LayoutPresetOption {
   id: BookLayoutType;
@@ -265,3 +266,69 @@ export const CORE_START_LAYOUTS: ReadonlyArray<CoreStartLayoutOption> =
 export const CORE_START_RECIPE_IDS: ReadonlyArray<string> = Object.freeze(
   CORE_START_LAYOUTS.filter(o => o.kind === 'recipe').map(o => o.id)
 );
+
+/**
+ * The ONE list of book types offered when a book is started and when its
+ * layout is changed (the user, 2026-11-29: "one section of selecting,
+ * no doubles"). Five are calibrated archetypes (sefer-wizard.ts); the rest
+ * are base layouts, and the Siddur a recipe.
+ */
+export interface StartBookOption {
+  id: string;
+  /** Wizard archetype (calibrated page, fonts, recipe). */
+  archetypeId?: 'shas' | 'chumash' | 'mishnayos' | 'halacha' | 'classic';
+  baseLayout: BookLayoutType;
+  recipeId?: string;
+  labelHe: string;
+  labelEn: string;
+  subLabelHe: string;
+  subLabelEn: string;
+}
+
+export const START_BOOK_OPTIONS: ReadonlyArray<StartBookOption> = Object.freeze([
+  { id: 'shas', archetypeId: 'shas', baseLayout: 'rav_text', recipeId: 'talmud-bavli', labelHe: 'גמרא — ש״ס וילנא', labelEn: 'Gemara — Vilna Shas', subLabelHe: 'גמרא במרכז, רש״י ותוספות מסביב, דף ועמוד', subLabelEn: 'Gemara in the centre, Rashi and Tosafot around it, daf and amud' },
+  { id: 'chumash', archetypeId: 'chumash', baseLayout: 'mikraot_gedolot', recipeId: 'mikraot-gedolot', labelHe: 'חומש — מקראות גדולות', labelEn: 'Chumash — Mikraot Gedolot', subLabelHe: 'פסוק ותרגום בראש, רש״י ומפרשים מתחת', subLabelEn: 'Verse and Targum on top, Rashi and commentaries below' },
+  { id: 'mishnayos', archetypeId: 'mishnayos', baseLayout: 'single_column', recipeId: 'mishnah-classic', labelHe: 'משניות', labelEn: 'Mishnayot', subLabelHe: 'משנה בראש, ברטנורא מתחתיה', subLabelEn: 'Mishnah on top, Bartenura below it' },
+  { id: 'halacha', archetypeId: 'halacha', baseLayout: 'two_column', recipeId: 'shulchan-aruch', labelHe: 'שולחן ערוך', labelEn: 'Shulchan Aruch', subLabelHe: 'המחבר במרכז, רמ״א והמפרשים מסביב', subLabelEn: 'The Mechaber in the centre, Rema and commentaries around' },
+  { id: 'classic', archetypeId: 'classic', baseLayout: 'single_column', labelHe: 'ספר קלאסי', labelEn: 'Classic sefer', subLabelHe: 'טקסט רץ בטור אחד, הערות שוליים בתחתית', subLabelEn: 'Running text in one column, footnotes at the bottom' },
+  { id: 'source_top_commentary_bottom', baseLayout: 'source_top_commentary_bottom', labelHe: 'מקור עליון + מפרשים', labelEn: 'Upper source + commentaries', subLabelHe: 'רמב״ם / משנה ברורה עם קו מפריד', subLabelEn: 'Rambam / Mishnah Berurah with a divider line' },
+  { id: 'two_column', baseLayout: 'two_column', labelHe: 'שני טורים מאוזנים', labelEn: 'Two balanced columns', subLabelHe: 'ספרי חסידות ומוסר בשני טורים', subLabelEn: 'Chassidut and Mussar sefarim in two columns' },
+  { id: 'single_column', baseLayout: 'single_column', labelHe: 'טקסט רץ · טור יחיד', labelEn: 'Running text · Single column', subLabelHe: 'ספרי מוסר, הלכה, דרוש ושו״ת', subLabelEn: 'Musar, halakha, derush and responsa books' },
+  { id: 'siddur', baseLayout: 'single_column', recipeId: 'siddur', labelHe: 'סידור', labelEn: 'Siddur', subLabelHe: 'תפילה בטור יחיד', subLabelEn: 'Prayer in a single column' },
+  { id: 'custom_layout', baseLayout: 'custom_layout', labelHe: 'פריסה מותאמת אישית', labelEn: 'Custom layout', subLabelHe: 'תיבות טקסט שאתם מציירים', subLabelEn: 'Text boxes you draw' },
+]);
+
+/** The one start option a chosen setup (or an open book) corresponds to. */
+export function startOptionForSetup(setup: {
+  baseLayout: BookLayoutType;
+  recipeId?: string;
+  archetypeId?: string;
+  customLayout?: unknown;
+}): StartBookOption {
+  const byId = (id: string) => START_BOOK_OPTIONS.find(x => x.id === id)!;
+  if (setup.customLayout || setup.baseLayout === 'custom_layout') return byId('custom_layout');
+  if (setup.archetypeId) {
+    const a = START_BOOK_OPTIONS.find(x => x.archetypeId === setup.archetypeId);
+    if (a) return a;
+  }
+  if (setup.recipeId) {
+    const exact = START_BOOK_OPTIONS.find(x => !x.archetypeId && x.recipeId === setup.recipeId)
+      ?? START_BOOK_OPTIONS.find(x => x.recipeId === setup.recipeId);
+    if (exact) return exact;
+    switch (seferTypeForRecipe(setup.recipeId, setup.baseLayout)) {
+      case 'talmud': return byId('shas');
+      case 'chumash': return byId('chumash');
+      case 'mishnah': return byId('mishnayos');
+      case 'siddur': return byId('siddur');
+      case 'halacha': if (setup.baseLayout === 'two_column') return byId('halacha'); break;
+      default: break;
+    }
+  }
+  switch (setup.baseLayout) {
+    case 'rav_text': return byId('shas');
+    case 'mikraot_gedolot': return byId('chumash');
+    case 'two_column': return byId('two_column');
+    case 'source_top_commentary_bottom': return byId('source_top_commentary_bottom');
+    default: return byId('single_column');
+  }
+}

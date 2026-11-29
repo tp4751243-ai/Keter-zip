@@ -324,24 +324,55 @@ export function layoutSplitTitleHeader(
   const shaper = new HarfBuzzShaperEngine(size, fontFamily, 400);
   const space = size * 0.3;
   const items: VilnaHeaderItem[] = [];
-  const place = (text: string, centre: number, bold: boolean, kind: 'title' | 'folio' = 'title') => {
-    const ws = text.split(/\s+/).filter(Boolean).map(w => ({ text: w, width: measure(shaper, w, bold) }));
-    if (!ws.length) return;
-    const total = ws.reduce((s, w) => s + w.width, 0) + space * (ws.length - 1);
+  const place = (text: string, centre: number, bold: boolean, scale = 1) => {
+    const ws = text.split(/\s+/).filter(Boolean).map(w => ({ text: w, width: measure(shaper, w, bold) * scale }));
+    if (!ws.length) return null;
+    const sp = space * scale;
+    const total = ws.reduce((s, w) => s + w.width, 0) + sp * (ws.length - 1);
     let x = centre + total / 2;
     const words: VilnaHeaderItem['words'] = [];
     for (const w of ws) {
       words.push({ text: w.text, xLeft: x - w.width, xRight: x });
-      x -= w.width + space;
+      x -= w.width + sp;
     }
-    items.push({ kind, words, xLeft: Math.min(...words.map(w => w.xLeft)), xRight: Math.max(...words.map(w => w.xRight)), yBaseline, fontSizePt: size, fontWeight: bold ? 700 : 400, fontFamily });
+    const item: VilnaHeaderItem = { kind: 'title', words, xLeft: Math.min(...words.map(w => w.xLeft)), xRight: Math.max(...words.map(w => w.xRight)), yBaseline, fontSizePt: size * scale, fontWeight: bold ? 700 : 400, fontFamily };
+    items.push(item);
+    return item;
+  };
+  const widthOf = (text: string, bold: boolean) => {
+    const ws = text.split(/\s+/).filter(Boolean);
+    return ws.reduce((s, w) => s + measure(shaper, w, bold), 0) + space * Math.max(0, ws.length - 1);
   };
   const tw = title.split(/\s+/).filter(Boolean);
   const cut = Math.ceil(tw.length / 2);
-  place(tw.slice(0, cut).join(' '), right - colW / 2, true); // over the first (right) column
-  place(tw.slice(cut).join(' '), left + colW / 2, true); // over the second (left) column
-  const plainTopic = topic.replace(/[֑-ׇ]/g, '').trim();
-  if (plainTopic && plainTopic !== title.replace(/[֑-ׇ]/g, '').trim()) place(topic, (left + right) / 2, false);
+  const centre = (left + right) / 2;
+  const firstHalf = place(tw.slice(0, cut).join(' '), right - colW / 2, true); // over the first (right) column
+  const secondHalf = place(tw.slice(cut).join(' '), left + colW / 2, true); // over the second (left) column
+  const strip = (t: string) => t.replace(/[֑-ׇ]/g, '').replace(/\s+/g, ' ').trim();
+  const plainTitle = strip(title);
+  // The topic never repeats the book title (a chapter heading such as
+  // "שולחן ערוך — אורח חיים: סימן א" shows only "אורח חיים: סימן א").
+  let topicText = topic.trim();
+  if (plainTitle && strip(topicText).startsWith(plainTitle)) {
+    const n = plainTitle.split(' ').length;
+    topicText = topicText.split(/\s+/).slice(n).join(' ').replace(/^[\s—–\-:,]+/, '').trim();
+  }
+  if (strip(topicText) && strip(topicText) !== plainTitle) {
+    // It must fit between the two title halves: shrink (to 60%), then drop
+    // words from the end, so the centre never runs into the title.
+    const innerRight = firstHalf ? firstHalf.xLeft : centre + colW / 2;
+    const innerLeft = secondHalf ? secondHalf.xRight : centre - colW / 2;
+    const room = Math.max(size * 2, Math.min(innerRight - centre, centre - innerLeft) * 2 - size * 1.2);
+    let words = topicText.split(/\s+/).filter(Boolean);
+    let w = widthOf(words.join(' '), false);
+    let scale = Math.max(0.6, Math.min(1, room / Math.max(1, w)));
+    while (words.length > 1 && w * scale > room) {
+      words = words.slice(0, -1);
+      w = widthOf(words.join(' '), false);
+      scale = Math.max(0.6, Math.min(1, room / Math.max(1, w)));
+    }
+    place(words.join(' '), centre, false, scale);
+  }
   if (folioText.trim()) {
     const w = measure(shaper, folioText, true);
     const xLeft = pageSide === 'left' ? left : right - w;

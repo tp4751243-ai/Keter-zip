@@ -256,5 +256,34 @@ check('nothing overlaps', coll === 0, `${coll}`);
   check('… and an upgraded one is left alone', up ? upgradeLegacyTwoColumnSefer(units, 'two_column', up) === null : false);
 }
 
+// v0.10.34 — the one book-type list, the head never overlapping, the column rule
+{
+  const { START_BOOK_OPTIONS, startOptionForSetup } = await import('../../src/engine/layout-presets');
+  const ids = START_BOOK_OPTIONS.map(o => o.id);
+  check('the start screen offers exactly the ten book types, no doubles',
+    ids.length === 10 && new Set(ids).size === 10 && new Set(START_BOOK_OPTIONS.map(o => o.labelHe)).size === 10, ids.join(','));
+  check('a chosen setup maps back to its card',
+    startOptionForSetup({ baseLayout: 'single_column', recipeId: 'mishnah-classic', archetypeId: 'mishnayos' }).id === 'mishnayos'
+    && startOptionForSetup({ baseLayout: 'single_column', recipeId: 'siddur' }).id === 'siddur'
+    && startOptionForSetup({ baseLayout: 'two_column', recipeId: 'chassidic-drush' }).id === 'two_column'
+    && startOptionForSetup({ baseLayout: 'two_column', recipeId: 'shulchan-aruch' }).id === 'halacha'
+    && startOptionForSetup({ baseLayout: 'rav_text' }).id === 'shas');
+  const { layoutSplitTitleHeader } = await import('../../src/engine/vilna-header');
+  const pg = body.find(p => !(p as { isFrontMatter?: boolean }).isFrontMatter && p.sourceLines.length > 20) ?? body[body.length - 1];
+  const head = layoutSplitTitleHeader(pg, 'שולחן ערוך', 'שולחן ערוך — אורח חיים: סימן א׳ הלכות השכמת הבוקר ונטילת ידיים וברכות השחר', 'א', 'right', 'Frank Ruhl Libre', 17, 22.68);
+  const boxes = head.items.filter(i => i.kind === 'title').map(i => [i.xLeft, i.xRight]);
+  const overlap = boxes.some((a, i) => boxes.some((b, j) => i < j && a[0] < b[1] && b[0] < a[1]));
+  const centre = head.items.find(i => i.kind === 'title' && i.fontWeight === 400);
+  check('a long topic in the split head never overlaps the title halves, nor repeats the title',
+    !overlap && !!centre && !centre.words.some(w => w.text.includes('שולחן')), boxes.map(b => b.map(Math.round).join('-')).join(' | '));
+  const { columnRuleSegments } = await import('../../src/engine/prose-columns');
+  const g = pg.geometry;
+  const cw = g.pageWidth - g.marginInside - g.marginOutside;
+  const segs = columnRuleSegments(pg.sourceLines, cw);
+  check('the rule between the columns has a run on a page of two columns', segs.length >= 1 && segs.every(s => s.bottom > s.top), `${segs.length}`);
+  const front = body.find(p => (p as { isFrontMatter?: boolean }).isFrontMatter);
+  check('… and none on a full-width front-matter page', !front || columnRuleSegments(front.sourceLines, cw).length === 0);
+}
+
 console.log(fails === 0 ? `\nALL PASS (${body.length} pages)` : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

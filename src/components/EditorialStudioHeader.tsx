@@ -31,7 +31,7 @@ import {
 import { BookLayoutType, ContentUnit, RavTextLink } from '../types/typesetter';
 import { UiLanguage, useLanguage } from '../i18n/LanguageContext';
 import { SecondaryDocxImportModal } from './SecondaryDocxImportModal';
-import { LAYOUT_PRESET_OPTIONS } from '../engine/layout-presets';
+import { LAYOUT_PRESET_OPTIONS, START_BOOK_OPTIONS } from '../engine/layout-presets';
 
 export type UiThemeMode = 'day' | 'night';
 export type PrimaryWorkMode = 'home' | 'edit' | 'export';
@@ -43,6 +43,9 @@ interface EditorialStudioHeaderProps {
   isModified?: boolean;
   layoutType: BookLayoutType;
   onLayoutTypeChange: (layout: BookLayoutType) => void;
+  /** v0.10.34 — the ten book types (same list as the start screen). */
+  currentStartOptionId?: string;
+  onStartOptionChange?: (optionId: string) => void;
   /** v0.9.9 — resolved display name for the layout button (e.g. "Vilna
       Shas" when a recipe is applied; falls back to the layout-type label
       when absent). Computed by the parent via layoutDisplayLabel. */
@@ -126,6 +129,8 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   isModified = false,
   layoutType,
   onLayoutTypeChange,
+  currentStartOptionId,
+  onStartOptionChange,
   layoutDisplayName,
   currentPage,
   totalPages,
@@ -548,15 +553,19 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                   
                   {t("בחר מתכונת עימוד לספר")}
                 </div>
-                {LAYOUT_PRESET_OPTIONS.map(preset => {
-                  const Icon = LAYOUT_PRESET_ICONS[preset.id];
-                  const active = preset.id === layoutType;
+                {START_BOOK_OPTIONS.map(option => {
+                  const Icon = option.archetypeId || option.recipeId ? Scroll : LAYOUT_PRESET_ICONS[option.baseLayout];
+                  const active = currentStartOptionId
+                    ? option.id === currentStartOptionId
+                    : option.baseLayout === layoutType && !option.archetypeId && !option.recipeId;
                   return (
                     <button
-                      key={preset.id}
+                      key={option.id}
+                      data-testid={`studio-layout-option-${option.id}`}
                       onClick={() => {
                         setOpenMenu(null);
-                        onLayoutTypeChange(preset.id);
+                        if (onStartOptionChange) onStartOptionChange(option.id);
+                        else onLayoutTypeChange(option.baseLayout);
                       }}
                       className={`w-full px-3 py-2 text-start flex items-start gap-2.5 transition-colors ${
                         active
@@ -570,9 +579,9 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                         }`}
                       />
                       <div>
-                        <div className="font-semibold">{lang === 'en' ? preset.labelEn : preset.labelHe}</div>
+                        <div className="font-semibold">{lang === 'en' ? option.labelEn : option.labelHe}</div>
                         <div className="text-[10px] text-[var(--ui-text-secondary)] leading-snug mt-0.5">
-                          {lang === 'en' ? preset.subLabelEn : preset.subLabelHe}
+                          {lang === 'en' ? option.subLabelEn : option.subLabelHe}
                         </div>
                       </div>
                     </button>

@@ -827,7 +827,7 @@ export const SIDDUR_RECIPE: LayoutRecipe = {
   },
   headerFooter: {
     invocation: 'בס״ד',
-    runningHeaderText: 'מנחה לשבת',
+    runningHeaderText: '', // automatic (the section / book title), not a fixed 'מנחה לשבת'
     runningHeaderAlignment: 'center',
     folioStyle: 'numbers',
     folioPosition: 'outer-top',

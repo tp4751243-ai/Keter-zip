@@ -25,9 +25,8 @@ import {
 } from '../types/typesetter';
 import { RecentProjectItem } from '../engine/project-persistence';
 import {
-  CORE_START_LAYOUTS,
+  startOptionForSetup,
   layoutPresetLabel,
-  type CoreStartLayoutOption,
 } from '../engine/layout-presets';
 import {
   slotArchetypeForStartOption,
@@ -121,14 +120,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
   // recipe is picked, the base card otherwise, 'custom_layout' for
   // drawn boxes) — only for the Step 2 heading label and the hub's
   // slot matrix; the setup itself is what travels to App.
-  const selectedCardId: string = homeSetup.recipeId
-    ? CORE_START_LAYOUTS.find(o => o.kind === 'recipe' && o.recipeId === homeSetup.recipeId)?.id
-      ?? homeSetup.baseLayout
-    : homeSetup.customLayout
-      ? 'custom_layout'
-      : homeSetup.baseLayout;
-  const selectedOption: CoreStartLayoutOption =
-    CORE_START_LAYOUTS.find(o => o.id === selectedCardId) ?? CORE_START_LAYOUTS[0];
+  const selectedOption = startOptionForSetup(homeSetup);
   const slotArchetypeId = slotArchetypeForStartOption(selectedOption.id);
   // v0.9.9 — the DOCX slot matrix for THIS card (Yiddish / Siddur /
   // two-column / source-top get their own matrices, not 'classic');

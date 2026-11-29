@@ -1131,6 +1131,129 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               </select>
             </div>
 
+            {/* v0.10.34 — indent / chalon and opening words, for every
+                layout (the user: "everything should be customizable").
+                They apply to the style picked above (the whole role, a
+                paragraph or a word), like the rest of this tab. */}
+            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]" data-testid="design-para-indent">
+              <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)]">
+                {t("הזחה וחלון:")}
+              </label>
+              <select
+                data-testid="design-para-indent-mode"
+                value={paraStyle.indentMode ?? (paraStyle.firstLineIndentPt > 0 ? 'first_line' : paraStyle.hangingIndentPt > 0 ? 'hanging' : 'none')}
+                onChange={e => {
+                  const m = e.target.value as ParagraphIndentMode;
+                  const amt = paraStyle.chalonIndentPt ?? (paraStyle.firstLineIndentPt || paraStyle.hangingIndentPt || 18);
+                  handleUpdatePara(
+                    m === 'none'
+                      ? { indentMode: 'none', firstLineIndentPt: 0, hangingIndentPt: 0 }
+                      : m === 'first_line'
+                        ? { indentMode: 'first_line', firstLineIndentPt: amt, hangingIndentPt: 0, chalonIndentPt: amt }
+                        : m === 'hanging'
+                          ? { indentMode: 'hanging', hangingIndentPt: amt, firstLineIndentPt: 0, chalonIndentPt: amt }
+                          : { indentMode: m, chalonIndentPt: amt, firstLineIndentPt: 0, hangingIndentPt: 0 },
+                    t("הזחה וחלון")
+                  );
+                }}
+                className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--ui-text-primary)]"
+              >
+                <option value="none">{t("ללא הזחה")}</option>
+                <option value="first_line">{t("הזחת שורה ראשונה")}</option>
+                <option value="hanging">{t("הזחה תלויה")}</option>
+                <option value="chalon_second_line">{t("חלון — מהשורה השנייה")}</option>
+                <option value="chalon_window">{t("חלון — מספר שורות")}</option>
+                <option value="chalon_all">{t("חלון — כל השורות")}</option>
+              </select>
+              {(paraStyle.indentMode ?? 'none') !== 'none' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span>{t("גודל ההזחה:")}</span>
+                      <span className="font-mono" data-testid="design-para-indent-value">{Math.round(paraStyle.chalonIndentPt ?? (paraStyle.firstLineIndentPt || paraStyle.hangingIndentPt || 18))} pt</span>
+                    </div>
+                    <input
+                      type="range" min={0} max={72} step={1}
+                      data-testid="design-para-indent-amount"
+                      value={paraStyle.chalonIndentPt ?? (paraStyle.firstLineIndentPt || paraStyle.hangingIndentPt || 18)}
+                      onChange={e => {
+                        const v = Number(e.target.value);
+                        const m = paraStyle.indentMode;
+                        handleUpdatePara(
+                          m === 'first_line'
+                            ? { firstLineIndentPt: v, chalonIndentPt: v }
+                            : m === 'hanging'
+                              ? { hangingIndentPt: v, chalonIndentPt: v }
+                              : { chalonIndentPt: v },
+                          t("גודל ההזחה")
+                        );
+                      }}
+                      className="w-full accent-[var(--ui-accent)]"
+                    />
+                  </div>
+                  {paraStyle.indentMode === 'chalon_window' && (
+                    <div>
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span>{t("שורות בחלון:")}</span>
+                        <span className="font-mono">{paraStyle.chalonLineCount ?? 2}</span>
+                      </div>
+                      <input
+                        type="range" min={1} max={6} step={1}
+                        value={paraStyle.chalonLineCount ?? 2}
+                        onChange={e => handleUpdatePara({ chalonLineCount: Number(e.target.value) }, t("שורות בחלון"))}
+                        className="w-full accent-[var(--ui-accent)]"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]" data-testid="design-para-opening">
+              <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)]">
+                {t("מילות הפתיחה של כל פסקה:")}
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span>{t("מילים מודגשות:")}</span>
+                    <span className="font-mono" data-testid="design-para-opening-count-value">{paraStyle.openingWordsBold ?? 0}</span>
+                  </div>
+                  <input
+                    type="range" min={0} max={6} step={1}
+                    data-testid="design-para-opening-count"
+                    value={paraStyle.openingWordsBold ?? 0}
+                    onChange={e => handleUpdatePara({ openingWordsBold: Number(e.target.value) }, t("מילות פתיחה מודגשות"))}
+                    className="w-full accent-[var(--ui-accent)]"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span>{t("הגדלה:")}</span>
+                    <span className="font-mono">{Math.round((paraStyle.openingWordsScale ?? 1) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range" min={1} max={1.6} step={0.02}
+                    data-testid="design-para-opening-scale"
+                    value={paraStyle.openingWordsScale ?? 1}
+                    onChange={e => handleUpdatePara({ openingWordsScale: Number(e.target.value) }, t("הגדלת מילות הפתיחה"))}
+                    className="w-full accent-[var(--ui-accent)]"
+                  />
+                </div>
+              </div>
+              <select
+                data-testid="design-para-opening-font"
+                value={paraStyle.openingWordsFontFamily ?? ''}
+                onChange={e => handleUpdatePara({ openingWordsFontFamily: e.target.value || undefined }, t("גופן מילות הפתיחה"))}
+                className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--ui-text-primary)]"
+              >
+                <option value="">{t("גופן הפתיחה: כמו גוף הטקסט")}</option>
+                {fontFamilyOptions.map(f => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
+            </div>
+
             {/* Line Spacing Ratio & Space Before/After */}
             <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--ui-border)]">
               <div>
@@ -2278,6 +2401,50 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 <p className="text-[10px] leading-relaxed text-[var(--ui-text-secondary)]">
                   {t("משפיע על עימוד דו-טורי ועל מפרשי התחתית בעימוד מקור-עליון. בטור יחיד אין טור שני; בש״ס וילנא המרווח נשלט מהכרטיסייה ״גמרא ומפרשים״.")}
                 </p>
+              </div>
+            </div>
+
+            {/* v0.10.34 — columns and the page head, on every layout. */}
+            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]" data-testid="design-columns-head">
+              <div className="text-[11px] font-semibold text-[var(--ui-text-primary)]">{t("טורים וכותרת הדף:")}</div>
+              {([
+                ['headingsInColumn', t("כותרות פרשה בתוך הטור (לא על פני שני הטורים)"), designSettings.columns?.headingsInColumn ?? false, 'columns'],
+                ['columnRule', t("קו מפריד בין הטורים"), (designSettings.columns as { columnRule?: boolean } | undefined)?.columnRule ?? false, 'columns'],
+                ['splitTitleHeader', t("שם הספר מחולק מעל שני הטורים, הנושא באמצע"), designSettings.pageElements.splitTitleHeader ?? false, 'pageElements'],
+                ['catchword', t("מילת קישור (השומר) בתחתית הדף"), designSettings.pageElements.catchword ?? false, 'pageElements'],
+              ] as const).map(([key, label, checked, group]) => (
+                <label key={key} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    data-testid={`design-${key}`}
+                    checked={checked}
+                    onChange={e => {
+                      const v = e.target.checked;
+                      const next = group === 'columns'
+                        ? DesignSettingsEngine.updateColumnSettings(designSettings, { [key]: v } as Record<string, boolean>, 'user')
+                        : DesignSettingsEngine.updatePageElementsSettings(designSettings, { [key]: v } as Record<string, boolean>, 'user');
+                      applyWithHardRuleGuard(next, label);
+                    }}
+                    className="accent-[var(--ui-accent)]"
+                  />
+                </label>
+              ))}
+              <div>
+                <div className="flex justify-between text-[11px] mb-1">
+                  <span>{t("גודל כותרת הדף (ביחס לגוף הטקסט):")}</span>
+                  <span className="font-mono" data-testid="design-header-scale-value">{Math.round((designSettings.pageElements.headerScale ?? 1.3) * 100)}%</span>
+                </div>
+                <input
+                  type="range" min={0.8} max={2.2} step={0.05}
+                  data-testid="design-header-scale"
+                  value={designSettings.pageElements.headerScale ?? 1.3}
+                  onChange={e => {
+                    const next = DesignSettingsEngine.updatePageElementsSettings(designSettings, { headerScale: Number(e.target.value) }, 'user');
+                    applyWithHardRuleGuard(next, t("גודל כותרת הדף"));
+                  }}
+                  className="w-full accent-[var(--ui-accent)]"
+                />
               </div>
             </div>
 

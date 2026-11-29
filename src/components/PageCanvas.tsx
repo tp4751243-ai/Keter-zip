@@ -1,3 +1,4 @@
+import { columnRuleSegments } from '../engine/prose-columns';
 import { isTalmudFolio } from '../engine/sefer-type';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
@@ -3129,6 +3130,19 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               <div data-tier="source" className="absolute inset-0 z-20 pointer-events-none">
                 {sourceLines.map(line => renderLine(line, 'src'))}
               </div>
+              {/* v0.10.34 — the optional rule between the two columns
+                  (Design → page → "rule between the columns"), drawn in
+                  the editor too, not only in the PDF. */}
+              {layoutType === 'two_column' &&
+                (typesetResult.designSettings?.columns as { columnRule?: boolean } | undefined)?.columnRule === true &&
+                columnRuleSegments([...sourceLines, ...(column2Lines ?? [])], geometry.pageWidth - geometry.marginInside - geometry.marginOutside).map((seg, i) => (
+                  <div
+                    key={`colrule-${i}`}
+                    data-testid="column-rule"
+                    className="absolute z-10 pointer-events-none"
+                    style={{ left: ((geometry.pageWidth - geometry.marginInside - geometry.marginOutside) / 2) * scale, top: seg.top * scale, height: Math.max(0, seg.bottom - seg.top) * scale, width: 0, borderLeft: '0.5px solid #B8AC98' }}
+                  />
+                ))}
               {column2Lines && (
                 <div data-tier="column2" className="absolute inset-0 z-20 pointer-events-none">
                   {column2Lines.map(line => renderLine(line, 'col2'))}
