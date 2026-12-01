@@ -41,6 +41,10 @@ jobs:
         run: npx tsx scripts/training/ornament-frames-test.ts
       - name: Feature strings work on every page engine
         run: npx tsx scripts/training/feature-engine-test.ts
+      - name: Capability catalog names every setting (English and Hebrew)
+        run: npx tsx scripts/training/capability-catalog-test.ts
+      - name: Capability lists are up to date (docs/KETER-CAPABILITIES-EN/HE.md)
+        run: npx tsx scripts/capability-catalog.ts --check
       - name: Feature-string catalogue is up to date (docs/FEATURE-STRINGS.md)
         run: npx tsx scripts/feature-catalog.ts --check
       - name: Sefer-type isolation audit (every type gets only its own rules)
