@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { FeatureStringsEditor } from './FeatureStringsEditor';
 import {
   AlignCenter,
   AlignJustify,
@@ -95,7 +96,8 @@ export type InspectorMainTab =
   | 'page_geometry'
   | 'rav_text'
   | 'footnotes'
-  | 'title_page';
+  | 'title_page'
+  | 'features';
 
 interface DesignTypesettingPanelProps {
   designSettings: ProfessionalDesignSettings;
@@ -438,6 +440,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     { id: 'footnotes', label: t("הערות שוליים"), icon: FileText },
     // v0.5.0 (Title Page / Shaar Blat builder).
     { id: 'title_page', label: t("עמוד שער"), icon: BookOpen },
+    // v0.10.35 — the book's feature strings (add / remove / type).
+    { id: 'features', label: t("תכונות הספר"), icon: Sparkles },
   ];
 
   // v0.5.0 (integrator — simplification): one plain sentence under the tab
@@ -451,6 +455,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     rav_text: t("פריסת הגמרא, רש״י ותוספות סביב המקור."),
     footnotes: t("גופן, גודל וקו מפריד של הערות השוליים."),
     title_page: t("עמוד השער של הספר — העמוד הראשון, עם כותרת, פרטים ומסגרת."),
+    features: t("כל תכונה של הספר כמחרוזת: רואים, מוסיפים, מסירים ומקלידים — לכל סוג ספר."),
   };
 
   // Determine the active tier badge (GLOBAL / PROJECT / LOCAL)
@@ -4531,6 +4536,10 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
         )}
 
         {/* v0.5.0 (Title Page / Shaar Blat builder) */}
+        {currentTab === 'features' && (
+          <FeatureStringsEditor designSettings={designSettings} onApply={(next, summary) => applyWithHardRuleGuard(next, summary)} />
+        )}
+
         {currentTab === 'title_page' && (
           <TitlePagePanel
             designSettings={designSettings}

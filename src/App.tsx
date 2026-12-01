@@ -45,6 +45,7 @@ import { planLayoutSwitch } from './engine/layout-transaction';
 // library + .keter-template.json recipes (Part A's engine).
 import { getRecipeById, resolveHistoricalRecipe } from './engine/historical-layouts';
 import { layoutDisplayLabel, startOptionForSetup, START_BOOK_OPTIONS } from './engine/layout-presets';
+import { applyFeatureStrings } from './engine/feature-strings';
 import {
   KETER_TEMPLATE_EXTENSION,
   applyGenreTypography,
@@ -2193,10 +2194,15 @@ export default function App() {
     const switched = DesignSettingsEngine.updateLayoutSettings(designSettings, { layoutType: targetLayout }, 'user');
     const appliedRecipe = resolveHistoricalRecipe(recipe.metadata.id)
       ? applyRecipeToSettingsById(recipe.metadata.id, switched)
-      : DesignSettingsEngine.applySeferType(
-          applyRecipeToSettings(recipe, switched),
-          seferTypeForRecipe(recipe.metadata.id, recipe.baseLayout ?? 'single_column')
-        );
+      : applyFeatureStrings(
+          DesignSettingsEngine.applySeferType(
+            applyRecipeToSettings(recipe, switched),
+            seferTypeForRecipe(recipe.metadata.id, recipe.baseLayout ?? 'single_column')
+          ),
+          // v0.10.35 — a template's own feature strings (its chalon, opening
+          // words, head …) come last, so it opens exactly as it was saved
+          recipe.features ?? []
+        ).settings;
     // Per-page custom-layout overrides belong to the old pagination;
     // the transaction drops them (a recipe's own frames arrive with
     // empty pageOverrides, so this is a no-op for framed recipes).

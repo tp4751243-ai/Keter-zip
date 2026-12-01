@@ -35,6 +35,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: Feature strings (every trained sefer type gives exactly the same settings)
+        run: npx tsx scripts/training/feature-strings-equivalence.ts
+      - name: Feature strings work on every page engine
+        run: npx tsx scripts/training/feature-engine-test.ts
+      - name: Feature-string catalogue is up to date (docs/FEATURE-STRINGS.md)
+        run: npx tsx scripts/feature-catalog.ts --check
       - name: Sefer-type isolation audit (every type gets only its own rules)
         run: npx tsx scripts/training/sefer-type-audit.ts
       - name: Right-bound book rules

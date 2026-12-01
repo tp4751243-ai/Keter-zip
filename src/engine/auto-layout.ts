@@ -72,9 +72,11 @@ import {
 } from './historical-layouts';
 import { seferTypeForRecipe, type SeferType } from './sefer-type';
 import { applyGenreTypography, applyRecipeToSettings as applyRecipeToSettingsEngine } from './layout-recipes';
+import { applyFeatureStrings } from './feature-strings';
+import { engineStringsFor } from './sefer-profiles';
 import type { LayoutRecipe } from './layout-recipes';
-import { applyVilnaShasDefaults, classifyShasParagraph, normalizeHebrewForMatch } from './vilna-shas';
-import { applyYiddishHeadingDefaults, classifyYiddishParagraph, detectYiddish } from './yiddish-sefarim';
+import { classifyShasParagraph, normalizeHebrewForMatch } from './vilna-shas';
+import { classifyYiddishParagraph, detectYiddish } from './yiddish-sefarim';
 import { classifyTitlePageStructure, type TitlePageClassification } from './title-page-borders';
 
 // ---------------------------------------------------------------------------
@@ -642,41 +644,19 @@ export function applyRecipeToSettingsById(
       settings, { layoutType: recipe.baseLayout ?? 'rav_text' }, 'ai');
   }
   next = applyGenreTypography(resolvedId, next);
-  // Layout training T2.3 — a Vilna-family folio is laid out by the real
-  // Tzuras HaDaf engine (rav_text: stepped knee, Rashi inner / Tosafot
-  // outer mirrored per amud, running head, opening frame), not by the
-  // recipe's fixed rectangles. The rectangles cannot step around the
-  // Gemara or mirror per amud, which the training harness measured as
-  // 1.75× the Vilna page count and Rashi on the wrong side of 4/7 pages.
-  if (VILNA_KNEE_RECIPES.has(resolvedId)) {
-    next = DesignSettingsEngine.updateLayoutSettings(next, { layoutType: 'rav_text' }, 'ai');
-  }
-  // Layout training T8 — a plain design (running head + body + notes, no
-  // commentary regions) is laid out by the built-in engine of its base
-  // layout (single / two columns: headings span the block, columns
-  // balance, notes at the foot) — not by custom boxes.
-  if (
-    (recipe.baseLayout === 'single_column' || recipe.baseLayout === 'two_column') &&
-    recipe.regions.every(r => /^(header|main_text|footnote)(-|$)/.test(r.id))
-  ) {
-    next = DesignSettingsEngine.updateLayoutSettings(next, { layoutType: recipe.baseLayout }, 'ai');
-  }
-  // Layout training T7 — a Chumash-family design is laid out by the
-  // Mikraot Gedolot engine (pasuk + Onkelos, titled commentary bands).
-  if (MIKRAOT_RECIPES.has(resolvedId)) {
-    next = DesignSettingsEngine.updateLayoutSettings(next, { layoutType: 'mikraot_gedolot' }, 'ai');
-  }
-  // Layout training T5 — the design's own sefer type decides which
-  // type-specific rules are on (a Chumash recipe never keeps Gemara rules).
-  next = DesignSettingsEngine.applySeferType(next, seferTypeForRecipe(resolvedId, recipe.baseLayout ?? 'single_column'));
+  // The engine strings (sefer-profiles.ts): which page engine lays the
+  // design out (the Vilna knee engine for a Tzuras HaDaf — the training
+  // measured the recipe rectangles at 1.75× the Vilna page count; the
+  // base layout's engine for a plain design; the Mikraot Gedolot engine
+  // for a Chumash) and the design's sefer type, whose rules switch on.
+  next = applyFeatureStrings(next, engineStringsFor(resolvedId, recipe)).settings;
+  // A template's own feature strings (a custom layout saved as a
+  // template, or a design that lists them) come last.
+  if (recipe.features?.length) next = applyFeatureStrings(next, recipe.features).settings;
   return next;
 }
 
-/** Recipes whose page is a Chumash / Mikraot Gedolot page (T7 engine). */
-export const MIKRAOT_RECIPES: ReadonlySet<string> = new Set(['mikraot-gedolot', 'chumash-rishonim', 'chumash', 'tanach-commentary']);
-
-/** Recipes whose page is a Vilna Tzuras HaDaf (laid out by the rav_text knee engine). */
-export const VILNA_KNEE_RECIPES: ReadonlySet<string> = new Set(['talmud-bavli', 'vilna-shas', 'shas-oz-vehadar']);
+export { MIKRAOT_RECIPES, VILNA_KNEE_RECIPES } from './sefer-profiles';
 
 /** Stated fallback layouts (plain layout types, not recipes). */
 const FALLBACK_RECIPES: ReadonlyArray<HistoricalRecipe> = Object.freeze([

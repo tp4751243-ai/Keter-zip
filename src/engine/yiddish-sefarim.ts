@@ -43,6 +43,8 @@
  *   (װ/ױ/ײ are built from ו/י, and ף must not fold to פ). `findAll`
  *   now detects Yiddish text and disables both for it.
  */
+import { applyFeatureStrings } from './feature-strings';
+import { YIDDISH_DEFAULTS } from './sefer-profiles';
 import type {
   ContentRole,
   ContentUnit,
@@ -51,7 +53,6 @@ import type {
   YiddishKind,
 } from '../types/typesetter';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
-import { DesignSettingsEngine } from './design-settings-engine';
 
 /** Yiddish-only codepoints: double vav, vav-yod, double yod. */
 export const YIDDISH_DIGRAPH_CHARS = ['װ', 'ױ', 'ײ'] as const;
@@ -390,32 +391,9 @@ export function yiddishFacingColumns(): { hebrew: 'right' | 'left'; yiddish: 'ri
  *   use the Gemara hanging indent);
  * - Yiddish translation/commentary justified at commentary size.
  */
+/** The Yiddish sefer rules — the feature strings in sefer-profiles.ts (YIDDISH_DEFAULTS). */
 export function applyYiddishHeadingDefaults(settings: ProfessionalDesignSettings): ProfessionalDesignSettings {
-  let next = DesignSettingsEngine.updateRoleStyle(
-    settings,
-    'chapter',
-    {
-      character: { fontSizePt: 17 },
-      paragraph: { alignment: 'center', spaceBeforePt: 12, spaceAfterPt: 8 },
-    },
-    'user',
-    'Yiddish: parsha heading centred'
-  ).settings;
-  next = DesignSettingsEngine.updateRoleStyle(
-    next,
-    'main_source',
-    { paragraph: { alignment: 'justify', firstLineIndentPt: 0, hangingIndentPt: 0 } },
-    'user',
-    'Yiddish: body justified, no first-line indent'
-  ).settings;
-  next = DesignSettingsEngine.updateRoleStyle(
-    next,
-    'primary_comment',
-    { paragraph: { alignment: 'justify' } },
-    'user',
-    'Yiddish: translation justified'
-  ).settings;
-  return next;
+  return applyFeatureStrings(settings, YIDDISH_DEFAULTS).settings;
 }
 
 // ---------------------------------------------------------------------------

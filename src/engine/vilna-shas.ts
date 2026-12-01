@@ -52,11 +52,12 @@
  * They are corrected here so solver, helpers, spread rule and smoke test
  * all assert the one rule above.
  */
+import { applyFeatureStrings } from './feature-strings';
+import { VILNA_DEFAULTS } from './sefer-profiles';
 import type { ContentRole, ContentUnit, PageTypesetResult, RavTextLink, TierConfig } from '../types/typesetter';
 import type { CustomLayoutBox, ProfessionalDesignSettings } from '../types/design-settings';
 import { DesignSettingsEngine } from './design-settings-engine';
 import { VILNA_FIT, vilnaSizesFor } from './vilna-fit';
-import { DEFAULT_OPENING_DECORATION, DEFAULT_RUNNING_HEADER_SETTINGS } from '../types/design-settings';
 import type { LocalRuleOverride } from './typesetting-rules-engine';
 
 /**
@@ -864,67 +865,9 @@ export function applyVilnaProportions(settings: ProfessionalDesignSettings): Pro
   return next;
 }
 
+/** The Vilna Tzuras HaDaf rules — the feature strings in sefer-profiles.ts (VILNA_DEFAULTS). */
 export function applyVilnaShasDefaults(settings: ProfessionalDesignSettings): ProfessionalDesignSettings {
-  let next = DesignSettingsEngine.updateRoleStyle(
-    applyVilnaProportions(settings),
-    'chapter',
-    { paragraph: { alignment: 'center' } },
-    'user',
-    'Vilna Shas: perek title centred'
-  ).settings;
-  next = DesignSettingsEngine.updateRoleStyle(
-    next,
-    'main_source',
-    // The Vilna Gemara block is one solid justified run: no first-line or
-    // hanging indent (an indent pushed every line 12pt into the gutter).
-    { paragraph: { alignment: 'justify', lastLineAlignment: 'right', firstLineIndentPt: 0, hangingIndentPt: 0 } },
-    'user',
-    'Vilna Shas: solid justified Gemara block'
-  ).settings;
-  // In the Vilna Shas, Tosafot is set in Rashi script like Rashi (the
-  // square letter is for the Gemara only).
-  const rashiScript = DesignSettingsEngine.resolveStyle(next, { role: 'primary_comment' }).character.fontFamily;
-  if (rashiScript) {
-    next = DesignSettingsEngine.updateRoleStyle(
-      next,
-      'secondary_comment',
-      { character: { fontFamily: rashiScript } },
-      'user',
-      'Vilna Shas: Tosafot in Rashi script'
-    ).settings;
-  }
-  next = DesignSettingsEngine.updateRavTextSettings(next, { dibburHamatchilBold: true }, 'user');
-  // v0.8.0 Part C (§7): Vilna defaults also switch the centred decorative
-  // Michtav box on for the first daf (toggleable in the design panel).
-  // Layout training T2.2 — the Vilna opening is the framed first word in
-  // the Gemara column (the full-width Michtav strip is not Vilna).
-  next = DesignSettingsEngine.updateRavTextSettings(
-    next,
-    {
-      michtavEnabled: false,
-      openingDecoration: {
-        ...DEFAULT_OPENING_DECORATION,
-        ...(next.ravText?.openingDecoration ?? {}),
-        enabled: true,
-        scope: 'masechet_start',
-      },
-    },
-    'user'
-  );
-  // Layout training T2.1 — the Vilna running head (perek name, perek
-  // number, masechta; folio on the outer corner).
-  next = DesignSettingsEngine.updatePageElementsSettings(
-    next,
-    {
-      runningHeader: {
-        ...DEFAULT_RUNNING_HEADER_SETTINGS,
-        ...(next.pageElements?.runningHeader ?? {}),
-        useStructuredVilnaHeader: true,
-      },
-    },
-    'user'
-  );
-  return next;
+  return applyFeatureStrings(settings, VILNA_DEFAULTS).settings;
 }
 
 /** Secondary Vilna commentaries as tiers 4–7 (outer / bottom margins, distinct rules).

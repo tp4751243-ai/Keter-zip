@@ -66,8 +66,8 @@ import type {
   ProfessionalDesignSettings,
 } from '../types/design-settings';
 import { DesignSettingsEngine } from './design-settings-engine';
-import { applyVilnaShasDefaults } from './vilna-shas';
-import { applyYiddishHeadingDefaults } from './yiddish-sefarim';
+import { applyFeatureStrings, detectFeatures, parseFeatureString } from './feature-strings';
+import { profileFor } from './sefer-profiles';
 import {
   defaultBoxesForBaseLayout,
   makeCustomLayoutBox,
@@ -290,6 +290,13 @@ export interface LayoutRecipe {
    * when a page has no boxes.
    */
   baseLayout?: BookLayoutType;
+  /**
+   * v0.10.35 — the design's own feature strings (feature-strings.ts),
+   * applied after the sefer type's profile: "chalon(pt=18)",
+   * "split-title-head(scale=1.6)", … A custom layout saved as a template
+   * carries the features it was edited with, so it opens the same way.
+   */
+  features?: string[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -491,6 +498,15 @@ export function validateRecipe(recipe: unknown): string[] {
   }
 
   // Alias entries carry no geometry of their own.
+  if (r.features !== undefined) {
+    if (!Array.isArray(r.features) || r.features.some(f => typeof f !== 'string')) {
+      errors.push('features must be a list of feature strings.');
+    } else {
+      for (const f of r.features as string[]) {
+        try { parseFeatureString(f); } catch (e) { errors.push(`features: ${e instanceof Error ? e.message : String(e)}`); }
+      }
+    }
+  }
   if (r.aliasOf !== undefined) {
     if (typeof r.aliasOf !== 'string' || !r.aliasOf) errors.push('aliasOf must be a non-empty recipe id.');
     else if (r.aliasOf === meta?.id) errors.push('A recipe cannot alias itself.');
@@ -1018,257 +1034,11 @@ function folioPositionToHeaderFolio(
  *   of 'daf-amud'.
  */
 export function applyGenreTypography(recipeId: string, settings: ProfessionalDesignSettings): ProfessionalDesignSettings {
-  let next = settings;
-  const centerChapter = (): void => {
-    next = DesignSettingsEngine.applyTypographyRule(next, 'center_title', 'chapter');
-  };
-  const justifyMain = (): void => {
-    next = DesignSettingsEngine.applyTypographyRule(next, 'justify', 'main_source');
-  };
-  // Kashya = word-spacing expansion for justified classical text;
-  // tracking = letter-spacing, for the modern (machon) edition only.
-  const kashya = (): void => {
-    next = DesignSettingsEngine.updateRoleCharacterStyle(next, 'main_source', { wordSpacingRatio: 1.15, trackingEm: 0 }, 'ai');
-  };
-  const tracking = (): void => {
-    next = DesignSettingsEngine.updateRoleCharacterStyle(next, 'main_source', { wordSpacingRatio: 1, trackingEm: 0.02 }, 'ai');
-  };
-  const firstLineIndent = (): void => {
-    next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'main_source', { firstLineIndentPt: 12, hangingIndentPt: 0 }, 'ai');
-  };
-  const noIndentMain = (): void => {
-    next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'main_source', { firstLineIndentPt: 0, hangingIndentPt: 0 }, 'ai');
-  };
-  // Second-line (hanging) indent on the commentary roles.
-  const commentarySecondLine = (): void => {
-    for (const role of ['primary_comment', 'secondary_comment', 'tertiary_comment'] as const) {
-      next = DesignSettingsEngine.updateRoleParagraphStyle(next, role, { firstLineIndentPt: 0, hangingIndentPt: 12 }, 'ai');
-    }
-  };
-  // Second-line indent on the main text itself (Mikraot family).
-  const mainSecondLine = (): void => {
-    next = DesignSettingsEngine.applyTypographyRule(next, 'second_line_indent', 'main_source');
-  };
-  const folioHebrew = (): void => {
-    next = DesignSettingsEngine.updatePageElementsSettings(next, { pageNumberStyle: 'hebrew', showDafPrefix: false, showFolioNumber: true }, 'ai');
-  };
-  const folioDafAmud = (): void => {
-    next = DesignSettingsEngine.updatePageElementsSettings(next, { pageNumberStyle: 'hebrew', showDafPrefix: true, showFolioNumber: true }, 'ai');
-  };
-  const folioNumbersOuterTop = (): void => {
-    next = DesignSettingsEngine.updatePageElementsSettings(next, { pageNumberStyle: 'numbers', showDafPrefix: false, showFolioNumber: true, folioNumberPosition: 'top_outside' }, 'ai');
-  };
-  const dibburBold = (on: boolean): void => {
-    next = DesignSettingsEngine.updateRavTextSettings(next, { dibburHamatchilBold: on }, 'ai');
-  };
-
-  switch (recipeId) {
-    // Shas variants share the Vilna defaults (same Tzuras HaDaf
-    // geometry): Gemara second-row indent, centred perek title,
-    // dibbur hamatchil bold. The shared defaults are applied first;
-    // the Shas-variant-only folio rule follows.
-    case 'talmud-bavli':
-    case 'vilna-shas':
-      next = applyVilnaShasDefaults(next);
-      kashya();
-      break;
-    case 'shas-oz-vehadar':
-    case 'shas-artscroll':
-    case 'shas-steinzaltz':
-      next = applyVilnaShasDefaults(next);
-      kashya();
-      folioDafAmud();
-      break;
-    case 'yiddish-sefer':
-      next = applyYiddishHeadingDefaults(next);
-      break;
-    case 'mikraot-gedolot':
-      justifyMain();
-      centerChapter();
-      mainSecondLine();
-      kashya();
-      break;
-    // Mishnah Berurah: SA + Rema on top (no indent), MB / Biur
-    // Halacha below with second-line indents, dibbur bold for the
-    // Biur Halacha ד״ה. (Sha'ar HaTziyun footnote band: see above.)
-    case 'mishnah-berurah':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      commentarySecondLine();
-      dibburBold(true);
-      centerChapter();
-      folioHebrew();
-      break;
-    // Rambam: Rambam text no indent; flanking commentaries
-    // second-line. Dibbur explicitly OFF — Raavad glosses have no
-    // dibbur. (Hagahot Maimuniyot footnote band: see above.)
-    case 'mishneh-torah':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      commentarySecondLine();
-      dibburBold(false);
-      centerChapter();
-      folioHebrew();
-      break;
-    // Mishnah: Mishnah text no indent, Bartenura / Tosafot Yom Tov
-    // below with second-line indents. No dibbur on a Mishnah page.
-    case 'mishnah-classic':
-    case 'mishnah-kehati':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      commentarySecondLine();
-      dibburBold(false);
-      centerChapter();
-      folioHebrew();
-      break;
-    // Yerushalmi: Vilna-like folio (central Gemara, Pnei Moshe
-    // around it, dibbur bold, second-row indent on the main text).
-    // 'yerushalmi-abcd' folio style: see the header comment.
-    case 'yerushalmi':
-      justifyMain();
-      centerChapter();
-      mainSecondLine();
-      commentarySecondLine();
-      dibburBold(true);
-      kashya();
-      folioHebrew();
-      break;
-    // Midrash: verse lemma bold is the rule, but the lemma is NOT a
-    // dibbur and the engine has no lemma detector — recorded in the
-    // header comment, NOT applied via the dibbur flag.
-    case 'midrash':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      centerChapter();
-      folioHebrew();
-      break;
-    case 'ein-yaakov':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      commentarySecondLine();
-      centerChapter();
-      folioHebrew();
-      break;
-    // First-line indents: responsa / mussar / tanya / kitzur / aruch
-    // (and chassidic drush, sermonic prose like mussar).
-    // Chassidic sefer in two columns — the user's Kedushat Levi prints
-    // (Berditchev / Lemberg editions): body in Rashi script, each
-    // paragraph opening with its first words in bold square letters,
-    // no first-line indent, two justified columns, parsha and section
-    // headings centred inside the column, folio in Hebrew letters.
-    case 'chassidic-drush': {
-      noIndentMain();
-      justifyMain();
-      kashya();
-      centerChapter();
-      folioHebrew();
-      // Measured on print b (folio, 662 × 960 pt — the 240 × 340 mm page):
-      // 50 lines a column at a 16.5 pt pitch, about 9 words a line →
-      // body 13 pt Rashi script on a 16.5 pt line.
-      const bodyPt = 13;
-      next = DesignSettingsEngine.updateRoleCharacterStyle(next, 'main_source', { fontFamily: 'Noto Rashi Hebrew', fontSizePt: bodyPt }, 'ai');
-      next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'main_source', { lineSpacingRatio: Math.round((16.5 / bodyPt) * 1000) / 1000, leadingPt: 16.5 }, 'ai');
-      next = DesignSettingsEngine.updateRoleParagraphStyle(
-        next,
-        'main_source',
-        // a blank line between paragraphs (the user)
-        // the first word bold and a little larger, square letters; a chalon
-        // (window): the paragraph's second line indented; a short last
-        // line centred under the paragraph (the user)
-        {
-          openingWordsFontFamily: 'Frank Ruhl Libre',
-          openingWordsScale: 1.12,
-          openingWordsBold: 1,
-          spaceBeforePt: 0,
-          spaceAfterPt: 16.5,
-          indentMode: 'chalon_second_line',
-          chalonIndentPt: 18,
-          lastLineAlignment: 'center',
-        },
-        'ai'
-      );
-      next = DesignSettingsEngine.updateRoleCharacterStyle(next, 'heading', { fontFamily: 'Frank Ruhl Libre', isBold: true, fontSizePt: Math.round(bodyPt * 1.35 * 10) / 10, textColor: '#1E1B18' }, 'ai');
-      next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'heading', { alignment: 'center', spaceBeforePt: Math.round(bodyPt * 0.6), spaceAfterPt: Math.round(bodyPt * 0.3) }, 'ai');
-      next = DesignSettingsEngine.updateColumnSettings(next, { columnCount: 2, columnGapPt: 22.68 /* 8 mm (the user) */, headingsInColumn: true }, 'ai');
-      next = DesignSettingsEngine.updatePageElementsSettings(next, { catchword: true, splitTitleHeader: true, headerScale: 1.6, showRunningHeader: true, twoColumnSeferVersion: 4 }, 'ai');
-      // the head is in bold square letters (the body is Rashi script)
-      if (next.pageElements.runningHeader) {
-        next = DesignSettingsEngine.updatePageElementsSettings(next, { runningHeader: { ...next.pageElements.runningHeader, fontFamily: 'Frank Ruhl Libre' } }, 'ai');
-      }
-      break;
-    }
-    case 'mussar':
-    case 'tanya':
-    case 'aruch-hashulchan':
-    case 'kitzur-shulchan-aruch':
-    case 'responsa':
-      firstLineIndent();
-      justifyMain();
-      kashya();
-      centerChapter();
-      if (recipeId !== 'responsa') folioHebrew();
-      break;
-    // Tur: code text no indent, Bach / Drishah / Prishah flanks
-    // second-line (same shape as the Shas/MB/Rambam/Mishnah group).
-    case 'tur':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      commentarySecondLine();
-      centerChapter();
-      folioHebrew();
-      break;
-    // Chumash family: verse on top with the Mikraot second-line
-    // indent, commentaries below.
-    case 'chumash':
-    case 'tanach-commentary':
-      justifyMain();
-      centerChapter();
-      mainSecondLine();
-      commentarySecondLine();
-      kashya();
-      folioHebrew();
-      break;
-    // Machzor: no indents at all; folio numbers at the outer top
-    // corners. (Piyyut acrostics / facing pages: see header.)
-    case 'machzor':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      centerChapter();
-      folioNumbersOuterTop();
-      break;
-    case 'siddur':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      centerChapter();
-      break;
-    case 'shulchan-aruch':
-      noIndentMain();
-      justifyMain();
-      kashya();
-      commentarySecondLine();
-      centerChapter();
-      break;
-    // Modern (machon) edition: tracking, not kashya.
-    case 'machon-edition':
-      noIndentMain();
-      justifyMain();
-      tracking();
-      centerChapter();
-      break;
-    default:
-      // v0.9.0 generic behaviour for anything else.
-      justifyMain();
-      centerChapter();
-      break;
-  }
+  // v0.10.35 — the per-genre rules are feature strings now
+  // (sefer-profiles.ts): one list per sefer type, built from the shared
+  // feature library (feature-strings.ts) — no per-type code here.
+  const { settings: next, errors } = applyFeatureStrings(settings, profileFor(recipeId));
+  if (errors.length) console.warn(`Sefer profile '${recipeId}': ${errors.join('; ')}`);
   return next;
 }
 
@@ -1601,6 +1371,10 @@ export function recipeFromSettings(
       gutterMm: pl.columnGutterPt / PT_PER_MM,
     },
     baseLayout: pl.customLayout?.baseLayout ?? (pl.layoutType === 'custom_layout' ? 'rav_text' : pl.layoutType),
+    // v0.10.35 — the book's feature strings travel with the template, so a
+    // layout that is not one of the trained sefer types opens the same way
+    // (the page engine and sefer type are the template's own, not copied).
+    features: detectFeatures(settings).filter(f => !/^(engine|sefer-type)\b/.test(f)),
   };
   return recipe;
 }

@@ -40,7 +40,8 @@ import {
   TypesetLine,
   AnchorLink,
 } from '../types/typesetter';
-import { TypesetterEngine } from './typesetter-core';
+import { TypesetterEngine, computeParagraphLineIndents } from './typesetter-core';
+import type { ParagraphStyleSettings } from '../types/design-settings';
 import { DynamicKneeEngine } from './dynamic-knee';
 import { anchorLinksToRavTextLinks } from './commentary-linker';
 import {
@@ -2244,6 +2245,16 @@ export class PaginationEngine {
     const queue: WordCursor[] = units
       .map(u => ({ unit: u, words: engine.shapeContentUnit(u), next: 0 }))
       .filter(q => q.words.length > 0);
+    // v0.10.35 — the boxes honour the paragraph style like every other
+    // engine (feature strings: chalon, first-line / hanging indent, the
+    // last line's alignment), so a string works on a custom page too.
+    const linesTakenByUnit = new Map<string, number>();
+    const paraCache = new Map<string, ParagraphStyleSettings | undefined>();
+    const paragraphFor = (u: ContentUnit): ParagraphStyleSettings | undefined => {
+      if (!designSettings) return undefined;
+      if (!paraCache.has(u.id)) paraCache.set(u.id, DesignSettingsEngine.resolveRoleAndUnitStyle(designSettings, u.role, u.id).paragraph);
+      return paraCache.get(u.id);
+    };
     const hasRemaining = () => queue.some(q => q.next < q.words.length);
     const remainingWordCount = () =>
       queue.reduce((acc, q) => acc + (q.words.length - q.next), 0);
@@ -2281,6 +2292,22 @@ export class PaginationEngine {
       const words: ShapedWord[] = [];
       let width = 0;
       let spaceCount = 0;
+      // The paragraph this line belongs to (the same eligibility rule as
+      // the fill loop below), its line number, and so its indent.
+      const lead = queue.find(q =>
+        q.next < q.words.length &&
+        (accepted.includes(q.unit.role) || (isMainTextBox(box) && !pageRolesCovered.has(q.unit.role)))
+      );
+      const leadPara = lead ? paragraphFor(lead.unit) : undefined;
+      const lineInUnit = lead ? (linesTakenByUnit.get(lead.unit.id) ?? 0) : 0;
+      const ind = leadPara
+        ? computeParagraphLineIndents(leadPara, lineInUnit)
+        : { firstLineIndentPt: 0, hangingIndentPt: 0, rightIndentPt: 0, leftIndentPt: 0 };
+      const indentTotal = ind.firstLineIndentPt + ind.hangingIndentPt + ind.rightIndentPt + ind.leftIndentPt;
+      const targetWidthBefore = interval.width;
+      if (indentTotal > 0 && interval.width - indentTotal >= 40) {
+        interval = { ...interval, width: interval.width - indentTotal };
+      }
       outer: for (const q of queue) {
         if (q.next >= q.words.length) continue;
         // v0.8.0 Part C (§6): never let a line absorb a force-break unit —
@@ -2321,6 +2348,7 @@ export class PaginationEngine {
       const nonSpace = words.filter(w => !w.isSpace);
       const first = nonSpace[0];
       if (!first) return null;
+      if (first.unitId) linesTakenByUnit.set(first.unitId, (linesTakenByUnit.get(first.unitId) ?? 0) + 1);
       const isLastLineOfUnit = nonSpace[nonSpace.length - 1].isParagraphEnd === true;
       let extraSpace = 0;
       let isJustified = false;
@@ -2364,6 +2392,13 @@ export class PaginationEngine {
         // v0.9.2 Part A (A1): the box's alignment rides on the line so
         // the renderers can honour it.
         ...(boxAlignment ? { alignment: boxAlignment } : {}),
+        // v0.10.35 — the paragraph's indents (the renderers offset the
+        // line by them inside the box, as in the other engines) and its
+        // last line's alignment.
+        ...(indentTotal > 0 && targetWidthBefore - interval.width > 0
+          ? { firstLineIndentPt: ind.firstLineIndentPt, firstLineIndent: ind.firstLineIndentPt, hangingIndentPt: ind.hangingIndentPt, rightIndentPt: ind.rightIndentPt, leftIndentPt: ind.leftIndentPt, xRight: interval.xRight, xLeft: interval.xLeft }
+          : {}),
+        ...(leadPara?.lastLineAlignment && leadPara.lastLineAlignment !== 'right' ? { lastLineAlignment: leadPara.lastLineAlignment } : {}),
       };
     };
 

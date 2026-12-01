@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 training/out/
+training/feature-strings/baseline-full.json
