@@ -35,13 +35,14 @@ import type {
 } from '../types/design-settings';
 import type { ContentUnit } from '../types/typesetter';
 import { DEFAULT_TITLE_PAGE_SETTINGS } from '../types/design-settings';
+import { ORNAMENT_FRAME_STYLES, isOrnamentFrameStyle, ornamentFrameCommands, tracePathOnCanvas } from './ornament-frames';
 
 /** One border drawing primitive, in normalized 0..1000 x 0..1000 space
  *  (x scaled by pageWidth/1000, y by pageHeight/1000 at render time). */
 export type TitlePageBorderCommand =
   | { type: 'rect'; x: number; y: number; w: number; h: number; lineWidth: number }
   | { type: 'line'; x1: number; y1: number; x2: number; y2: number; lineWidth: number }
-  | { type: 'path'; d: string; lineWidth: number; filled?: boolean };
+  | { type: 'path'; d: string; lineWidth: number; filled?: boolean; /** stroke ÷ the frame thickness (ornament frames) */ weight?: number };
 
 export interface TitlePageBorderStyleDef {
   id: TitlePageBorderStyleId;
@@ -66,6 +67,8 @@ export const TITLE_PAGE_BORDER_STYLES: TitlePageBorderStyleDef[] = [
   { id: 'bevel_molded', nameHe: 'מסגרת משופעת', nameEn: 'Bevel Molded', descriptionHe: 'מסגרת תלת-ממדית משופעת עם הצללת קווים אלכסונית בפינות.', descriptionEn: 'Architectural beveled frame with mitered corner joints.' },
   { id: 'rosette_band', nameHe: 'שושנות ורצף', nameEn: 'Rosette Band', descriptionHe: 'רצועת פרחי שושנה ועיטורים חוזרים בין שני קווי גבול.', descriptionEn: 'Repeating floral rosette medallions between twin rules.' },
   { id: 'palmette_frieze', nameHe: 'אפריז עלי תמר', nameEn: 'Palmette Frieze', descriptionHe: 'רצועת פיתוחים גלים ועלי תמר בפינות ובאמצע הצלעות.', descriptionEn: 'Alternating wave frieze and classical palmette finials.' },
+  // v0.10.37 — the ornament frames (engine/ornament-frames.ts)
+  ...ORNAMENT_FRAME_STYLES.map(s => ({ id: s.id as TitlePageBorderStyleId, nameHe: s.nameHe, nameEn: s.nameEn, descriptionHe: s.descriptionHe, descriptionEn: s.descriptionEn })),
 ];
 
 export function isTitlePageBorderStyleId(v: string): v is TitlePageBorderStyleId {
@@ -223,6 +226,21 @@ export function buildTitlePageBorderCommands(
     ({ type: 'rect', x: r2(x), y: r2(y), w: r2(w), h: r2(h), lineWidth: lw });
   const path = (d: string, filled = false): TitlePageBorderCommand =>
     ({ type: 'path', d, lineWidth: lw, filled });
+
+  if (isOrnamentFrameStyle(styleId)) {
+    // Drawn in points on the real page (so curls stay round), then put in
+    // the normalised 0..1000 space the renderers share.
+    const insetPt = effInsetMm * mmToPt;
+    const nx = (v: number) => r2((v / pageWidthPt) * 1000);
+    const ny = (v: number) => r2((v / pageHeightPt) * 1000);
+    const norm = (d: string) => {
+      let k = 0;
+      return d.replace(/-?\d*\.?\d+(?:e-?\d+)?/g, n => String(k++ % 2 === 0 ? nx(Number(n)) : ny(Number(n))));
+    };
+    for (const c of ornamentFrameCommands(styleId, insetPt, insetPt, pageWidthPt - 2 * insetPt, pageHeightPt - 2 * insetPt)) {
+      cmds.push({ type: 'path', d: norm(c.d), lineWidth: lw, filled: c.filled, weight: c.weight });
+    }
+  }
 
   switch (styleId) {
     case 'single':
@@ -612,7 +630,7 @@ export function buildTitlePageBorderCommands(
       break;
     }
     default:
-      cmds.push(rect(ox, oy, ow, oh));
+      if (!isOrnamentFrameStyle(styleId)) cmds.push(rect(ox, oy, ow, oh));
       break;
   }
   // v0.6.0 Part C (§8): scale the whole frame around the page centre and
@@ -737,6 +755,9 @@ export function borderCommandsToSvg(
     if (cmd.filled) {
       return `<path d="${cmd.d}" fill="${strokeColor}" stroke="none" />`;
     }
+    if (cmd.weight !== undefined) {
+      return `<path d="${cmd.d}" fill="none" stroke="${strokeColor}" stroke-width="${r2(strokeWidthNorm * cmd.weight)}" stroke-linecap="round" stroke-linejoin="round" />`;
+    }
     return `<path d="${cmd.d}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidthNorm}" />`;
   }).join('');
 }
@@ -775,9 +796,18 @@ export function drawBorderCommandsOnCanvas(
       ctx.lineTo(cmd.x2, cmd.y2);
       ctx.stroke();
     } else if (cmd.filled) {
-      ctx.fill(new Path2D(cmd.d));
+      tracePathOnCanvas(ctx, cmd.d);
+      ctx.fill();
     } else {
-      ctx.stroke(new Path2D(cmd.d));
+      const base = ctx.lineWidth;
+      if (cmd.weight !== undefined) {
+        ctx.lineWidth = base * cmd.weight;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+      }
+      tracePathOnCanvas(ctx, cmd.d);
+      ctx.stroke();
+      ctx.lineWidth = base;
     }
   }
   ctx.restore();

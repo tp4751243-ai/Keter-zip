@@ -26,6 +26,7 @@ import { DEFAULT_OPENING_DECORATION, DEFAULT_RUNNING_HEADER_SETTINGS } from '../
 import type { BookLayoutType, ContentRole, ParagraphIndentMode } from '../types/typesetter';
 import { DesignSettingsEngine } from './design-settings-engine';
 import { applyVilnaProportions } from './vilna-shas';
+import { OPENING_BOX_STYLES } from './ornament-frames';
 import type { SeferType } from './sefer-type';
 
 export type FeatureValue = number | boolean | string;
@@ -417,13 +418,16 @@ export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
   {
     id: 'opening-frame', category: 'talmud', labelHe: 'מסגרת למילה הפותחת', labelEn: 'Opening-word frame',
     descriptionHe: 'המילה הראשונה בתחילת המסכת בתוך מסגרת מעוטרת (בלי רצועת המכתב).',
-    params: [{ key: 'scope', type: 'choice', default: 'masechet_start', choices: ['masechet_start', 'perek_start', 'every_page'], labelHe: 'מתי', labelEn: 'Where' }],
+    params: [
+      { key: 'scope', type: 'choice', default: 'masechet_start', choices: ['masechet_start', 'chapter_start'], labelHe: 'מתי', labelEn: 'Where' },
+      { key: 'style', type: 'choice', choices: OPENING_BOX_STYLES, labelHe: 'מסגרת', labelEn: 'Frame' },
+    ],
     apply: (s, p) => E.updateRavTextSettings(s, {
       michtavEnabled: false,
-      openingDecoration: { ...DEFAULT_OPENING_DECORATION, ...(s.ravText?.openingDecoration ?? {}), enabled: true, scope: String(p.scope) as never },
+      openingDecoration: { ...DEFAULT_OPENING_DECORATION, ...(s.ravText?.openingDecoration ?? {}), enabled: true, scope: String(p.scope) as never, ...(p.style ? { styleId: String(p.style) as never } : {}) },
     }, 'user'),
     remove: s => E.updateRavTextSettings(s, { openingDecoration: { ...DEFAULT_OPENING_DECORATION, ...(s.ravText?.openingDecoration ?? {}), enabled: false } }, 'user'),
-    detect: s => (s.ravText?.openingDecoration?.enabled ? { scope: s.ravText.openingDecoration.scope ?? 'masechet_start' } : null),
+    detect: s => (s.ravText?.openingDecoration?.enabled ? { scope: s.ravText.openingDecoration.scope ?? 'masechet_start', style: s.ravText.openingDecoration.styleId } : null),
   },
 
   // ── page ──────────────────────────────────────────────────────────────

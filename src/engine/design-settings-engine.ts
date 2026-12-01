@@ -1816,6 +1816,12 @@ export function applyValidatedAiAction(
       'patterned_rect',
       'stepped_frame',
       'corner_ornament',
+      // v0.10.37 — the ornament frames
+      'swirl_scroll',
+      'filigree_corners',
+      'lace_band',
+      'oval_cartouche',
+      'scroll_corners',
     ];
     const wordCount = numInRange(od.wordCount, 1, 4);
     const paddingPt = numInRange(od.paddingPt, 0, 24);

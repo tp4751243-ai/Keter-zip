@@ -758,6 +758,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                   <button
                     key={style.id}
                     type="button"
+                    data-testid={`title-page-border-${style.id}`}
                     onClick={() =>
                       update(next => {
                         next.customBorderImage = null;

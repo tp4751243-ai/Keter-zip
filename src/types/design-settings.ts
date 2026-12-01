@@ -827,7 +827,14 @@ export type TitlePageBorderStyleId =
   | 'wide_pattern_band'
   | 'baroque_scroll'
   | 'ring_band'
-  | 'double_corner_marks';
+  | 'double_corner_marks'
+  // v0.10.37 — ornament frames (engine/ornament-frames.ts), original
+  // vector drawings in the spirit of the user's sample frames.
+  | 'swirl_scroll'
+  | 'filigree_corners'
+  | 'lace_band'
+  | 'oval_cartouche'
+  | 'scroll_corners';
 
 export type TitlePageCoverMode = 'interior_title_page' | 'print_wraparound_cover';
 
@@ -1049,7 +1056,14 @@ export type OpeningDecorationStyleId =
   // the four corners.
   | 'patterned_rect'
   | 'stepped_frame'
-  | 'corner_ornament';
+  | 'corner_ornament'
+  // v0.10.37 — the ornament frames (engine/ornament-frames.ts) as a box
+  // around the first word.
+  | 'swirl_scroll'
+  | 'filigree_corners'
+  | 'lace_band'
+  | 'oval_cartouche'
+  | 'scroll_corners';
 
 export interface OpeningDecorationSettings {
   enabled: boolean;

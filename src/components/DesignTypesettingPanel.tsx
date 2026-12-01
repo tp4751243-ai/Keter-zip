@@ -3926,6 +3926,12 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                             <option value="patterned_rect">{t("מסגרת מדוגמת (קווים)")}</option>
                             <option value="stepped_frame">{t("מסגרת מדורגת")}</option>
                             <option value="corner_ornament">{t("מסגרת עם עיטורי פינות")}</option>
+                            {/* v0.10.37 — the ornament frames */}
+                            <option value="swirl_scroll">{t("סלסולים ונקודות")}</option>
+                            <option value="filigree_corners">{t("פינות פיליגרן")}</option>
+                            <option value="lace_band">{t("רצועת תחרה")}</option>
+                            <option value="oval_cartouche">{t("קרטוש אליפטי")}</option>
+                            <option value="scroll_corners">{t("פינות מסולסלות")}</option>
                           </select>
                         </div>
                         <div>

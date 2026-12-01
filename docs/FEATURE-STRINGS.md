@@ -165,7 +165,7 @@ The part below is generated from the code. Rewrite it with
 | `dibbur-bold(on=true)` | דיבור המתחיל מודגש | מילות הדיבור המתחיל במפרשים מודגשות. | `on` = true |
 | `vilna-proportions` | פרופורציות וילנא | גודלי הגמרא והמפרשים וריווח השורות כפי שנמדדו בש״ס וילנא, לפי רוחב הדף. *(cannot be removed, only replaced)* | — |
 | `commentary-script-like(role=secondary_comment, like=primary_comment)` | מפרש בכתב של מפרש אחר | תוספות באותיות רש״י כמו רש״י (בש״ס וילנא). *(cannot be removed, only replaced)* | `role` = secondary_comment (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote), `like` = primary_comment (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `opening-frame(scope=masechet_start)` | מסגרת למילה הפותחת | המילה הראשונה בתחילת המסכת בתוך מסגרת מעוטרת (בלי רצועת המכתב). | `scope` = masechet_start (masechet_start / perek_start / every_page) |
+| `opening-frame(scope=masechet_start, style=…)` | מסגרת למילה הפותחת | המילה הראשונה בתחילת המסכת בתוך מסגרת מעוטרת (בלי רצועת המכתב). | `scope` = masechet_start (masechet_start / chapter_start), `style` (simple_frame / double_ornate / crown_panel / chumash_cartouche / patterned_rect / stepped_frame / corner_ornament / swirl_scroll / filigree_corners / lace_band / oval_cartouche / scroll_corners) |
 
 #### Page and margins
 

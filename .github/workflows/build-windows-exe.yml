@@ -37,6 +37,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Feature strings (every trained sefer type gives exactly the same settings)
         run: npx tsx scripts/training/feature-strings-equivalence.ts
+      - name: Ornament frames (title-page borders, first-word box) — one drawing for editor and PDF
+        run: npx tsx scripts/training/ornament-frames-test.ts
       - name: Feature strings work on every page engine
         run: npx tsx scripts/training/feature-engine-test.ts
       - name: Feature-string catalogue is up to date (docs/FEATURE-STRINGS.md)

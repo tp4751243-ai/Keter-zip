@@ -25,6 +25,7 @@ import {
   TypesetLine,
 } from '../types/typesetter';
 import { OrnamentLibraryEngine } from './ornament-library';
+import { drawOrnamentCommandsOnCanvas, drawOrnamentCommandsOnPdf, openingBoxCommands, openingBoxFontPt, pathToPdfSegments, scalePathData } from './ornament-frames';
 import { computeSpineWidthMm } from './book-production';
 import { EngineHardRulesEngine } from './engine-hard-rules';
 import {
@@ -644,77 +645,16 @@ export class PdfExporter {
       } else if (cmd.type === 'line') {
         doc.line(cmd.x1 * sx + offsetPt, cmd.y1 * sy + offsetPt, cmd.x2 * sx + offsetPt, cmd.y2 * sy + offsetPt);
       } else {
-        // Tokenize the path: commands M/L/H/V/Q/C/Z with absolute numbers.
-        // v0.6.0 Part C (§8): H/V were missing — the stepped frame's
-        // horizontal/vertical edges were silently dropped in the native
-        // PDF. They are straight segments, like L.
-        const tokens = cmd.d.match(/[MLHVQCTZ]|-?\d*\.?\d+/g) ?? [];
-        let i = 0;
-        let cx = 0;
-        let cy = 0;
-        let startX = 0;
-        let startY = 0;
-        let segments: number[][] = [];
-        let closed = false;
-        const flush = (style: 'S' | 'F') => {
-          if (segments.length === 0) return;
-          // jsPDF lines(): scale is [sx, sy]; bezier legs are
-          // [c1x, c1y, c2x, c2y, endX, endY], all relative to the
-          // current point.
-          doc.lines(segments, startX, startY, [1, 1], style, closed);
-          segments = [];
-          closed = false;
-        };
-        while (i < tokens.length) {
-          const op = tokens[i++];
-          const num = () => Number(tokens[i++]);
-          if (op === 'M') {
-            flush(cmd.filled ? 'F' : 'S');
-            startX = num() * sx + offsetPt;
-            startY = num() * sy + offsetPt;
-            cx = startX;
-            cy = startY;
-          } else if (op === 'L') {
-            const x = num() * sx;
-            const y = num() * sy;
-            segments.push([x - cx, y - cy]);
-            cx = x;
-            cy = y;
-          } else if (op === 'H') {
-            const x = num() * sx;
-            segments.push([x - cx, 0]);
-            cx = x;
-          } else if (op === 'V') {
-            const y = num() * sy;
-            segments.push([0, y - cy]);
-            cy = y;
-          } else if (op === 'Q') {
-            const qx = num() * sx;
-            const qy = num() * sy;
-            const x = num() * sx;
-            const y = num() * sy;
-            const c1x = cx + (2 / 3) * (qx - cx);
-            const c1y = cy + (2 / 3) * (qy - cy);
-            const c2x = x + (2 / 3) * (qx - x);
-            const c2y = y + (2 / 3) * (qy - y);
-            segments.push([c1x - cx, c1y - cy, c2x - cx, c2y - cy, x - cx, y - cy]);
-            cx = x;
-            cy = y;
-          } else if (op === 'C') {
-            const c1x = num() * sx;
-            const c1y = num() * sy;
-            const c2x = num() * sx;
-            const c2y = num() * sy;
-            const x = num() * sx;
-            const y = num() * sy;
-            segments.push([c1x - cx, c1y - cy, c2x - cx, c2y - cy, x - cx, y - cy]);
-            cx = x;
-            cy = y;
-          } else if (op === 'Z') {
-            closed = true;
-          }
+        // v0.10.37 — one path reader for every frame (ornament-frames.ts).
+        // The old reader shifted only the subpath START by the page offset,
+        // so on a wraparound cover the first leg of every curve was drawn
+        // off by the offset.
+        const scaled = scalePathData(cmd.d, sx, sy);
+        if (!cmd.filled) doc.setLineWidth(Math.max(0.2, Math.max(0.4, thicknessPt) * (cmd.weight ?? 1)));
+        for (const sub of pathToPdfSegments(scaled, offsetPt, offsetPt)) {
+          doc.lines(sub.segments, sub.startX, sub.startY, [1, 1], cmd.filled ? 'F' : 'S', sub.closed);
         }
-        flush(cmd.filled ? 'F' : 'S');
+        if (!cmd.filled) doc.setLineWidth(Math.max(0.4, thicknessPt));
       }
     }
   }
@@ -1878,21 +1818,8 @@ export class PdfExporter {
     };
   }
 
-  /**
-   * v0.9.9 (I2) — Vilna opening frames added by the preset
-   * ('patterned_rect', 'stepped_frame', 'corner_ornament'). These are
-   * drawn locally in the exporter (same original vector geometry as
-   * the PageCanvas SVG branches) so canvas + native PDF agree; the
-   * pre-existing styles keep delegating to OrnamentLibraryEngine.
-   * The canvas helper draws frame + text (the ornament library's
-   * canvas contract); the PDF helper draws the frame only (the native
-   * caller draws the box text itself, as with the delegated path).
-   */
-  private static isVilnaOpeningBoxStyle(styleId: string): boolean {
-    return styleId === 'patterned_rect' || styleId === 'stepped_frame' || styleId === 'corner_ornament';
-  }
-
-  private static drawVilnaOpeningBoxOnCanvas(
+  /** The first-word box on the preview canvas: background, frame, word. */
+  private static drawOpeningBoxOnCanvas(
     ctx: CanvasRenderingContext2D,
     box: OpeningWordBoxGeom,
     thicknessPt: number
@@ -1901,135 +1828,20 @@ export class PdfExporter {
     const y = box.yTop;
     const w = Math.max(24, box.xRight - box.xLeft);
     const h = Math.max(18, box.yBottom - box.yTop);
-    const midX = x + w / 2;
     ctx.save();
-    ctx.strokeStyle = '#1E1B18';
     ctx.fillStyle = '#FCFAF5';
-    ctx.lineWidth = Math.max(0.4, thicknessPt);
     ctx.fillRect(x, y, w, h);
-    ctx.strokeRect(x, y, w, h);
-    ctx.lineWidth = 0.6;
-    if (box.styleId === 'stepped_frame') {
-      const s = 5;
-      const ix = x + 3.5;
-      const iy = y + 3.5;
-      const iw = Math.max(4, w - 7);
-      const ih = Math.max(4, h - 7);
-      ctx.beginPath();
-      ctx.moveTo(ix + s, iy);
-      ctx.lineTo(ix + iw - s, iy);
-      ctx.lineTo(ix + iw - s, iy + s);
-      ctx.lineTo(ix + iw, iy + s);
-      ctx.lineTo(ix + iw, iy + ih - s);
-      ctx.lineTo(ix + iw - s, iy + ih - s);
-      ctx.lineTo(ix + iw - s, iy + ih);
-      ctx.lineTo(ix + s, iy + ih);
-      ctx.lineTo(ix + s, iy + ih - s);
-      ctx.lineTo(ix, iy + ih - s);
-      ctx.lineTo(ix, iy + s);
-      ctx.lineTo(ix + s, iy + s);
-      ctx.closePath();
-      ctx.stroke();
-    } else {
-      ctx.strokeRect(x + 3.5, y + 3.5, w - 7, h - 7);
-      if (box.styleId === 'patterned_rect') {
-        for (let tx = x + 3.5 + 9; tx < x + w - 3.5 - 2; tx += 9) {
-          ctx.beginPath();
-          ctx.moveTo(tx, y + 3.5);
-          ctx.lineTo(tx, y + 6.5);
-          ctx.moveTo(tx, y + h - 3.5);
-          ctx.lineTo(tx, y + h - 6.5);
-          ctx.stroke();
-        }
-      } else if (box.styleId === 'corner_ornament') {
-        ctx.lineWidth = 0.7;
-        const c = (cx: number, cy: number, sx: number, sy: number) => {
-          ctx.beginPath();
-          ctx.moveTo(cx, cy + 7.5 * sy);
-          ctx.quadraticCurveTo(cx, cy, cx + 7.5 * sx, cy);
-          ctx.stroke();
-        };
-        c(x + 3.5, y + 3.5, 1, 1);
-        c(x + w - 3.5, y + 3.5, -1, 1);
-        c(x + w - 3.5, y + h - 3.5, -1, -1);
-        c(x + 3.5, y + h - 3.5, 1, -1);
-      }
-    }
+    drawOrnamentCommandsOnCanvas(ctx, openingBoxCommands(box.styleId, x, y, w, h, thicknessPt), '#1E1B18', Math.max(0.4, thicknessPt));
     if (box.text && box.text.trim()) {
-      const fontPt = Math.max(10, Math.min(h * 0.52, (w * 0.72) / Math.max(2, box.text.length * 0.52)));
+      const fontPt = openingBoxFontPt(box.styleId, x, y, w, h, box.text);
       ctx.fillStyle = '#121214';
       ctx.font = `700 ${fontPt}px "Frank Ruhl Libre", "Noto Serif Hebrew", serif`;
       ctx.direction = 'rtl';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(box.text, midX, y + h / 2);
+      ctx.fillText(box.text, x + w / 2, y + h / 2);
     }
     ctx.restore();
-  }
-
-  private static drawVilnaOpeningBoxOnPdf(
-    doc: any,
-    box: OpeningWordBoxGeom,
-    thicknessPt: number
-  ): void {
-    const x = box.xLeft;
-    const y = box.yTop;
-    const w = Math.max(24, box.xRight - box.xLeft);
-    const h = Math.max(18, box.yBottom - box.yTop);
-    doc.setFillColor(252, 250, 245);
-    doc.setDrawColor(30, 27, 24);
-    doc.setLineWidth(Math.max(0.4, thicknessPt));
-    doc.rect(x, y, w, h, 'FD');
-    doc.setLineWidth(0.6);
-    if (box.styleId === 'stepped_frame') {
-      const s = 5;
-      const ix = x + 3.5;
-      const iy = y + 3.5;
-      const iw = Math.max(4, w - 7);
-      const ih = Math.max(4, h - 7);
-      doc.line(ix + s, iy, ix + iw - s, iy);
-      doc.line(ix + iw - s, iy, ix + iw - s, iy + s);
-      doc.line(ix + iw - s, iy + s, ix + iw, iy + s);
-      doc.line(ix + iw, iy + s, ix + iw, iy + ih - s);
-      doc.line(ix + iw, iy + ih - s, ix + iw - s, iy + ih - s);
-      doc.line(ix + iw - s, iy + ih - s, ix + iw - s, iy + ih);
-      doc.line(ix + iw - s, iy + ih, ix + s, iy + ih);
-      doc.line(ix + s, iy + ih, ix + s, iy + ih - s);
-      doc.line(ix + s, iy + ih - s, ix, iy + ih - s);
-      doc.line(ix, iy + ih - s, ix, iy + s);
-      doc.line(ix, iy + s, ix + s, iy + s);
-      doc.line(ix + s, iy + s, ix + s, iy);
-    } else {
-      doc.rect(x + 3.5, y + 3.5, w - 7, h - 7, 'S');
-      if (box.styleId === 'patterned_rect') {
-        for (let tx = x + 3.5 + 9; tx < x + w - 3.5 - 2; tx += 9) {
-          doc.line(tx, y + 3.5, tx, y + 6.5);
-          doc.line(tx, y + h - 3.5, tx, y + h - 6.5);
-        }
-      } else if (box.styleId === 'corner_ornament') {
-        doc.setLineWidth(0.7);
-        // Quarter-circle corner scrolls, approximated with short
-        // straight segments (jsPDF has no quadratic path primitive
-        // in this call path).
-        const arc = (cx: number, cy: number, sx: number, sy: number) => {
-          const r = 7.5;
-          let px = cx;
-          let py = cy + r * sy;
-          for (let a = 0; a <= 4; a += 1) {
-            const t = (a / 4) * (Math.PI / 2);
-            const nx = cx + Math.sin(t) * r * sx;
-            const ny = cy + Math.cos(t) * r * sy;
-            doc.line(px, py, nx, ny);
-            px = nx;
-            py = ny;
-          }
-        };
-        arc(x + 3.5, y + 3.5, 1, 1);
-        arc(x + w - 3.5, y + 3.5, -1, 1);
-        arc(x + w - 3.5, y + h - 3.5, -1, -1);
-        arc(x + 3.5, y + h - 3.5, 1, -1);
-      }
-    }
   }
 
   /**
@@ -2605,15 +2417,9 @@ export class PdfExporter {
     if (renderPlan.openingWordBox) {
       // v0.9.9 (I2): new Vilna frames render locally (same geometry as
       // the PageCanvas SVG); older styles delegate as before.
-      if (PdfExporter.isVilnaOpeningBoxStyle(renderPlan.openingWordBox.styleId)) {
-        PdfExporter.drawVilnaOpeningBoxOnCanvas(
-          ctx,
-          renderPlan.openingWordBox,
-          renderPlan.openingDecorationThicknessPt ?? 1.1
-        );
-      } else {
-        OrnamentLibraryEngine.drawOpeningWordBoxOnCanvas(ctx, renderPlan.openingWordBox, 0, 0);
-      }
+      // v0.10.37 — every style from the ONE ornament generator, the same
+      // drawing as the editor (before: four separate drawings).
+      PdfExporter.drawOpeningBoxOnCanvas(ctx, renderPlan.openingWordBox, renderPlan.openingDecorationThicknessPt ?? 1.1);
     }
 
     // 6. Draw all solved lines & words from the authoritative renderPlan
@@ -3103,26 +2909,26 @@ export class PdfExporter {
     if (renderPlan.openingWordBox) {
       // v0.9.9 (I2): new Vilna frames render locally; older styles
       // delegate as before. The box text is drawn below either way.
-      if (PdfExporter.isVilnaOpeningBoxStyle(renderPlan.openingWordBox.styleId)) {
-        PdfExporter.drawVilnaOpeningBoxOnPdf(
-          doc,
-          renderPlan.openingWordBox,
+      // v0.10.37 — the ONE ornament generator (same drawing as the editor).
+      {
+        const ob = renderPlan.openingWordBox;
+        const bw = Math.max(24, ob.xRight - ob.xLeft);
+        const bh = Math.max(18, ob.yBottom - ob.yTop);
+        const bg = grgb(252, 250, 245);
+        doc.setFillColor(bg[0], bg[1], bg[2]);
+        doc.rect(ob.xLeft, ob.yTop, bw, bh, 'F');
+        drawOrnamentCommandsOnPdf(
+          doc as never,
+          openingBoxCommands(ob.styleId, ob.xLeft, ob.yTop, bw, bh, renderPlan.openingDecorationThicknessPt ?? 1.1),
+          grgb(30, 27, 24) as [number, number, number],
           renderPlan.openingDecorationThicknessPt ?? 1.1
-        );
-      } else {
-        OrnamentLibraryEngine.drawOpeningWordBoxOnPdf(
-          doc,
-          renderPlan.openingWordBox,
-          0,
-          0,
-          g('#1E1B18')
         );
       }
       if (renderPlan.openingWordBox.text && renderPlan.openingWordBox.text.trim()) {
         const ob = renderPlan.openingWordBox;
         const bw = Math.max(24, ob.xRight - ob.xLeft);
         const bh = Math.max(18, ob.yBottom - ob.yTop);
-        const fontPt = Math.max(10, Math.min(bh * 0.52, (bw * 0.72) / Math.max(2, ob.text.length * 0.52)));
+        const fontPt = openingBoxFontPt(ob.styleId, ob.xLeft, ob.yTop, bw, bh, ob.text);
         drawHeaderOrFolioPhrase(
           ob.text,
           'center',

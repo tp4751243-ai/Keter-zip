@@ -1,4 +1,5 @@
 import { columnRuleSegments } from '../engine/prose-columns';
+import { openingBoxCommands, openingBoxFontPt } from '../engine/ornament-frames';
 import { isTalmudFolio } from '../engine/sefer-type';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
@@ -3196,7 +3197,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 const bh = Math.max(18 * scale, (openingWordBox.yBottom - openingWordBox.yTop) * scale);
                 const bMidX = bx + bw / 2;
                 const bMidY = by + bh / 2;
-                const wordFontPx = Math.max(11, Math.min(bh * 0.52, (bw * 0.72) / Math.max(2, openingWordBox.text.length * 0.52)));
+                const wordFontPx = Math.max(11, openingBoxFontPt(openingWordBox.styleId, bx / scale, by / scale, bw / scale, bh / scale, openingWordBox.text) * scale);
                 // v0.9.9 (I2): frame stroke from the opening-decoration
                 // settings (default 1.1pt — the pre-v0.9.9 look).
                 const frameStroke =
@@ -3208,57 +3209,16 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     width={contentW}
                     height={contentH}
                   >
-                    <rect x={bx} y={by} width={bw} height={bh} rx={openingWordBox.styleId === 'chumash_cartouche' ? 6 * scale : 0} fill="#FCFAF5" stroke="#1E1B18" strokeWidth={frameStroke} />
-                    {openingWordBox.styleId !== 'simple_frame' && openingWordBox.styleId !== 'stepped_frame' && (
-                      <rect x={bx + 3.5 * scale} y={by + 3.5 * scale} width={Math.max(4, bw - 7 * scale)} height={Math.max(4, bh - 7 * scale)} fill="none" stroke="#1E1B18" strokeWidth={0.6 * scale} />
-                    )}
-                    {openingWordBox.styleId === 'patterned_rect' && (() => {
-                      // Repeating tick pattern along the inner top/bottom edges.
-                      const ix = bx + 3.5 * scale;
-                      const iy = by + 3.5 * scale;
-                      const iw = Math.max(4, bw - 7 * scale);
-                      const ih = Math.max(4, bh - 7 * scale);
-                      const step = 9 * scale;
-                      const ticks: React.ReactNode[] = [];
-                      for (let x = ix + step; x < ix + iw - 2; x += step) {
-                        ticks.push(<line key={`pt-${x}`} x1={x} y1={iy} x2={x} y2={iy + 3 * scale} stroke="#1E1B18" strokeWidth={0.6 * scale} />);
-                        ticks.push(<line key={`pb-${x}`} x1={x} y1={iy + ih} x2={x} y2={iy + ih - 3 * scale} stroke="#1E1B18" strokeWidth={0.6 * scale} />);
-                      }
-                      return <g>{ticks}</g>;
-                    })()}
-                    {openingWordBox.styleId === 'stepped_frame' && (() => {
-                      // Stepped (notched) corners: each corner steps in
-                      // twice instead of meeting at a right angle.
-                      const s = 5 * scale;
-                      const ix = bx + 3.5 * scale;
-                      const iy = by + 3.5 * scale;
-                      const iw = Math.max(4, bw - 7 * scale);
-                      const ih = Math.max(4, bh - 7 * scale);
-                      const d = `M ${ix + s} ${iy} H ${ix + iw - s} V ${iy + s} H ${ix + iw} V ${iy + ih - s} H ${ix + iw - s} V ${iy + ih} H ${ix + s} V ${iy + ih - s} H ${ix} V ${iy + s} H ${ix + s} Z`;
-                      return <path d={d} fill="none" stroke="#1E1B18" strokeWidth={0.6 * scale} />;
-                    })()}
-                    {openingWordBox.styleId === 'corner_ornament' && (
-                      <g fill="none" stroke="#1E1B18" strokeWidth={0.7 * scale}>
-                        <path d={`M ${bx + 3.5 * scale} ${by + 11 * scale} Q ${bx + 3.5 * scale} ${by + 3.5 * scale} ${bx + 11 * scale} ${by + 3.5 * scale}`} />
-                        <path d={`M ${bx + bw - 11 * scale} ${by + 3.5 * scale} Q ${bx + bw - 3.5 * scale} ${by + 3.5 * scale} ${bx + bw - 3.5 * scale} ${by + 11 * scale}`} />
-                        <path d={`M ${bx + bw - 3.5 * scale} ${by + bh - 11 * scale} Q ${bx + bw - 3.5 * scale} ${by + bh - 3.5 * scale} ${bx + bw - 11 * scale} ${by + bh - 3.5 * scale}`} />
-                        <path d={`M ${bx + 11 * scale} ${by + bh - 3.5 * scale} Q ${bx + 3.5 * scale} ${by + bh - 3.5 * scale} ${bx + 3.5 * scale} ${by + bh - 11 * scale}`} />
-                      </g>
-                    )}
-                    {openingWordBox.styleId === 'crown_panel' && (
-                      <g>
-                        <path d={`M ${bMidX - 16 * scale} ${by} Q ${bMidX} ${by - 8 * scale} ${bMidX + 16 * scale} ${by}`} fill="none" stroke="#1E1B18" strokeWidth={0.9 * scale} />
-                        <circle cx={bMidX} cy={by - 5 * scale} r={1.5 * scale} fill="#1E1B18" />
-                      </g>
-                    )}
-                    {openingWordBox.styleId === 'double_ornate' && (
-                      <g fill="#1E1B18">
-                        <circle cx={bx + 3.5 * scale} cy={by + 3.5 * scale} r={1.6 * scale} />
-                        <circle cx={bx + bw - 3.5 * scale} cy={by + 3.5 * scale} r={1.6 * scale} />
-                        <circle cx={bx + 3.5 * scale} cy={by + bh - 3.5 * scale} r={1.6 * scale} />
-                        <circle cx={bx + bw - 3.5 * scale} cy={by + bh - 3.5 * scale} r={1.6 * scale} />
-                      </g>
-                    )}
+                    {/* v0.10.37 — the frame from the ONE ornament generator
+                        (engine/ornament-frames.ts) the PDF uses too. */}
+                    <rect x={bx} y={by} width={bw} height={bh} rx={openingWordBox.styleId === 'chumash_cartouche' ? 6 * scale : 0} fill="#FCFAF5" stroke="none" />
+                    <g transform={`scale(${scale})`}>
+                      {openingBoxCommands(openingWordBox.styleId, bx / scale, by / scale, bw / scale, bh / scale, frameStroke / scale).map((c, i) =>
+                        c.filled
+                          ? <path key={i} d={c.d} fill="#1E1B18" stroke="none" />
+                          : <path key={i} d={c.d} fill="none" stroke="#1E1B18" strokeWidth={(frameStroke / scale) * c.weight} strokeLinecap="round" strokeLinejoin="round" />
+                      )}
+                    </g>
                     <text
                       x={bMidX}
                       y={bMidY}

@@ -1146,7 +1146,11 @@ export class PaginationEngine {
             const colRight = Math.max(...top.map(l => l.xRight ?? pgContentW));
             const boxW = Math.max(44, (colRight - colLeft) * fr.widthRatio);
             const centre = (colLeft + colRight) / 2;
-            const firstTop = top[0].yTop ?? top[0].yBaseline - top[0].ascent;
+            // the frame sits in the reserved space above the FIRST line of
+            // the Gemara column — a perek heading set before the Gemara text
+            // counts (the frame was drawn over it)
+            const columnLines = pg.sourceLines.filter(l => (l.xRight ?? pgContentW) > colLeft + 1 && (l.xLeft ?? 0) < colRight - 1);
+            const firstTop = Math.min(...columnLines.map(l => l.yTop ?? l.yBaseline - l.ascent));
             const yBottom = firstTop - fr.gapBelowPt;
             pg.openingWordBox = {
               xLeft: centre - boxW / 2,
