@@ -110,7 +110,7 @@ import {
   writeTitlePageTemplateState,
 } from './engine/title-page-templates';
 // v0.9.0 Part C — automatic layout on import + historical recipes.
-import { upgradeLegacyTwoColumnSefer, twoColumnRecipeFor, classifyForImport } from './engine/auto-layout';
+import { upgradeLegacyTwoColumnSefer, twoColumnRecipeFor, classifyForImport, freshDesignFor } from './engine/auto-layout';
 import {
   applyRecipeToSettingsById,
   constrainDecisionToSeferType,
@@ -2112,8 +2112,13 @@ export default function App() {
     setBreakInstructions(plan.nextBreakInstructions);
     setLayoutType(newLayout);
     setDesignSettings(prev => {
+      // A new kind of book starts from a clean design: the old design's
+      // fonts and spacing are not carried over (a Gemara after a two-column
+      // Chassidic sefer came out in Rashi script). Drawing boxes over the
+      // same sefer (custom layout) keeps its design.
+      const base = newLayout !== layoutType && newLayout !== 'custom_layout' ? freshDesignFor(prev) : prev;
       let updated = DesignSettingsEngine.updateLayoutSettings(
-        prev,
+        base,
         { layoutType: newLayout },
         'user'
       );

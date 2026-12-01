@@ -621,10 +621,34 @@ export interface HistoricalRecipe {
  * are plain layout types, not recipes. Unknown ids return the
  * settings unchanged — never guessed.
  */
+/**
+ * A book that changes its sefer type gets the new design on a CLEAN slate:
+ * the previous design's fonts, spacing, chalon, head, columns … are not
+ * carried over (the user: after a two-column Chassidic sefer, a Gemara
+ * and a Chumash came out in Rashi script). What is the user's own stays:
+ * the title page and every per-paragraph / per-word edit.
+ */
+export function freshDesignFor(settings: ProfessionalDesignSettings): ProfessionalDesignSettings {
+  const fresh = DesignSettingsEngine.createDefaultSettings({
+    projectId: settings.projectId,
+    layoutType: settings.layoutType ?? settings.layout?.layoutType,
+  });
+  return {
+    ...fresh,
+    version: settings.version,
+    revision: settings.revision,
+    titlePage: settings.titlePage,
+    localOverrides: settings.localOverrides,
+    localUnitOverrides: settings.localUnitOverrides,
+    localWordOverrides: settings.localWordOverrides,
+  };
+}
+
 export function applyRecipeToSettingsById(
   recipeId: string,
-  settings: ProfessionalDesignSettings
+  previous: ProfessionalDesignSettings
 ): ProfessionalDesignSettings {
+  const settings = freshDesignFor(previous);
   if (recipeId === 'single-column') {
     return DesignSettingsEngine.updateLayoutSettings(settings, { layoutType: 'single_column' }, 'ai');
   }
@@ -1276,6 +1300,42 @@ export function buildRecipePromptContext(): string {
   return lines.join('\n');
 }
 
+/** The design of each sefer type, for repairing a book whose design leaked. */
+const RECIPE_FOR_TYPE: Partial<Record<SeferType, string>> = {
+  talmud: 'talmud-bavli',
+  chumash: 'mikraot-gedolot',
+  mishnah: 'mishnah-classic',
+  halacha: 'shulchan-aruch',
+  siddur: 'siddur',
+};
+
+/**
+ * v0.10.36 — a book that was switched away from the two-column Chassidic
+ * design kept that design's fonts (a Gemara / Chumash in Rashi script).
+ * The leftover is recognisable: only that design sets
+ * `twoColumnSeferVersion`. Such a book gets its own type's design again
+ * when it is opened (title page and per-paragraph / per-word edits kept).
+ */
+export function healLeakedTwoColumnDesign(
+  layoutType: BookLayoutType | string | undefined,
+  settings: ProfessionalDesignSettings
+): ProfessionalDesignSettings | null {
+  if (!layoutType || layoutType === 'two_column') return null;
+  if (settings.pageElements?.twoColumnSeferVersion === undefined) return null;
+  const active = settings.layout?.customLayout?.activeTemplateId ?? settings.pageLayout?.customLayout?.activeTemplateId;
+  const type = settings.pageLayout?.seferType;
+  const recipeId =
+    active && active !== 'chassidic-drush' && resolveHistoricalRecipe(active) ? active : type ? RECIPE_FOR_TYPE[type] : undefined;
+  let healed: ProfessionalDesignSettings;
+  if (recipeId) {
+    healed = applyRecipeToSettingsById(recipeId, settings);
+  } else {
+    healed = DesignSettingsEngine.updateLayoutSettings(freshDesignFor(settings), { layoutType: layoutType as BookLayoutType }, 'ai');
+  }
+  // the book keeps its own layout (only the leaked design is replaced)
+  return healed.layout.layoutType === layoutType ? healed : null;
+}
+
 /**
  * A two-column project saved before the two-column Chassidic sefer was
  * trained (it was laid out with the generic / Shulchan Aruch settings:
@@ -1289,7 +1349,7 @@ export function upgradeLegacyTwoColumnSefer(
   layoutType: BookLayoutType | string | undefined,
   settings: ProfessionalDesignSettings
 ): ProfessionalDesignSettings | null {
-  if (layoutType !== 'two_column') return null;
+  if (layoutType !== 'two_column') return healLeakedTwoColumnDesign(layoutType, settings);
   if (settings.roleStyles?.main_source?.paragraph?.openingWordsFontFamily) {
     // already trained: bring an earlier version up to date (v2: a blank
     // line between paragraphs), keeping everything else as it is

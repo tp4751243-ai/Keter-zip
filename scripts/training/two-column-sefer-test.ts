@@ -285,5 +285,27 @@ check('nothing overlaps', coll === 0, `${coll}`);
   check('… and none on a full-width front-matter page', !front || columnRuleSegments(front.sourceLines, cw).length === 0);
 }
 
+// v0.10.36 — the two-column design never leaks into another sefer type
+{
+  const { applyRecipeToSettingsById: applyById, healLeakedTwoColumnDesign, upgradeLegacyTwoColumnSefer: upgrade } = await import('../../src/engine/auto-layout');
+  const font = (st: ReturnType<typeof DesignSettingsEngine.createDefaultSettings>, role = 'main_source') => DesignSettingsEngine.resolveStyle(st, { role: role as never }).character.fontFamily;
+  const kl = applyById('chassidic-drush', DesignSettingsEngine.createDefaultSettings({ layoutType: 'two_column' }));
+  const gm = applyById('talmud-bavli', kl);
+  const ch = applyById('mikraot-gedolot', kl);
+  check('a Gemara or Chumash made from a two-column Chassidic book is not in Rashi script',
+    font(gm) !== 'Noto Rashi Hebrew' && font(ch) !== 'Noto Rashi Hebrew' && gm.ravText.sourceFontFamily !== 'Noto Rashi Hebrew' && !gm.pageElements.splitTitleHeader && !gm.pageElements.catchword,
+    `${font(gm)} / ${font(ch)}`);
+  check('… and Rashi stays Rashi script on the Gemara page', font(gm, 'primary_comment') === font(applyById('talmud-bavli', DesignSettingsEngine.createDefaultSettings({ layoutType: 'rav_text' })), 'primary_comment'));
+  // a book saved with the leak (switched with the old code): repaired on open
+  const leaked = DesignSettingsEngine.applySeferType(DesignSettingsEngine.updateLayoutSettings(kl, { layoutType: 'rav_text' }, 'user'), 'talmud');
+  const healed = healLeakedTwoColumnDesign('rav_text', leaked);
+  check('a Gemara saved in Rashi script by the leak is repaired when it is opened',
+    font(leaked) === 'Noto Rashi Hebrew' && !!healed && font(healed) !== 'Noto Rashi Hebrew' && healed.layout.layoutType === 'rav_text' && upgrade([], 'rav_text', leaked) !== null,
+    healed ? font(healed) : 'not healed');
+  check('… while a real Gemara is left alone', healLeakedTwoColumnDesign('rav_text', applyById('talmud-bavli', DesignSettingsEngine.createDefaultSettings({ layoutType: 'rav_text' }))) === null);
+  const tpIn = { ...kl.titlePage, enabled: true, title: { ...kl.titlePage.title, text: 'ספר בדיקה' } } as typeof kl.titlePage;
+  check('… and the title page survives the change of design', applyById('talmud-bavli', { ...kl, titlePage: tpIn }).titlePage?.title?.text === 'ספר בדיקה');
+}
+
 console.log(fails === 0 ? `\nALL PASS (${body.length} pages)` : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);
