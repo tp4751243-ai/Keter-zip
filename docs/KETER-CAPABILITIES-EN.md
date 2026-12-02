@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 555 items in 33 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 858 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -36,7 +36,24 @@ The full list of what the software knows: 555 items in 33 sections. Written from
 30. First-word box frames (12)
 31. Title-page borders (23)
 32. Title-page templates (12)
-33. Built-in typesetting knowledge (32)
+33. Book specification 1 — Page layout (44)
+34. Book specification 2 — Paragraph layout (74)
+35. Book specification 3 — Spacing (26)
+36. Book specification 4 — Margins (12)
+37. Book specification 5 — Header (20)
+38. Book specification 6 — Footer (5)
+39. Book specification 7 — Footnotes (34)
+40. Book specification 8 — Hakdama (introduction) (6)
+41. Book specification 9 — Haskamos (approbations) (5)
+42. Book specification 10 — Index and contents (7)
+43. Book specification 11 — Title page (7)
+44. Book specification 12 — Inner title page (3)
+45. Book specification 13 — Back credits page (5)
+46. Book specification 14 — Spine (5)
+47. Book specification 15 — Page numbering (15)
+48. Book specification 16 — Designs (13)
+49. Book specification · — Export and checks (22)
+50. Built-in typesetting knowledge (32)
 
 ## 1. Sefer types (the start screen)
 
@@ -733,7 +750,429 @@ Every rule as a short string; trained sefer types are lists of these.
 | Ornament: leaf divider | `orn-tp-leaf-divider` |
 | Ornament: ring divider | `orn-tp-ring-divider` |
 
-## 33. Built-in typesetting knowledge
+## 33. Book specification 1 — Page layout
+
+Page size, page engine, columns, text streams and the shape of the page.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Page width | `spec:page.width` | `page.width(…)` | used by the layout · mm · sheet row 1 |
+| Page height | `spec:page.height` | `page.height(…)` | used by the layout · mm · sheet row 2 |
+| Page orientation | `spec:page.orientation` | `page.orientation(…)` | used by the layout · portrait / landscape · sheet row 3 |
+| Facing pages | `spec:page.facing` | `page.facing(…)` | used by the layout · sheet row 8 |
+| Binding direction | `spec:page.bindingDirection` | `page.bindingDirection(…)` | saved with the book, not used in the layout yet · right to left / left to right · sheet row 9 |
+| Columns | `spec:page.columns` | `page.columns(…)` | used by the layout · sheet row 12 |
+| Gap between columns | `spec:page.gutter` | `page.gutter(…)` | used by the layout · mm · sheet row 13 |
+| Baseline grid increment | `spec:grid.baselineIncrement` | `grid.baselineIncrement(…)` | saved with the book, not used in the layout yet · pt · sheet row 14 |
+| Baseline grid start | `spec:grid.baselineStart` | `grid.baselineStart(…)` | saved with the book, not used in the layout yet · sheet row 15 |
+| Units | `spec:doc.units` | `doc.units(…)` | saved with the book, not used in the layout yet · mm / points / cicero · sheet row 16 |
+| Minimum orphan lines | `spec:page.orphans` | `page.orphans(…)` | used by the layout · lines · sheet row 95 |
+| Minimum widow lines | `spec:page.widows` | `page.widows(…)` | used by the layout · lines · sheet row 96 |
+| Keep with next paragraph | `spec:para.keepWithNext` | `para.keepWithNext(…)` | used by the layout · lines · sheet row 97 |
+| Keep all lines together | `spec:para.keepTogether` | `para.keepTogether(…)` | used by the layout · sheet row 98 |
+| Paragraph starts on | `spec:para.startOn` | `para.startOn(…)` | saved with the book, not used in the layout yet · anywhere / next column / next page / even / odd · sheet row 99 |
+| Vertical justification | `spec:frame.verticalJustify` | `frame.verticalJustify(…)` | saved with the book, not used in the layout yet · top / centre / justified / balanced · sheet row 100 |
+| Maximum vertical stretch | `spec:frame.maxVerticalStretch` | `frame.maxVerticalStretch(…)` | saved with the book, not used in the layout yet · sheet row 101 |
+| Snap to the baseline grid | `spec:para.alignToGrid` | `para.alignToGrid(…)` | saved with the book, not used in the layout yet · sheet row 102 |
+| Balance the last page's columns | `spec:frame.balanceLastPage` | `frame.balanceLastPage(…)` | used by the layout · sheet row 103 |
+| Blank page before a new chapter | `spec:section.insertBlank` | `section.insertBlank(…)` | saved with the book, not used in the layout yet · sheet row 104 |
+| Stream name | `spec:stream.name` | `stream.name(…)` | saved with the book, not used in the layout yet · sheet row 210 |
+| Stream type | `spec:stream.type` | `stream.type(…)` | saved with the book, not used in the layout yet · base text / commentary / nos'ei kelim / gloss / cross-reference · sheet row 211 |
+| Priority | `spec:stream.priority` | `stream.priority(…)` | saved with the book, not used in the layout yet · sheet row 212 |
+| Position | `spec:stream.position` | `stream.position(…)` | saved with the book, not used in the layout yet · inside / outside / top / bottom / margin / end of the book / right / left / more · sheet row 213 |
+| Columns | `spec:stream.columns` | `stream.columns(…)` | saved with the book, not used in the layout yet · sheet row 214 |
+| Run-in paragraph | `spec:stream.runIn` | `stream.runIn(…)` | saved with the book, not used in the layout yet · sheet row 215 |
+| Font | `spec:stream.font` | `stream.font(…)` | saved with the book, not used in the layout yet · sheet row 216 |
+| Stream title text | `spec:stream.titleText` | `stream.titleText(…)` | saved with the book, not used in the layout yet · sheet row 217 |
+| Stream title shown | `spec:stream.titleMode` | `stream.titleMode(…)` | saved with the book, not used in the layout yet · every page / section start / none · sheet row 218 |
+| Continuation mark | `spec:stream.continuedMark` | `stream.continuedMark(…)` | used by the layout · text / symbol / none · sheet row 219 |
+| Allowed lag behind the main text | `spec:stream.maxLag` | `stream.maxLag(…)` | saved with the book, not used in the layout yet · pages · sheet row 220 |
+| Minimum lines on a page | `spec:stream.minLines` | `stream.minLines(…)` | saved with the book, not used in the layout yet · sheet row 221 |
+| May appear before its anchor | `spec:stream.allowBeforeAnchor` | `stream.allowBeforeAnchor(…)` | saved with the book, not used in the layout yet · allowed / not allowed · sheet row 222 |
+| Nikud level of the stream | `spec:stream.niqqudLevel` | `stream.niqqudLevel(…)` | saved with the book, not used in the layout yet · full / partial / none · sheet row 225 |
+| Page template | `spec:layout.template` | `layout.template(…)` | saved with the book, not used in the layout yet · Vilna / Mikraot Gedolot / Shulchan Aruch / Rambam / Mishnayot / custom · sheet row 226 |
+| Swap sides between amud aleph and bet | `spec:layout.mirrorSides` | `layout.mirrorSides(…)` | saved with the book, not used in the layout yet · sheet row 227 |
+| Lines before the main text wraps | `spec:layout.linesBeforeWrap` | `layout.linesBeforeWrap(…)` | used by the layout · lines · sheet row 228 |
+| Minimum main-text width | `spec:layout.mainMinWidth` | `layout.mainMinWidth(…)` | used by the layout · pt · sheet row 229 |
+| Minimum commentary width | `spec:layout.commentaryMinWidth` | `layout.commentaryMinWidth(…)` | used by the layout · pt · sheet row 230 |
+| Balance the page foot | `spec:layout.balanceBottom` | `layout.balanceBottom(…)` | saved with the book, not used in the layout yet · sheet row 234 |
+| How empty space is filled | `spec:layout.fillPolicy` | `layout.fillPolicy(…)` | saved with the book, not used in the layout yet · next stream / stretch / leave empty · sheet row 235 |
+| Mark of the original page division | `spec:layout.originalPageMark` | `layout.originalPageMark(…)` | saved with the book, not used in the layout yet · margin / in the text / none · sheet row 244 |
+| Page engine | `spec:page.engine` | `page.engine(…)` | used by the layout · Tzuras HaDaf (Vilna) / Mikraot Gedolot / Upper source + commentaries / Two columns / One column / Yiddish / Custom boxes · Keter |
+| Headings inside the column | `spec:page.headingsInColumn` | `page.headingsInColumn(…)` | used by the layout · Keter |
+
+## 34. Book specification 2 — Paragraph layout
+
+Letters, alignment, indent and chalon, line breaking, nikud, dibbur hamatchil.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Font | `spec:char.fontFamily` | `char.fontFamily(…)` | used by the layout · sheet row 19 |
+| Font style | `spec:char.fontStyle` | `char.fontStyle(…)` | used by the layout · regular / bold / italic · sheet row 20 |
+| Font size | `spec:char.fontSize` | `char.fontSize(…)` | used by the layout · pt · sheet row 21 |
+| Colour | `spec:char.color` | `char.color(…)` | used by the layout · sheet row 28 |
+| Underline | `spec:char.underline` | `char.underline(…)` | used by the layout · sheet row 31 |
+| Language | `spec:char.language` | `char.language(…)` | saved with the book, not used in the layout yet · Hebrew / Aramaic / Yiddish / Latin script · sheet row 33 |
+| Ligatures | `spec:char.ligatures` | `char.ligatures(…)` | used by the layout · sheet row 34 |
+| OpenType features | `spec:char.otFeatures` | `char.otFeatures(…)` | saved with the book, not used in the layout yet · sheet row 35 |
+| Text direction | `spec:char.direction` | `char.direction(…)` | used by the layout · RTL / LTR · sheet row 36 |
+| Show nikud | `spec:marks.showNiqqud` | `marks.showNiqqud(…)` | saved with the book, not used in the layout yet · sheet row 37 |
+| Show cantillation (taamim) | `spec:marks.showTeamim` | `marks.showTeamim(…)` | saved with the book, not used in the layout yet · sheet row 38 |
+| Nikud colour | `spec:marks.niqqudColor` | `marks.niqqudColor(…)` | saved with the book, not used in the layout yet · sheet row 39 |
+| Taamim colour | `spec:marks.teamimColor` | `marks.teamimColor(…)` | saved with the book, not used in the layout yet · sheet row 40 |
+| Keep marks of adjacent lines apart | `spec:marks.collisionAvoidance` | `marks.collisionAvoidance(…)` | saved with the book, not used in the layout yet · sheet row 44 |
+| Show meteg | `spec:marks.meteg` | `marks.meteg(…)` | saved with the book, not used in the layout yet · sheet row 47 |
+| Alignment | `spec:para.align` | `para.align(…)` | used by the layout · right / left / centre / justified · sheet row 48 |
+| Last line alignment | `spec:para.lastLineAlign` | `para.lastLineAlign(…)` | used by the layout · right / centre / justified · sheet row 49 |
+| First-line indent | `spec:para.firstIndent` | `para.firstIndent(…)` | used by the layout · pt · sheet row 50 |
+| Right indent | `spec:para.rightIndent` | `para.rightIndent(…)` | used by the layout · pt · sheet row 51 |
+| Left indent | `spec:para.leftIndent` | `para.leftIndent(…)` | used by the layout · pt · sheet row 52 |
+| Hanging indent (chalon) | `spec:para.hangingIndent` | `para.hangingIndent(…)` | used by the layout · pt · sheet row 53 |
+| Drop cap: lines | `spec:para.dropCapLines` | `para.dropCapLines(…)` | saved with the book, not used in the layout yet · sheet row 56 |
+| Drop cap: letters | `spec:para.dropCapChars` | `para.dropCapChars(…)` | saved with the book, not used in the layout yet · sheet row 57 |
+| Paragraph direction | `spec:para.direction` | `para.direction(…)` | used by the layout · RTL / LTR · sheet row 59 |
+| Tab stops | `spec:para.tabs` | `para.tabs(…)` | used by the layout · sheet row 64 |
+| Numbering and bullets | `spec:para.numbering` | `para.numbering(…)` | saved with the book, not used in the layout yet · sheet row 65 |
+| Next paragraph style | `spec:para.nextStyle` | `para.nextStyle(…)` | saved with the book, not used in the layout yet · sheet row 67 |
+| Based on style | `spec:para.basedOn` | `para.basedOn(…)` | saved with the book, not used in the layout yet · sheet row 68 |
+| Break after maqaf | `spec:break.afterMaqaf` | `break.afterMaqaf(…)` | saved with the book, not used in the layout yet · sheet row 86 |
+| Break after slash | `spec:break.afterSlash` | `break.afterSlash(…)` | saved with the book, not used in the layout yet · sheet row 87 |
+| Never break inside a Divine Name | `spec:break.noBreakDivineName` | `break.noBreakDivineName(…)` | saved with the book, not used in the layout yet · sheet row 88 |
+| Never break inside an abbreviation | `spec:break.noBreakAbbrev` | `break.noBreakAbbrev(…)` | saved with the book, not used in the layout yet · sheet row 89 |
+| Never break between a number and its word | `spec:break.noBreakNumber` | `break.noBreakNumber(…)` | saved with the book, not used in the layout yet · sheet row 90 |
+| Phrases that must not be split | `spec:break.noBreakList` | `break.noBreakList(…)` | saved with the book, not used in the layout yet · sheet row 91 |
+| Minimum last-line length | `spec:break.minLastLine` | `break.minLastLine(…)` | saved with the book, not used in the layout yet · % · sheet row 92 |
+| No single word on a last line | `spec:break.noSingleWordLastLine` | `break.noSingleWordLastLine(…)` | saved with the book, not used in the layout yet · sheet row 93 |
+| Warn on the same word starting lines | `spec:break.stackedWordsWarning` | `break.stackedWordsWarning(…)` | saved with the book, not used in the layout yet · sheet row 94 |
+| Quotation marks | `spec:typo.quotes` | `typo.quotes(…)` | saved with the book, not used in the layout yet · ״ (Hebrew) / Latin · sheet row 167 |
+| Geresh | `spec:typo.geresh` | `typo.geresh(…)` | saved with the book, not used in the layout yet · ׳ (Hebrew) / Latin · sheet row 168 |
+| Maqaf | `spec:typo.maqaf` | `typo.maqaf(…)` | saved with the book, not used in the layout yet · Hebrew ־ / Latin · sheet row 169 |
+| Automatic replacements | `spec:typo.autoReplace` | `typo.autoReplace(…)` | saved with the book, not used in the layout yet · sheet row 170 |
+| Mirrored brackets | `spec:typo.mirrorBrackets` | `typo.mirrorBrackets(…)` | saved with the book, not used in the layout yet · automatic / manual · sheet row 173 |
+| Fallback font for Latin and digits | `spec:typo.fallbackFont` | `typo.fallbackFont(…)` | used by the layout · sheet row 174 |
+| Dibbur font | `spec:dh.font` | `dh.font(…)` | saved with the book, not used in the layout yet · sheet row 257 |
+| Dibbur size | `spec:dh.size` | `dh.size(…)` | used by the layout · % · sheet row 258 |
+| Dibbur weight | `spec:dh.weight` | `dh.weight(…)` | used by the layout · regular / bold · sheet row 259 |
+| Dibbur end mark | `spec:dh.endMark` | `dh.endMark(…)` | saved with the book, not used in the layout yet · full stop / colon / etc. / none · sheet row 260 |
+| Each dibbur on a new line | `spec:dh.newLine` | `dh.newLine(…)` | saved with the book, not used in the layout yet · sheet row 262 |
+| Maximum words before shortening | `spec:dh.maxWords` | `dh.maxWords(…)` | saved with the book, not used in the layout yet · sheet row 263 |
+| Separator between dibburim | `spec:dh.separator` | `dh.separator(…)` | saved with the book, not used in the layout yet · space / full stop / symbol / blank line · sheet row 264 |
+| Combined commentary: base-text style | `spec:mix.baseStyle` | `mix.baseStyle(…)` | saved with the book, not used in the layout yet · bold / regular / another font · sheet row 268 |
+| Combined commentary: explanation style | `spec:mix.explanationStyle` | `mix.explanationStyle(…)` | saved with the book, not used in the layout yet · regular / another size · sheet row 269 |
+| Display mode | `spec:mix.displayMode` | `mix.displayMode(…)` | saved with the book, not used in the layout yet · clean / combined · sheet row 270 |
+| Gemara nikud level | `spec:gemara.niqqudLevel` | `gemara.niqqudLevel(…)` | saved with the book, not used in the layout yet · full / partial / none · sheet row 272 |
+| Gemara punctuation | `spec:gemara.punctuation` | `gemara.punctuation(…)` | saved with the book, not used in the layout yet · sheet row 273 |
+| Gemara divided into paragraphs | `spec:gemara.paragraphs` | `gemara.paragraphs(…)` | saved with the book, not used in the layout yet · sheet row 274 |
+| Gemara side headings | `spec:gemara.sideHeadings` | `gemara.sideHeadings(…)` | saved with the book, not used in the layout yet · sheet row 276 |
+| Opening abbreviations | `spec:gemara.abbrevMode` | `gemara.abbrevMode(…)` | saved with the book, not used in the layout yet · leave / open fully / in brackets / in the margin · sheet row 277 |
+| Abbreviations never opened | `spec:gemara.abbrevExceptions` | `gemara.abbrevExceptions(…)` | saved with the book, not used in the layout yet · sheet row 278 |
+| Seif number position | `spec:code.seifNumPosition` | `code.seifNumPosition(…)` | saved with the book, not used in the layout yet · in the text / in the margin · sheet row 281 |
+| Each seif on a new line | `spec:code.seifNewLine` | `code.seifNewLine(…)` | saved with the book, not used in the layout yet · sheet row 282 |
+| "Containing X seifim" heading | `spec:code.seifCountHeader` | `code.seifCountHeader(…)` | saved with the book, not used in the layout yet · sheet row 283 |
+| Order of the nos'ei kelim | `spec:code.commentaryOrder` | `code.commentaryOrder(…)` | saved with the book, not used in the layout yet · sheet row 284 |
+| Se'if katan format | `spec:code.sakFormat` | `code.sakFormat(…)` | saved with the book, not used in the layout yet · letters / digits / brackets · sheet row 285 |
+| Sha'ar HaTziyun position | `spec:code.shaarHatziyunPosition` | `code.shaarHatziyunPosition(…)` | saved with the book, not used in the layout yet · under the Mishnah Berurah / end of siman · sheet row 286 |
+| Order of the Rambam commentaries | `spec:code.rambamCommentaryOrder` | `code.rambamCommentaryOrder(…)` | saved with the book, not used in the layout yet · sheet row 288 |
+| Mishnah number position | `spec:code.mishnaNumPosition` | `code.mishnaNumPosition(…)` | saved with the book, not used in the layout yet · in the text / in the margin / heading · sheet row 289 |
+| Bartenura position | `spec:code.bartenuraPosition` | `code.bartenuraPosition(…)` | saved with the book, not used in the layout yet · under each mishnah / end of chapter · sheet row 290 |
+| Divine Names display | `spec:divine.display` | `divine.display(…)` | saved with the book, not used in the layout yet · ה׳ / ד׳ / ה״ / יקוק (substitute) / אלקים (substitute) / full · sheet row 309 |
+| Separate setting per stream | `spec:divine.perStream` | `divine.perStream(…)` | saved with the book, not used in the layout yet · sheet row 310 |
+| Never break a Divine Name across lines or pages | `spec:divine.noBreak` | `divine.noBreak(…)` | saved with the book, not used in the layout yet · sheet row 311 |
+| Bold opening words | `spec:para.openingWords` | `para.openingWords(…)` | used by the layout · words · Keter |
+| Opening words enlarged | `spec:para.openingWordsScale` | `para.openingWordsScale(…)` | used by the layout · % · Keter |
+| Lines in the chalon | `spec:para.chalonLines` | `para.chalonLines(…)` | used by the layout · lines · Keter |
+
+## 35. Book specification 3 — Spacing
+
+Line spacing, space between paragraphs, words and letters, line fill-up.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Line spacing | `spec:char.leading` | `char.leading(…)` | used by the layout · pt · sheet row 22 |
+| Letter spacing (tracking) | `spec:char.tracking` | `char.tracking(…)` | used by the layout · em/1000 · sheet row 23 |
+| Extra line spacing when there is nikud | `spec:marks.extraLeading` | `marks.extraLeading(…)` | saved with the book, not used in the layout yet · sheet row 43 |
+| Space before paragraph | `spec:para.spaceBefore` | `para.spaceBefore(…)` | used by the layout · pt · sheet row 54 |
+| Space after paragraph | `spec:para.spaceAfter` | `para.spaceAfter(…)` | used by the layout · pt · sheet row 55 |
+| Word spacing: minimum | `spec:just.wordSpaceMin` | `just.wordSpaceMin(…)` | saved with the book, not used in the layout yet · % · sheet row 69 |
+| Word spacing: desired | `spec:just.wordSpaceDesired` | `just.wordSpaceDesired(…)` | saved with the book, not used in the layout yet · % · sheet row 70 |
+| Word spacing: maximum | `spec:just.wordSpaceMax` | `just.wordSpaceMax(…)` | used by the layout · % · sheet row 71 |
+| Letter spacing: minimum | `spec:just.letterSpaceMin` | `just.letterSpaceMin(…)` | saved with the book, not used in the layout yet · % · sheet row 72 |
+| Letter spacing: desired | `spec:just.letterSpaceDesired` | `just.letterSpaceDesired(…)` | saved with the book, not used in the layout yet · % · sheet row 73 |
+| Letter spacing: maximum | `spec:just.letterSpaceMax` | `just.letterSpaceMax(…)` | saved with the book, not used in the layout yet · % · sheet row 74 |
+| Letters that may be stretched | `spec:just.stretchLetters` | `just.stretchLetters(…)` | saved with the book, not used in the layout yet · sheet row 78 |
+| Maximum stretch of a letter | `spec:just.maxStretch` | `just.maxStretch(…)` | saved with the book, not used in the layout yet · % · sheet row 79 |
+| Stretched letters per line | `spec:just.maxStretchPerLine` | `just.maxStretchPerLine(…)` | saved with the book, not used in the layout yet · sheet row 80 |
+| Where to stretch | `spec:just.stretchPosition` | `just.stretchPosition(…)` | saved with the book, not used in the layout yet · line end / last word / anywhere · sheet row 81 |
+| Order of justification methods | `spec:just.priority` | `just.priority(…)` | saved with the book, not used in the layout yet · sheet row 82 |
+| Single-word line alignment | `spec:just.singleWord` | `just.singleWord(…)` | saved with the book, not used in the layout yet · right / centre / justified · sheet row 83 |
+| Line breaker (line by line / whole paragraph) | `spec:just.composer` | `just.composer(…)` | used by the layout · line by line / whole paragraph · sheet row 84 |
+| Penalty for uneven line density | `spec:just.fitnessPenalty` | `just.fitnessPenalty(…)` | saved with the book, not used in the layout yet · sheet row 85 |
+| Vertical fill: maximum | `spec:stream.featherMax` | `stream.featherMax(…)` | saved with the book, not used in the layout yet · sheet row 223 |
+| Vertical fill: priority | `spec:stream.featherPriority` | `stream.featherPriority(…)` | saved with the book, not used in the layout yet · paragraph space / line spacing · sheet row 224 |
+| Horizontal gap between streams | `spec:layout.hGap` | `layout.hGap(…)` | used by the layout · pt · sheet row 231 |
+| Vertical gap between streams | `spec:layout.vGap` | `layout.vGap(…)` | saved with the book, not used in the layout yet · sheet row 232 |
+| Gap between markers | `spec:anchor.stackGap` | `anchor.stackGap(…)` | saved with the book, not used in the layout yet · sheet row 254 |
+| Space after the dibbur | `spec:dh.spaceAfter` | `dh.spaceAfter(…)` | saved with the book, not used in the layout yet · sheet row 261 |
+| Space between Gemara paragraphs | `spec:gemara.paragraphGap` | `gemara.paragraphGap(…)` | saved with the book, not used in the layout yet · sheet row 275 |
+
+## 36. Book specification 4 — Margins
+
+Margins, bleed, side notes and side columns.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Top margin | `spec:margin.top` | `margin.top(…)` | used by the layout · mm · sheet row 4 |
+| Bottom margin | `spec:margin.bottom` | `margin.bottom(…)` | used by the layout · mm · sheet row 5 |
+| Inside margin | `spec:margin.inside` | `margin.inside(…)` | used by the layout · mm · sheet row 6 |
+| Outside margin | `spec:margin.outside` | `margin.outside(…)` | used by the layout · mm · sheet row 7 |
+| Bleed | `spec:page.bleed` | `page.bleed(…)` | saved with the book, not used in the layout yet · sheet row 10 |
+| Slug area | `spec:page.slug` | `page.slug(…)` | saved with the book, not used in the layout yet · sheet row 11 |
+| Side | `spec:sidenotes.side` | `sidenotes.side(…)` | saved with the book, not used in the layout yet · inside / outside / right / left · sheet row 119 |
+| Side-note width | `spec:sidenotes.width` | `sidenotes.width(…)` | saved with the book, not used in the layout yet · sheet row 120 |
+| Gap from the text | `spec:sidenotes.gap` | `sidenotes.gap(…)` | saved with the book, not used in the layout yet · sheet row 121 |
+| Align to the anchor line | `spec:sidenotes.alignToAnchor` | `sidenotes.alignToAnchor(…)` | saved with the book, not used in the layout yet · sheet row 122 |
+| When side notes collide | `spec:sidenotes.collision` | `sidenotes.collision(…)` | saved with the book, not used in the layout yet · push down / shrink / warn · sheet row 123 |
+| Side columns (Ein Mishpat, Masoret HaShas) | `spec:layout.sideColumns` | `layout.sideColumns(…)` | used by the layout · sheet row 245 |
+
+## 37. Book specification 5 — Header
+
+Running-head type, content, position, and chapter headings.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Running-head content | `spec:header.content` | `header.content(…)` | saved with the book, not used in the layout yet · sheet row 132 |
+| Running-head position | `spec:header.position` | `header.position(…)` | used by the layout · split right / left / joined · sheet row 133 |
+| Different content on right and left pages | `spec:header.mirror` | `header.mirror(…)` | saved with the book, not used in the layout yet · sheet row 134 |
+| Hide on a chapter's first page | `spec:header.hideOnFirst` | `header.hideOnFirst(…)` | saved with the book, not used in the layout yet · sheet row 135 |
+| Hide on a blank page | `spec:header.hideOnBlank` | `header.hideOnBlank(…)` | saved with the book, not used in the layout yet · sheet row 136 |
+| Rule under the head | `spec:header.rule` | `header.rule(…)` | used by the layout · sheet row 137 |
+| Style per heading level | `spec:heading.levelStyles` | `heading.levelStyles(…)` | saved with the book, not used in the layout yet · sheet row 138 |
+| New page per heading level | `spec:heading.newPageLevels` | `heading.newPageLevels(…)` | saved with the book, not used in the layout yet · sheet row 139 |
+| Siman heading | `spec:code.simanHeader` | `code.simanHeader(…)` | saved with the book, not used in the layout yet · sheet row 279 |
+| Rambam halachot and chapter headings | `spec:code.rambamHeaders` | `code.rambamHeaders(…)` | saved with the book, not used in the layout yet · sheet row 287 |
+| Shas head content | `spec:theader.shas` | `theader.shas(…)` | used by the layout · masechta / chapter / daf and amud · sheet row 291 |
+| Perek name in the head | `spec:theader.perekName` | `theader.perekName(…)` | used by the layout · sheet row 292 |
+| Siman and seif range on the page | `spec:theader.simanRange` | `theader.simanRange(…)` | saved with the book, not used in the layout yet · sheet row 293 |
+| Chumash head content | `spec:theader.chumash` | `theader.chumash(…)` | saved with the book, not used in the layout yet · book / parsha / chapter and verse · sheet row 294 |
+| Name of the work vs. the book studied | `spec:theader.workVsBase` | `theader.workVsBase(…)` | saved with the book, not used in the layout yet · sheet row 295 |
+| Running head on | `spec:header.on` | `header.on(…)` | used by the layout · Keter |
+| Header type | `spec:header.type` | `header.type(…)` | used by the layout · book title / chapter / parsha / split title, topic centred / Vilna head · Keter |
+| Head font | `spec:header.font` | `header.font(…)` | used by the layout · Keter |
+| Head size vs. body | `spec:header.size` | `header.size(…)` | used by the layout · % · Keter |
+| Fixed centre text | `spec:header.centerText` | `header.centerText(…)` | used by the layout · Keter |
+
+## 38. Book specification 6 — Footer
+
+The foot line, catchword and foot content.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Running foot on | `spec:footer.on` | `footer.on(…)` | used by the layout · Keter |
+| Catchword at the foot | `spec:footer.catchword` | `footer.catchword(…)` | used by the layout · Keter |
+| Foot band height | `spec:footer.bandHeight` | `footer.bandHeight(…)` | used by the layout · pt · Keter |
+| Foot text | `spec:footer.text` | `footer.text(…)` | saved with the book, not used in the layout yet · Keter |
+| Rule above the foot | `spec:footer.rule` | `footer.rule(…)` | saved with the book, not used in the layout yet · Keter |
+
+## 39. Book specification 7 — Footnotes
+
+Notes, reference marks and anchors, cross-references and glosses.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Number of note series | `spec:notes.seriesCount` | `notes.seriesCount(…)` | saved with the book, not used in the layout yet · sheet row 105 |
+| Order of the series | `spec:notes.seriesOrder` | `notes.seriesOrder(…)` | saved with the book, not used in the layout yet · sheet row 106 |
+| Numbering of a series | `spec:notes.numberFormat` | `notes.numberFormat(…)` | saved with the book, not used in the layout yet · letters / digits / asterisks / gematria · sheet row 107 |
+| Restart numbering | `spec:notes.restart` | `notes.restart(…)` | saved with the book, not used in the layout yet · page / chapter / siman / none · sheet row 108 |
+| Reference mark size | `spec:notes.refSize` | `notes.refSize(…)` | saved with the book, not used in the layout yet · % · sheet row 109 |
+| Reference mark raise | `spec:notes.refRaise` | `notes.refRaise(…)` | saved with the book, not used in the layout yet · sheet row 110 |
+| Reference mark font | `spec:notes.refFont` | `notes.refFont(…)` | saved with the book, not used in the layout yet · sheet row 111 |
+| Note text font | `spec:notes.textFont` | `notes.textFont(…)` | used by the layout · sheet row 112 |
+| Notes layout | `spec:notes.layout` | `notes.layout(…)` | saved with the book, not used in the layout yet · one column / 2 / 3 / run-in paragraph · sheet row 113 |
+| Separator rule | `spec:notes.separator` | `notes.separator(…)` | used by the layout · sheet row 114 |
+| Space above the notes | `spec:notes.spaceAbove` | `notes.spaceAbove(…)` | used by the layout · pt · sheet row 115 |
+| Split a note across pages | `spec:notes.allowSplit` | `notes.allowSplit(…)` | used by the layout · sheet row 116 |
+| Minimum lines before a split | `spec:notes.minLinesBeforeSplit` | `notes.minLinesBeforeSplit(…)` | saved with the book, not used in the layout yet · sheet row 117 |
+| Maximum area for notes | `spec:notes.maxArea` | `notes.maxArea(…)` | saved with the book, not used in the layout yet · % · sheet row 118 |
+| Order of the sections at the page foot | `spec:layout.bottomSectionsOrder` | `layout.bottomSectionsOrder(…)` | saved with the book, not used in the layout yet · sheet row 246 |
+| Marker type per commentary | `spec:anchor.markerType` | `anchor.markerType(…)` | saved with the book, not used in the layout yet · letter / number / asterisk / circle / symbol / numbering per commentary · sheet row 247 |
+| Brackets per commentary | `spec:anchor.brackets` | `anchor.brackets(…)` | saved with the book, not used in the layout yet · ( ) / [ ] / < > / { } / none · sheet row 248 |
+| Marker size | `spec:anchor.size` | `anchor.size(…)` | saved with the book, not used in the layout yet · % · sheet row 249 |
+| Marker raise | `spec:anchor.raise` | `anchor.raise(…)` | saved with the book, not used in the layout yet · sheet row 250 |
+| Marker font | `spec:anchor.font` | `anchor.font(…)` | saved with the book, not used in the layout yet · sheet row 251 |
+| Marker position | `spec:anchor.position` | `anchor.position(…)` | saved with the book, not used in the layout yet · before the word / after the word · sheet row 252 |
+| Order of markers on one word | `spec:anchor.stackOrder` | `anchor.stackOrder(…)` | saved with the book, not used in the layout yet · sheet row 253 |
+| Restart marker numbering | `spec:anchor.restart` | `anchor.restart(…)` | saved with the book, not used in the layout yet · siman / daf / chapter / mishnah · sheet row 255 |
+| Marker in the margin instead of the text | `spec:anchor.inMargin` | `anchor.inMargin(…)` | saved with the book, not used in the layout yet · sheet row 256 |
+| Reference format | `spec:ref.format` | `ref.format(…)` | saved with the book, not used in the layout yet · Berakhot 2a as ברכות ב א / Berakhot 2a as ברכות ב. / (ברכות דף ב ע״א) · sheet row 299 |
+| Reference position | `spec:ref.position` | `ref.position(…)` | saved with the book, not used in the layout yet · brackets in the text / margin / notes · sheet row 300 |
+| Reference font and size | `spec:ref.font` | `ref.font(…)` | saved with the book, not used in the layout yet · sheet row 301 |
+| Line numbers in the margin | `spec:ref.lineNumbers` | `ref.lineNumbers(…)` | saved with the book, not used in the layout yet · every 5 / every 10 / none · sheet row 302 |
+| Gloss mark in the text | `spec:hagah.mark` | `hagah.mark(…)` | saved with the book, not used in the layout yet · square brackets / circle / asterisk · sheet row 303 |
+| Deletion mark | `spec:hagah.deletion` | `hagah.deletion(…)` | saved with the book, not used in the layout yet · round brackets / other · sheet row 304 |
+| Addition mark | `spec:hagah.addition` | `hagah.addition(…)` | saved with the book, not used in the layout yet · square brackets / other · sheet row 305 |
+| Variant readings apparatus | `spec:hagah.apparatusMode` | `hagah.apparatusMode(…)` | saved with the book, not used in the layout yet · per line / per word · sheet row 306 |
+| Footnote size | `spec:notes.size` | `notes.size(…)` | used by the layout · pt · Keter |
+| Footnote placement | `spec:notes.placement` | `notes.placement(…)` | used by the layout · page foot / under the text · Keter |
+
+## 40. Book specification 8 — Hakdama (introduction)
+
+The introduction and dedication pages.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Dedications and donors | `spec:special.dedications` | `special.dedications(…)` | saved with the book, not used in the layout yet · sheet row 316 |
+| The hakdama on its own pages | `spec:hakdama.ownPages` | `hakdama.ownPages(…)` | the engine always does this · Keter |
+| The hakdama in one full-width column | `spec:hakdama.fullWidth` | `hakdama.fullWidth(…)` | the engine always does this · Keter |
+| Heading over the hakdama | `spec:hakdama.title` | `hakdama.title(…)` | saved with the book, not used in the layout yet · Keter |
+| No page number in the hakdama; numbering starts after it | `spec:hakdama.noFolio` | `hakdama.noFolio(…)` | used by the layout · Keter |
+| Hakdama font size | `spec:hakdama.fontSize` | `hakdama.fontSize(…)` | saved with the book, not used in the layout yet · pt · Keter |
+
+## 41. Book specification 9 — Haskamos (approbations)
+
+The approbation pages.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Haskamos layout | `spec:special.haskamot` | `special.haskamot(…)` | saved with the book, not used in the layout yet · sheet row 315 |
+| Each haskama on its own page | `spec:haskama.pagePerHaskama` | `haskama.pagePerHaskama(…)` | the engine always does this · Keter |
+| A haskama shrinks to fit one page | `spec:haskama.fitOnePage` | `haskama.fitOnePage(…)` | the engine always does this · Keter |
+| Smallest a haskama may shrink to | `spec:haskama.minScale` | `haskama.minScale(…)` | the engine always does this · % · Keter |
+| Heading over the haskamos | `spec:haskama.title` | `haskama.title(…)` | saved with the book, not used in the layout yet · Keter |
+
+## 42. Book specification 10 — Index and contents
+
+Table of contents, indexes and tables.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Index of sources | `spec:special.indexSources` | `special.indexSources(…)` | saved with the book, not used in the layout yet · sheet row 317 |
+| Index of topics | `spec:special.indexTopics` | `special.indexTopics(…)` | saved with the book, not used in the layout yet · sheet row 318 |
+| Index of names | `spec:special.indexNames` | `special.indexNames(…)` | saved with the book, not used in the layout yet · sheet row 319 |
+| Table of abbreviations | `spec:special.abbrevTable` | `special.abbrevTable(…)` | saved with the book, not used in the layout yet · sheet row 320 |
+| Table of daf divisions | `spec:special.dafTable` | `special.dafTable(…)` | saved with the book, not used in the layout yet · sheet row 321 |
+| Table of contents | `spec:special.toc` | `special.toc(…)` | saved with the book, not used in the layout yet · sheet row 322 |
+| Where the indexes go | `spec:index.position` | `index.position(…)` | saved with the book, not used in the layout yet · end of the book / start of the book · Keter |
+
+## 43. Book specification 11 — Title page
+
+The book's main title page.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Title page on | `spec:title.on` | `title.on(…)` | used by the layout · Keter |
+| Title on the title page | `spec:title.text` | `title.text(…)` | used by the layout · Keter |
+| Subtitle | `spec:title.subtitle` | `title.subtitle(…)` | used by the layout · Keter |
+| Author | `spec:title.author` | `title.author(…)` | used by the layout · Keter |
+| Publisher | `spec:title.publisher` | `title.publisher(…)` | used by the layout · Keter |
+| Year | `spec:title.year` | `title.year(…)` | used by the layout · Keter |
+| Title-page border | `spec:title.border` | `title.border(…)` | used by the layout · none / double / ornate / swirl scrolls / filigree corners / lace band / oval cartouche · Keter |
+
+## 44. Book specification 12 — Inner title page
+
+An inner title page before the body of the book.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Inner title page | `spec:innerTitle.on` | `innerTitle.on(…)` | saved with the book, not used in the layout yet · Keter |
+| Inner title text | `spec:innerTitle.text` | `innerTitle.text(…)` | saved with the book, not used in the layout yet · Keter |
+| Inner title border | `spec:innerTitle.border` | `innerTitle.border(…)` | saved with the book, not used in the layout yet · none / same as the title page / curled corners · Keter |
+
+## 45. Book specification 13 — Back credits page
+
+Printer, rights and thanks at the end of the book.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Credits page at the end | `spec:credits.on` | `credits.on(…)` | saved with the book, not used in the layout yet · Keter |
+| Printer | `spec:credits.printer` | `credits.printer(…)` | saved with the book, not used in the layout yet · Keter |
+| Copyright | `spec:credits.rights` | `credits.rights(…)` | saved with the book, not used in the layout yet · Keter |
+| Thanks | `spec:credits.thanks` | `credits.thanks(…)` | saved with the book, not used in the layout yet · Keter |
+| Where to get the book / contact | `spec:credits.contact` | `credits.contact(…)` | saved with the book, not used in the layout yet · Keter |
+
+## 46. Book specification 14 — Spine
+
+The spine and the wraparound print cover.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Wraparound print cover | `spec:spine.cover` | `spine.cover(…)` | used by the layout · Keter |
+| Spine width | `spec:spine.width` | `spine.width(…)` | used by the layout · mm · Keter |
+| Spine text | `spec:spine.text` | `spine.text(…)` | used by the layout · Keter |
+| Paper thickness per leaf (spine) | `spec:spine.caliper` | `spine.caliper(…)` | used by the layout · mm · Keter |
+| Back cover text | `spec:spine.backText` | `spine.backText(…)` | used by the layout · Keter |
+
+## 47. Book specification 15 — Page numbering
+
+Numbering style, daf and amud, position and where numbering starts.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| First page number | `spec:doc.startPage` | `doc.startPage(…)` | saved with the book, not used in the layout yet · sheet row 17 |
+| First page side | `spec:doc.startSide` | `doc.startSide(…)` | saved with the book, not used in the layout yet · even / odd · sheet row 18 |
+| Numbering style | `spec:num.style` | `num.style(…)` | used by the layout · letters / digits · sheet row 124 |
+| Geresh and gershayim | `spec:num.geresh` | `num.geresh(…)` | used by the layout · sheet row 125 |
+| Writing 15 and 16 | `spec:num.tetVav` | `num.tetVav(…)` | saved with the book, not used in the layout yet · ט״ו ט״ז / י״ה י״ו · sheet row 126 |
+| Thousands | `spec:num.thousands` | `num.thousands(…)` | saved with the book, not used in the layout yet · with thousands (ה׳תשפ״ז) / without thousands (תשפ״ז) · sheet row 127 |
+| Page number position | `spec:num.pagePosition` | `num.pagePosition(…)` | used by the layout · top outside / top centre / top inside / bottom centre / bottom outside / hidden · sheet row 128 |
+| Page number font | `spec:num.pageFont` | `num.pageFont(…)` | saved with the book, not used in the layout yet · sheet row 129 |
+| Numbering per level | `spec:num.levelStyles` | `num.levelStyles(…)` | saved with the book, not used in the layout yet · sheet row 131 |
+| Daf and amud format | `spec:tnum.dafFormat` | `tnum.dafFormat(…)` | used by the layout · ב ע״א / ב. ב: (dots) / letters / digits · sheet row 296 |
+| Daf mark position | `spec:tnum.dafPosition` | `tnum.dafPosition(…)` | saved with the book, not used in the layout yet · page top / margin / heading · sheet row 297 |
+| Dual numbering (original and internal) | `spec:tnum.dual` | `tnum.dual(…)` | saved with the book, not used in the layout yet · sheet row 298 |
+| Page numbers on | `spec:num.on` | `num.on(…)` | used by the layout · Keter |
+| Daf prefix | `spec:num.dafPrefix` | `num.dafPrefix(…)` | used by the layout · Keter |
+| First daf | `spec:num.startDaf` | `num.startDaf(…)` | used by the layout · Keter |
+
+## 48. Book specification 16 — Designs
+
+Frames, ornaments, separators and the first-word box.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| Rule above the paragraph | `spec:para.ruleAbove` | `para.ruleAbove(…)` | saved with the book, not used in the layout yet · sheet row 60 |
+| Rule below the paragraph | `spec:para.ruleBelow` | `para.ruleBelow(…)` | saved with the book, not used in the layout yet · sheet row 61 |
+| Paragraph shading | `spec:para.shading` | `para.shading(…)` | saved with the book, not used in the layout yet · sheet row 62 |
+| Paragraph frame | `spec:para.border` | `para.border(…)` | saved with the book, not used in the layout yet · sheet row 63 |
+| Decoration around the page number | `spec:num.pageDecoration` | `num.pageDecoration(…)` | saved with the book, not used in the layout yet · upload a design / choose in the app / none · sheet row 130 |
+| Rule between streams | `spec:layout.separator` | `layout.separator(…)` | saved with the book, not used in the layout yet · sheet row 233 |
+| Opening: first-word size | `spec:layout.openingWordSize` | `layout.openingWordSize(…)` | saved with the book, not used in the layout yet · sheet row 239 |
+| Opening: frame or ornament | `spec:layout.openingFrame` | `layout.openingFrame(…)` | used by the layout · none / frame / ornament · sheet row 240 |
+| Opening: height in lines | `spec:layout.openingLines` | `layout.openingLines(…)` | saved with the book, not used in the layout yet · sheet row 241 |
+| Opening: enlarged word in the commentaries | `spec:layout.commentaryOpening` | `layout.commentaryOpening(…)` | saved with the book, not used in the layout yet · sheet row 242 |
+| First-word frame | `spec:design.firstWordFrame` | `design.firstWordFrame(…)` | used by the layout · simple / double ornate / swirl scrolls / filigree corners / lace band / oval cartouche / curled corners · Keter |
+| Rule between columns | `spec:design.columnRule` | `design.columnRule(…)` | used by the layout · Keter |
+| Separator between paragraphs | `spec:design.paragraphSeparator` | `design.paragraphSeparator(…)` | used by the layout · none / thin rule / diamond / double rule / scroll · Keter |
+
+## 49. Book specification · — Export and checks
+
+PDF settings, preflight checks and import.
+
+| Name | Id | Feature string | What it does |
+|---|---|---|---|
+| PDF standard | `spec:output.pdfStandard` | `output.pdfStandard(…)` | saved with the book, not used in the layout yet · PDF / X-1a / PDF / X-4 / PDF / A · sheet row 186 |
+| Image resolution | `spec:output.resolution` | `output.resolution(…)` | saved with the book, not used in the layout yet · dpi · sheet row 187 |
+| Image compression | `spec:output.compression` | `output.compression(…)` | saved with the book, not used in the layout yet · sheet row 188 |
+| Font embedding | `spec:output.fontEmbed` | `output.fontEmbed(…)` | saved with the book, not used in the layout yet · full / subset · sheet row 189 |
+| Crop marks | `spec:output.cropMarks` | `output.cropMarks(…)` | saved with the book, not used in the layout yet · sheet row 190 |
+| Bleed marks | `spec:output.bleedMarks` | `output.bleedMarks(…)` | saved with the book, not used in the layout yet · sheet row 191 |
+| Registration marks | `spec:output.registrationMarks` | `output.registrationMarks(…)` | saved with the book, not used in the layout yet · sheet row 192 |
+| Colour bars | `spec:output.colorBars` | `output.colorBars(…)` | saved with the book, not used in the layout yet · sheet row 193 |
+| Page range | `spec:output.pageRange` | `output.pageRange(…)` | saved with the book, not used in the layout yet · sheet row 194 |
+| Pages or spreads | `spec:output.spreads` | `output.spreads(…)` | saved with the book, not used in the layout yet · pages / spreads · sheet row 195 |
+| Imposition | `spec:output.imposition` | `output.imposition(…)` | saved with the book, not used in the layout yet · sheet row 196 |
+| Internal links | `spec:output.hyperlinks` | `output.hyperlinks(…)` | saved with the book, not used in the layout yet · sheet row 198 |
+| Metadata | `spec:output.metadata` | `output.metadata(…)` | saved with the book, not used in the layout yet · sheet row 199 |
+| Warn on overset text | `spec:preflight.overset` | `preflight.overset(…)` | saved with the book, not used in the layout yet · sheet row 200 |
+| Warn when justification limits are exceeded | `spec:preflight.justViolation` | `preflight.justViolation(…)` | saved with the book, not used in the layout yet · sheet row 201 |
+| Warn on missing glyphs | `spec:preflight.missingGlyphs` | `preflight.missingGlyphs(…)` | saved with the book, not used in the layout yet · sheet row 202 |
+| Warn when a commentary is far from its anchor | `spec:preflight.anchorDistance` | `preflight.anchorDistance(…)` | saved with the book, not used in the layout yet · pages · sheet row 203 |
+| Highlight loose lines | `spec:preflight.highlightLoose` | `preflight.highlightLoose(…)` | saved with the book, not used in the layout yet · sheet row 204 |
+| Tag-to-style mapping | `spec:import.tagMap` | `import.tagMap(…)` | saved with the book, not used in the layout yet · sheet row 206 |
+| Unicode normalisation | `spec:import.normalize` | `import.normalize(…)` | saved with the book, not used in the layout yet · NFC / custom · sheet row 207 |
+| Clean-up rules | `spec:import.cleanup` | `import.cleanup(…)` | saved with the book, not used in the layout yet · sheet row 208 |
+| GREP find and replace | `spec:import.grep` | `import.grep(…)` | saved with the book, not used in the layout yet · sheet row 209 |
+
+## 50. Built-in typesetting knowledge
 
 Rules the engines apply by themselves (trained from prints and the user's corrections).
 

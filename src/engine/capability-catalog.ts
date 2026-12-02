@@ -25,6 +25,7 @@ import { START_BOOK_OPTIONS } from './layout-presets';
 import { SEFER_TYPE_LABELS } from './sefer-type';
 import { ORNAMENT_FRAME_STYLES } from './ornament-frames';
 import { TITLE_PAGE_BORDER_STYLES, TITLE_PAGE_TEMPLATE_BORDER_STYLES } from './title-page-borders';
+import { SPEC_CATEGORIES, specItemsIn } from './book-spec';
 
 export interface CatalogEntry {
   /** The setting path, option value, registry id or capability id. */
@@ -477,11 +478,32 @@ const capabilities: CatalogSection = {
   ],
 };
 
+/**
+ * The book specification (book-spec.ts): the user's settings sheet and
+ * Keter's own book settings, one section per category of the custom-sefer
+ * setup — each a string: `id(value)`.
+ */
+const bookSpecSections = (): CatalogSection[] => SPEC_CATEGORIES.map((c, i) => ({
+  id: `spec-${c.id}`, kind: 'registry' as const,
+  titleEn: `Book specification ${c.inWizard ? `${i + 1}` : '·'} — ${c.en}`, titleHe: `מפרט הספר ${c.inWizard ? `${i + 1}` : '·'} — ${c.he}`,
+  introEn: c.descEn, introHe: c.descHe,
+  entries: specItemsIn(c.id).map(it => {
+    const st = it.status === 'live' ? ['used by the layout', 'משפיע על העימוד'] : it.status === 'builtin' ? ['the engine always does this', 'כך המנוע עושה תמיד'] : ['saved with the book, not used in the layout yet', 'נשמר עם הספר, עוד לא משפיע על העימוד'];
+    const vals = it.choices ? it.choices.map(x => [x.en, x.he]) : null;
+    const src = 'sheetRow' in it.source ? `sheet row ${it.source.sheetRow}` : 'Keter';
+    const srcHe = 'sheetRow' in it.source ? `שורה ${it.source.sheetRow} בגיליון` : 'כתר';
+    return e(`spec:${it.id}`, it.en, it.he,
+      `${st[0]}${vals ? ` · ${vals.map(v => v[0]).join(' / ')}` : it.unit ? ` · ${it.unit}` : ''} · ${src}`,
+      `${st[1]}${vals ? ` · ${vals.map(v => v[1]).join(' / ')}` : ''} · ${srcHe}`,
+      `${it.id}(…)`);
+  }),
+}));
+
 /** The whole catalog, in reading order. */
 export function capabilityCatalog(): CatalogSection[] {
   return [
     seferTypes(), seferTypeRules(), trainedDesigns(), engines, contentRoles, featureStrings(),
     page, letters, paragraph, blockSpacing, columns, headFoot, gemara, footnotes, custom, titlePage,
-    ...optionValues(), ...frames(), capabilities,
+    ...optionValues(), ...frames(), ...bookSpecSections(), capabilities,
   ];
 }

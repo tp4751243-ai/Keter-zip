@@ -1259,6 +1259,14 @@ export interface ProfessionalDesignSettings {
    * 'greedy' (the first-fit breaker of v0.10.10 and earlier).
    */
   lineBreaking?: 'optimal' | 'greedy';
+  /**
+   * v0.10.39 — the book's specification values (engine/book-spec.ts): every
+   * setting of the user's specification by its variable name
+   * ("notes.restart", "special.indexSources" …). Settings the engines already
+   * read live in their own fields; this map holds the rest, saved with the
+   * book, and they are strings like any other ("notes.restart(פרק)").
+   */
+  bookSpec?: Record<string, string | number | boolean>;
   projectId?: string;
   version: number;
   revision: number;

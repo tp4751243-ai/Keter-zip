@@ -46,6 +46,7 @@ import { planLayoutSwitch } from './engine/layout-transaction';
 import { getRecipeById, resolveHistoricalRecipe } from './engine/historical-layouts';
 import { layoutDisplayLabel, startOptionForSetup, START_BOOK_OPTIONS } from './engine/layout-presets';
 import { applyFeatureStrings } from './engine/feature-strings';
+import { applySpecValues } from './engine/book-spec';
 import {
   KETER_TEMPLATE_EXTENSION,
   applyGenreTypography,
@@ -427,7 +428,7 @@ export default function App() {
   const [navigatorWidth, setNavigatorWidth] = useState<number>(272);
 
   const [rightDrawerMode, setRightDrawerMode] = useState<RightDrawerMode>(null);
-  const [inspectorMainTab, setInspectorMainTab] = useState<InspectorMainTab>('typography');
+  const [inspectorMainTab, setInspectorMainTab] = useState<InspectorMainTab>('book_spec');
   const [rightDockWidth, setRightDockWidth] = useState<number>(360);
 
   // Resizing interaction state
@@ -1678,6 +1679,8 @@ export default function App() {
         let nextSettings = tp
           ? titlePageSettingsFromClassification(baseSettings, tp)
           : baseSettings;
+        // v0.10.39 — the custom sefer's setup values (every step's choices)
+        if (chosen?.spec) nextSettings = applySpecValues(nextSettings, chosen.spec).settings;
         handleUpdateDesignSettings(nextSettings, t('הוחלה תבנית עימוד מותאמת אישית'));
         setAutoLayoutNotice(null);
         setAutoLayoutChangeTarget('custom_layout');
@@ -1859,6 +1862,13 @@ export default function App() {
         newSnapshot.geometry = {
           ...newSnapshot.designSettings.pageLayout.geometry,
         };
+      }
+
+      // v0.10.39 — the custom sefer's setup values (every step's choices)
+      if (chosen?.spec && newSnapshot.designSettings) {
+        newSnapshot.designSettings = applySpecValues(newSnapshot.designSettings, chosen.spec).settings;
+        newSnapshot.layoutType = newSnapshot.designSettings.layout.layoutType;
+        newSnapshot.geometry = { ...newSnapshot.designSettings.pageLayout.geometry };
       }
 
       setIsNewProjectModalOpen(false);

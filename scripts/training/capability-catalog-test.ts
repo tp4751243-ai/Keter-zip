@@ -17,7 +17,7 @@ import type { ProfessionalDesignSettings } from '../../src/types/design-settings
 let fails = 0;
 const check = (name: string, ok: boolean, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`); if (!ok) fails++; };
 
-const BOOKKEEPING = /^(projectId|version|revision|updatedAt|lastModifiedBy|lastModificationSummary|localOverrides|localUnitOverrides|localWordOverrides)(\.|$)|^layout\./;
+const BOOKKEEPING = /^(projectId|version|revision|updatedAt|lastModifiedBy|lastModificationSummary|localOverrides|localUnitOverrides|localWordOverrides|bookSpec)(\.|$)|^layout\./;
 const norm = (p: string) => p
   .replace(/^(roleStyles|projectRoleStyles|globalRoleStyles)\.[a-z_]+\./, 'roleStyles.<role>.')
   .replace(/^titlePage\.(title|subtitle|author|translator|publisher|volume|year)\./, 'titlePage.<field>.');

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { FeatureStringsEditor } from './FeatureStringsEditor';
+import { BookSpecEditor } from './BookSpecEditor';
 import {
   AlignCenter,
   AlignJustify,
@@ -97,7 +98,8 @@ export type InspectorMainTab =
   | 'rav_text'
   | 'footnotes'
   | 'title_page'
-  | 'features';
+  | 'features'
+  | 'book_spec';
 
 interface DesignTypesettingPanelProps {
   designSettings: ProfessionalDesignSettings;
@@ -432,6 +434,10 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     // so the high-impact controls are the first thing a user sees. The
     // detailed tabs below are unchanged; Quick-Tune only surfaces the
     // same settings through simpler controls.
+    // v0.10.39 — the editor by the user's sixteen categories, first: every
+    // book (trained presets too) shows and changes its settings here; the
+    // detailed tabs after it stay for the fine tools (knee, tiers …).
+    { id: 'book_spec', label: t("הגדרות לפי קטגוריה"), icon: FolderKanban },
     { id: 'quick_tune', label: t("כוונון מהיר"), icon: Sliders },
     { id: 'typography', label: t("אותיות וגופן"), icon: Type },
     { id: 'paragraph', label: t("פסקה ויישור"), icon: AlignJustify },
@@ -456,6 +462,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     footnotes: t("גופן, גודל וקו מפריד של הערות השוליים."),
     title_page: t("עמוד השער של הספר — העמוד הראשון, עם כותרת, פרטים ומסגרת."),
     features: t("כל תכונה של הספר כמחרוזת: רואים, מוסיפים, מסירים ומקלידים — לכל סוג ספר."),
+    book_spec: t("כל ההגדרות של הספר לפי קטגוריות: פריסת עמוד, פסקה, ריווח, שוליים, כותרות, הערות, הקדמה, הסכמות, מפתחות, שערים, שדרה, מספור ועיצובים."),
   };
 
   // Determine the active tier badge (GLOBAL / PROJECT / LOCAL)
@@ -4542,6 +4549,10 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
         )}
 
         {/* v0.5.0 (Title Page / Shaar Blat builder) */}
+        {currentTab === 'book_spec' && (
+          <BookSpecEditor designSettings={designSettings} onApply={(next, summary) => applyWithHardRuleGuard(next, summary)} fonts={fontFamilyOptions} />
+        )}
+
         {currentTab === 'features' && (
           <FeatureStringsEditor designSettings={designSettings} onApply={(next, summary) => applyWithHardRuleGuard(next, summary)} />
         )}

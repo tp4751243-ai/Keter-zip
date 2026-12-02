@@ -27,6 +27,7 @@ import type { BookLayoutType, ContentRole, ParagraphIndentMode } from '../types/
 import { DesignSettingsEngine } from './design-settings-engine';
 import { applyVilnaProportions } from './vilna-shas';
 import { OPENING_BOX_STYLES } from './ornament-frames';
+import { getSpecItem, specStrings, writeSpec } from './book-spec';
 import type { SeferType } from './sefer-type';
 
 export type FeatureValue = number | boolean | string;
@@ -496,10 +497,18 @@ const parseValue = (raw: string): FeatureValue => {
 
 /** "chalon(pt=18, mode=second-line)" → { id, params } (defaults filled in). Throws on a bad string. */
 export function parseFeatureString(text: string): ParsedFeature {
-  const m = text.trim().match(/^([a-z][a-z0-9-]*)\s*(?:\((.*)\))?$/s);
+  const m = text.trim().match(/^([a-zA-Z][a-zA-Z0-9.-]*)\s*(?:\((.*)\))?$/s);
   if (!m) throw new Error(`"${text}" is not a feature string (expected name or name(key=value, …))`);
   const def = getFeature(m[1]);
-  if (!def) throw new Error(`unknown feature "${m[1]}"`);
+  if (!def) {
+    // v0.10.39 — every setting of the book specification is a string too:
+    // "page.width(170)", "notes.restart(פרק)", "special.indexSources(true)"
+    const spec = getSpecItem(m[1]);
+    if (!spec) throw new Error(`unknown feature "${m[1]}"`);
+    const raw = (m[2] ?? '').trim();
+    const value = raw === '' ? (spec.type === 'boolean' ? true : '') : parseValue(raw.replace(/^value\s*=\s*/, ''));
+    return { id: spec.id, params: { value } };
+  }
   const params: FeatureParams = {};
   for (const p of def.params) if (p.default !== undefined) params[p.key] = p.default;
   const body = (m[2] ?? '').trim();
@@ -545,7 +554,8 @@ export function applyFeatureStrings(
   for (const text of strings) {
     try {
       const { id, params } = parseFeatureString(text);
-      next = getFeature(id)!.apply(next, params);
+      const def = getFeature(id);
+      next = def ? def.apply(next, params) : writeSpec(next, id, params.value);
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e));
     }
@@ -575,5 +585,7 @@ export function detectFeatures(settings: ProfessionalDesignSettings): string[] {
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null && v !== '') clean[k] = v;
     out.push(formatFeatureString(f.id, clean));
   }
+  // the book-specification values set on this book
+  for (const sp of specStrings(settings)) if (!out.includes(sp)) out.push(sp);
   return out;
 }

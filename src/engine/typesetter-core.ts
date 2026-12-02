@@ -222,6 +222,13 @@ export class TypesetterEngine {
           // No style resolver: go back to the base family after a teamim word.
           this.shaper.setFontFamily(baseFamily);
         }
+        // v0.10.39 — the user's "fallback font for Latin and digits"
+        // (typo.fallbackFont): a word with no Hebrew letter but with Latin
+        // letters or digits is set in it.
+        const latinFallback = this.designSettings?.bookSpec?.['typo.fallbackFont'];
+        if (typeof latinFallback === 'string' && latinFallback && !/[\u0590-\u05FF]/.test(token) && /[A-Za-z0-9]/.test(token)) {
+          runFontFamily = latinFallback;
+        }
         if (runFontFamily) this.shaper.setFontFamily(runFontFamily);
         if (runFontSizePt) this.shaper.setFontSize(runFontSizePt);
 

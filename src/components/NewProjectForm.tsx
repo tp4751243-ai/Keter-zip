@@ -14,6 +14,7 @@ import { BookLayoutType } from '../types/typesetter';
 import { useLanguage } from '../i18n/LanguageContext';
 import { CustomLayoutBox } from '../types/design-settings';
 import { CustomLayoutDesigner } from './CustomLayoutDesigner';
+import { CustomSeferWizard } from './CustomSeferWizard';
 import {
   defaultBoxesForBaseLayout,
 } from '../engine/custom-layout-engine';
@@ -239,6 +240,9 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   // v0.5.0 Part C — Module 3: boxes drawn for a custom layout (saved to
   // the pending-template store on submit; see REPORT.md).
   const [customBaseLayout, setCustomBaseLayout] = useState<BookLayoutType>('rav_text');
+  // v0.10.39 — the custom-sefer setup's values and whether every step is confirmed
+  const [specValues, setSpecValues] = useState<Record<string, string | number | boolean>>({});
+  const [specComplete, setSpecComplete] = useState(false);
   const [customBoxes, setCustomBoxes] = useState<CustomLayoutBox[]>(() =>
     defaultBoxesForBaseLayout('rav_text')
   );
@@ -262,6 +266,8 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
           gridSizePt: 6,
           pageOverrides: {},
         },
+        spec: specValues,
+        specComplete,
       };
     }
     return {
@@ -274,10 +280,12 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   useEffect(() => {
     onSetupChange?.(buildChosenSetup(), title, mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedLayout, historicalRecipeId, archetypeId, customBaseLayout, customBoxes, title, mode]);
+  }, [selectedLayout, historicalRecipeId, archetypeId, customBaseLayout, customBoxes, title, mode, specValues, specComplete]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // a custom sefer is laid out only once all its steps are confirmed
+    if (selectedLayout === 'custom_layout' && !specComplete) return;
     const cleanTitle = title.trim() || t("ספר חדש — כתר");
     onCreateProject(cleanTitle, selectedLayout, mode, buildChosenSetup());
   };
@@ -369,18 +377,29 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         </p>
       </div>
 
-      {/* v0.5.0 Part C — Module 3: draw the boxes for a custom layout */}
+      {/* v0.10.39 — a custom sefer is set up step by step (the user's
+          sixteen categories, each confirmed in order); the box designer
+          is part of the page-layout step. */}
       {selectedLayout === 'custom_layout' && (
         <div className="rounded-xl border border-[var(--ui-accent)]/35 bg-[var(--ui-selected-bg)]/50 p-3.5">
-          <CustomLayoutDesigner
-            boxes={customBoxes}
-            onBoxesChange={setCustomBoxes}
+          <CustomSeferWizard
             baseLayout={customBaseLayout}
-            onBaseLayoutChange={next => {
-              setCustomBaseLayout(next);
-              setCustomBoxes(defaultBoxesForBaseLayout(next));
+            testId={`${testId}-custom-sefer`}
+            onChange={(values, complete) => { setSpecValues(values); setSpecComplete(complete); }}
+            stepExtra={{
+              page_layout: (
+                <CustomLayoutDesigner
+                  boxes={customBoxes}
+                  onBoxesChange={setCustomBoxes}
+                  baseLayout={customBaseLayout}
+                  onBaseLayoutChange={next => {
+                    setCustomBaseLayout(next);
+                    setCustomBoxes(defaultBoxesForBaseLayout(next));
+                  }}
+                  compact
+                />
+              ),
             }}
-            compact
           />
         </div>
       )}
@@ -453,7 +472,9 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         <button
           type="submit"
           data-testid={`${testId}-submit`}
-          className="px-5 py-2 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] font-semibold flex items-center gap-2 shadow-xs transition-all"
+          disabled={selectedLayout === 'custom_layout' && !specComplete}
+          title={selectedLayout === 'custom_layout' && !specComplete ? t("יש לאשר את כל שלבי ההגדרה של הספר המותאם") : undefined}
+          className="disabled:opacity-40 disabled:cursor-not-allowed px-5 py-2 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] font-semibold flex items-center gap-2 shadow-xs transition-all"
         >
           <FilePlus2 className="w-4 h-4" />
           <span>{submitLabel}</span>

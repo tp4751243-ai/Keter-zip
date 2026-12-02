@@ -452,9 +452,9 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
         </button>
       </div>
 
-      {/* Open Full Inspector Button */}
+      {/* Open Full Inspector Button — v0.10.39: the editor by category */}
       <button
-        onClick={() => onOpenInspectorTab('typography')}
+        onClick={() => onOpenInspectorTab('book_spec')}
         className="p-1.5 rounded text-[var(--ui-text-secondary)] hover:text-[var(--ui-accent)] hover:bg-[var(--ui-surface-hover)] transition-colors"
         title={t("פתח את כל אפשרויות העיצוב")}
       >

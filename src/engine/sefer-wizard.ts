@@ -314,6 +314,12 @@ export interface ChosenSetup {
   archetypeId?: SeferArchetypeId;
   /** Drawn custom-layout boxes, when the choice is a custom layout. */
   customLayout?: CustomLayoutDesign;
+  /**
+   * v0.10.39 — the custom-sefer setup's values (engine/book-spec.ts), by
+   * variable name, and whether all sixteen steps were confirmed.
+   */
+  spec?: Record<string, string | number | boolean>;
+  specComplete?: boolean;
 }
 
 /** The chosen setup for one of the 11 start-screen cards. */

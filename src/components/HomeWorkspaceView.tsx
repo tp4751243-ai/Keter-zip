@@ -542,6 +542,11 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
                 )
               }
               onFileCountChange={setStagedFileCount}
+              blockedReason={
+                homeSetup.baseLayout === 'custom_layout' && !homeSetup.specComplete
+                  ? t("ספר מותאם: יש לאשר את כל 16 שלבי ההגדרה למעלה לפני העימוד.")
+                  : undefined
+              }
               onStartEmptyInArchetype={handleStartEmptyInSelectedLayout}
               // v0.9.9 repair (B3a): the hub's quiet fallback label must match the
               // chosen starter mode — "empty document" would lie when sample is on.

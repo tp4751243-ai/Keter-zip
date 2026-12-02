@@ -81,6 +81,8 @@ interface DocxImportHubProps {
    * ("Generate & Open Typesetting Studio"). Defaults to the v0.9.7 import label.
    */
   generateLabel?: string;
+  /** v0.10.39 — when set, laying out is blocked (shown as the reason): a custom sefer whose setup is not confirmed yet. */
+  blockedReason?: string;
   /** Hide the legacy one-click sample document grid (used by the streamlined Home 2-step wizard). */
   hideSamples?: boolean;
   /** Optional explicit book title entered in the wizard; overrides filename-derived title on import. */
@@ -201,6 +203,7 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
   archetypeId,
   slotsOverride,
   generateLabel,
+  blockedReason,
   hideSamples = false,
   projectTitleOverride,
   onStartEmptyInArchetype,
@@ -1117,12 +1120,13 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
       <div className="pt-4 border-t border-[var(--ui-border)] flex items-center justify-between gap-3 flex-wrap text-xs">
         <div className="flex items-center gap-3 flex-wrap min-w-0">
           <span className={tone.statusText}>
-            {importStatus ||
+            {blockedReason ||
+              importStatus ||
               (archetype && filesList.length === 0
                 ? t("העלו לפחות את קובץ הטקסט הראשי כדי ליצור ולפתוח את אולפן העימוד.")
                 : t("המסמכים ייובאו תוך שימור מלא של טעמים, ניקוד וחלוקת פסקאות."))}
           </span>
-          {onStartEmptyInArchetype && archetype && filesList.length === 0 && !importWarnings && !reviewLinks && (
+          {onStartEmptyInArchetype && archetype && filesList.length === 0 && !importWarnings && !reviewLinks && !blockedReason && (
             <button
               type="button"
               onClick={onStartEmptyInArchetype}
@@ -1177,7 +1181,8 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
             <button
               type="button"
               onClick={handleProcessImport}
-              disabled={filesList.length === 0 || isProcessing}
+              disabled={filesList.length === 0 || isProcessing || !!blockedReason}
+              title={blockedReason}
               data-testid={`${testIdPrefix}-import`}
               className="px-6 py-2.5 bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--ui-accent-fg)] rounded-lg font-semibold flex items-center gap-2 shadow-xs transition-colors whitespace-nowrap"
             >
