@@ -990,9 +990,6 @@ export class PaginationEngine {
               (pg.geometry.pageWidth - pg.geometry.marginInside - pg.geometry.marginOutside - Math.round(pg.geometry.pageWidth * VILNA_PRINT.blockOfPageWidth)) / 2
             ),
           });
-          // A Vilna daf carries no continuation notes.
-          pg.continuationHeader = undefined;
-          pg.continuationFooter = undefined;
         } else if (pg.runningChapter !== undefined && !talmudFolio && designSettings?.pageElements?.splitTitleHeader === true) {
           // Two-column Chassidic sefer (the user's Kedushat Levi prints):
           // "קדושת" over the first column, "לוי" over the second, the
@@ -1007,8 +1004,6 @@ export class PaginationEngine {
             Math.round(effectiveSourceFontSize * (designSettings.pageElements.headerScale ?? 1.3) * 10) / 10,
             designSettings?.columns?.columnGapPt ?? 12
           );
-          pg.continuationHeader = undefined;
-          pg.continuationFooter = undefined;
         } else if (pg.runningChapter !== undefined && !talmudFolio) {
           // Layout training T8 — prose head: book · perek centred, page
           // number on the outer corner.
@@ -1020,8 +1015,6 @@ export class PaginationEngine {
             vilnaHeaderFont,
             Math.round(effectiveSourceFontSize * 0.85 * 10) / 10
           );
-          pg.continuationHeader = undefined;
-          pg.continuationFooter = undefined;
         } else if (layoutType === 'mikraot_gedolot' && !talmudFolio) {
           // Layout training T7 — Chumash head: sefer · perek centred,
           // page number on the outer corner.
@@ -1035,8 +1028,6 @@ export class PaginationEngine {
             vilnaHeaderFont,
             Math.round(effectiveSourceFontSize * 0.9 * 10) / 10
           );
-          pg.continuationHeader = undefined;
-          pg.continuationFooter = undefined;
         }
 
         // Verified Mishnah -> Gemara boundary transition marker (`גמ׳`) without mutating rawText
@@ -2118,18 +2109,6 @@ export class PaginationEngine {
         placedOrnaments,
         continuedUnitIdsFromPrevPage: continuedFnFromPrevIds,
         continuedUnitIdsToNextPage: continuedFnToNextIds,
-        continuationHeader:
-          p > 0
-            ? fnContinuedFromPrev
-              ? `המשך מעמוד קודם (דף ${prevFolio}) כולל המשך הערת שוליים`
-              : `המשך מדף ${prevFolio}`
-            : undefined,
-        continuationFooter:
-          p < pageDataList.length - 1
-            ? fnContinuedToNext
-              ? `המשך הערת שוליים בדף ${nextFolio}...`
-              : `המשך בדף ${nextFolio}...`
-            : undefined,
         layoutScore: {
           totalScore: collisions.length === 0 ? 95 : 50,
           pageUtilization: Math.max(78, utilization),
@@ -2598,14 +2577,6 @@ export class PaginationEngine {
         occupiedRegions: spatial.getOccupiedRegions(),
         continuedUnitIdsFromPrevPage: continuedFromPrev,
         continuedUnitIdsToNextPage: continuedToNext,
-        continuationHeader:
-          p > 0 && continuedFromPrev.length > 0
-            ? `המשך מדף ${PdfExporter.toHebrewGematria(p)}`
-            : undefined,
-        continuationFooter:
-          continuedToNext.length > 0
-            ? `המשך בדף ${PdfExporter.toHebrewGematria(p + 2)}...`
-            : undefined,
         layoutScore: {
           totalScore: collisions.length === 0 ? 95 : 50,
           pageUtilization: Math.max(40, utilization),
@@ -5773,17 +5744,6 @@ export class PaginationEngine {
         continuedStreamsToNext.push('תוספות');
       }
 
-      const continuationHeader =
-        p > 0
-          ? continuedUnitIdsFromPrevPage.length > 0
-            ? `המשך מעמוד קודם (דף ${prevFolio})`
-            : `המשך מדף ${prevFolio}`
-          : undefined;
-      const continuationFooter = hasMoreAfterPage
-        ? continuedStreamsToNext.length > 0
-          ? `המשך ${continuedStreamsToNext.join(' ו')} בדף ${nextFolio}...`
-          : `המשך בדף ${nextFolio}...`
-        : undefined;
 
       // Automatic Ornament selection & placement in unoccupied area (B-2: queries actual occupiedRegions!)
       const rashiRight = geometry.pageWidth - geometry.marginOutside;
@@ -5857,8 +5817,6 @@ export class PaginationEngine {
         layoutScore: res.layoutScore,
         placedOrnaments,
         activeLinks: pageActiveLinks,
-        continuationHeader,
-        continuationFooter,
         continuedUnitIdsFromPrevPage,
         continuedUnitIdsToNextPage,
         splitLinkIdsFromPrevPage,

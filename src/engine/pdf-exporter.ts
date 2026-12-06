@@ -241,8 +241,6 @@ export interface PdfPageRenderPlan {
   pageNumber: number;
   pageNumberHebrew: string;
   headerTitle: string;
-  continuationHeader?: string;
-  continuationFooter?: string;
   showRunningHeader: boolean;
   showRunningFooter: boolean;
   showFolioNumber: boolean;
@@ -1168,8 +1166,6 @@ export class PdfExporter {
       pageNumber,
       headerTitle,
       layoutType,
-      continuationHeader,
-      continuationFooter,
       designSettings,
     } = page;
 
@@ -1768,7 +1764,7 @@ export class PdfExporter {
     }));
 
     // Layout training T2.1 — the Vilna head replaces the generic header
-    // band, the generic folio and the continuation notes entirely, so no
+    // band and the generic folio entirely, so no
     // renderer can draw any of them twice.
     const vh = page.vilnaHeader && page.vilnaHeader.items.length > 0 ? page.vilnaHeader : undefined;
     return {
@@ -1776,8 +1772,6 @@ export class PdfExporter {
       folioDisplay: folioLabel,
       pageNumberHebrew: folioLabel,
       headerTitle: headerTitle || 'ספר קודש',
-      continuationHeader: vh ? undefined : continuationHeader,
-      continuationFooter: vh ? undefined : continuationFooter,
       showRunningHeader: vh || page.isBackOfTitle ? false : showRunningHeader,
       showRunningFooter: page.isBackOfTitle ? false : showRunningFooter,
       showFolioNumber: vh || page.isBackOfTitle ? false : showFolioNumber,
@@ -2053,8 +2047,6 @@ export class PdfExporter {
       headerTitle,
       layoutType,
       dividerY,
-      continuationHeader,
-      continuationFooter,
     } = page;
 
     const renderPlan = this.buildPageRenderPlan(page);
@@ -2229,8 +2221,7 @@ export class PdfExporter {
     ctx.direction = 'rtl';
 
     // v0.6.0 Part A (§5): three editable header slots (right = folio,
-    // centre = book title, left = chapter/edition label). The continuation
-    // header takes the left slot when present, so the two never overlap.
+    // centre = book title, left = chapter/edition label).
     // The band collapses entirely when no slot is visible; the rule draws
     // only with the band. Alignment packs the slots (see
     // layoutHeaderSlots); the folio draw below skips its top position when
@@ -2262,15 +2253,7 @@ export class PdfExporter {
         cell: 'center',
       });
     }
-    if (continuationHeader) {
-      headerSlots.push({
-        text: continuationHeader,
-        fontSizePt: Math.max(7.5, headerSizePt - 2),
-        fontWeight: 500,
-        colorHex: '#6B5E4C',
-        cell: 'left',
-      });
-    } else if (renderPlan.headerShowLeft) {
+    if (renderPlan.headerShowLeft) {
       headerSlots.push({
         text: renderPlan.headerLeftText,
         fontSizePt: Math.max(7.5, headerSizePt * 0.85),
@@ -2471,14 +2454,6 @@ export class PdfExporter {
       ctx.textBaseline = 'alphabetic';
     }
 
-    // 7. Continuation Footer at bottom margin if present
-    if (continuationFooter && renderPlan.showRunningFooter) {
-      ctx.direction = 'rtl';
-      ctx.textAlign = 'left';
-      ctx.font = `600 ${this.ptInCanvasSpace(8.5)}px "Frank Ruhl Libre", serif`;
-      ctx.fillStyle = '#5C5346';
-      ctx.fillText(continuationFooter, mLeft, mBottom + 14);
-    }
 
     return canvas;
   }
@@ -2573,8 +2548,6 @@ export class PdfExporter {
       headerTitle,
       layoutType,
       dividerY,
-      continuationHeader,
-      continuationFooter,
     } = page;
 
     const bleedPt = renderOpts.bleedPt ?? 0;
@@ -2671,8 +2644,7 @@ export class PdfExporter {
 
     // v0.6.0 Part A (§5): three editable header slots (right = folio,
     // centre = book title, left = chapter/edition label), laid out with
-    // the same helper as the canvas path. The continuation header takes
-    // the left slot when present, so the two never overlap. The band
+    // the same helper as the canvas path. The band
     // collapses entirely when no slot is visible; the rule draws only
     // with the band.
     const headerSizePt = renderPlan.headerFontSizePt || hdrFontPt;
@@ -2702,15 +2674,7 @@ export class PdfExporter {
         cell: 'center',
       });
     }
-    if (continuationHeader) {
-      headerSlots.push({
-        text: continuationHeader,
-        fontSizePt: Math.max(7.5, headerSizePt - 2),
-        fontWeight: 500,
-        colorHex: '#6B5E4C',
-        cell: 'left',
-      });
-    } else if (renderPlan.headerShowLeft) {
+    if (renderPlan.headerShowLeft) {
       headerSlots.push({
         text: renderPlan.headerLeftText,
         fontSizePt: Math.max(7.5, headerSizePt * 0.85),
@@ -3082,18 +3046,6 @@ export class PdfExporter {
       OrnamentLibraryEngine.drawOrnamentOnPdf(doc, ornCmd.ornament, mTop);
     }
 
-    // 7. Continuation Footer at bottom margin if present
-    if (continuationFooter && renderPlan.showRunningFooter) {
-      drawHeaderOrFolioPhrase(
-        continuationFooter,
-        'left',
-        mLeft,
-        mBottom + 14,
-        8.5,
-        true,
-        '#5C5346'
-      );
-    }
 
     return renderPlan;
   }

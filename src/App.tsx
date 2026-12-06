@@ -4368,6 +4368,12 @@ export default function App() {
             <PageCanvas
               typesetResult={activePage}
               zoom={zoom}
+              // v0.10.41 — continuous scrolling between pages while editing.
+              prevPage={safePageIndex > 0 ? displayPages[safePageIndex - 1] : undefined}
+              nextPage={displayPages[safePageIndex + 1]}
+              onScrollToPage={delta =>
+                setCurrentPageIndex(i => Math.max(0, Math.min(totalPages - 1, Math.min(i, totalPages - 1) + delta)))
+              }
               // v0.6.0 Part A (§5): the page index resolves per-folio
               // running-header overrides (falls back to pageNumber - 1).
               currentPageIndex={safePageIndex}

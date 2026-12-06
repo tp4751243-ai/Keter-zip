@@ -59,6 +59,10 @@ jobs:
         run: npx tsx scripts/training/import-classifier-test.ts
       - name: Two-column Chassidic sefer (Kedushat Levi prints)
         run: npx tsx scripts/training/two-column-sefer-test.ts
+      - name: Word footnotes and endnotes import (marks linked, numbered, Hebrew kept)
+        run: npx tsx scripts/training/docx-footnotes-test.ts
+      - name: Overlap audit (every start template, stacked and long headings, front matter)
+        run: npx tsx scripts/training/overlap-audit.ts
       - name: Talmud amud pages (each דף heading starts a page; Vilna page shape)
         run: npx tsx scripts/training/amud-page-test.ts
       - name: Mikraot Gedolot page rules (Devarim 1–2)

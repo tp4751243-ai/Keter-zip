@@ -646,6 +646,10 @@ export interface ContentUnit {
   tableData?: any;
   imageData?: any;
   footnoteNumber?: number;
+  /** v0.10.41 — a footnote or an endnote (Word's endnotes.xml). */
+  noteKind?: 'footnote' | 'endnote';
+  /** v0.10.41 — the note's own mark when Word used a custom one ("*"). */
+  footnoteMark?: string;
   docxFootnoteId?: string;
   footnoteAnchorUnitId?: string;
   footnoteAnchorWordIndex?: number;
@@ -897,8 +901,6 @@ export interface PageTypesetResult {
   occupiedRegions?: OccupiedRegion[];
   placedOrnaments?: PlacedOrnament[];
   activeLinks?: RavTextLink[];
-  continuationHeader?: string;
-  continuationFooter?: string;
   continuedUnitIdsFromPrevPage?: string[];
   continuedUnitIdsToNextPage?: string[];
   splitLinkIdsFromPrevPage?: string[];

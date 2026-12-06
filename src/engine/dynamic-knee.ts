@@ -1712,7 +1712,14 @@ export class DynamicKneeEngine {
         lineCounter++;
       }
 
-      curSourceY += sourceLineHeight + (sRes.line.spaceAfterPt ?? 0);
+      // v0.10.41 (overlap audit): a line set larger than the Gemara (a
+      // heading that wraps) advances by its own leading — at the body
+      // leading its second line was drawn over its first.
+      const sLineFont = sRes.line.fontSizePt ?? resolvedSrcSize;
+      const sLineGrow = sLineFont > resolvedSrcSize + 0.01
+        ? (sLineFont - resolvedSrcSize) * (sourceLineHeight / resolvedSrcSize)
+        : 0;
+      curSourceY += sourceLineHeight + sLineGrow + (sRes.line.spaceAfterPt ?? 0);
       sourceLineCounter++;
     }
 

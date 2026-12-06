@@ -1,7 +1,8 @@
 import { columnRuleSegments } from '../engine/prose-columns';
 import { openingBoxCommands, openingBoxFontPt } from '../engine/ornament-frames';
 import { isTalmudFolio } from '../engine/sefer-type';
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import { PdfExporter } from '../engine/pdf-exporter';
 import {
   HebrewGlyph,
   PageTypesetResult,
@@ -130,6 +131,14 @@ interface PageCanvasProps {
   enableContentEditableEditing?: boolean;
   onInlineFormatChange?: (unitId: string, patch: InlineFormatPatch) => void;
   // --- END Part C PageCanvas props ------------------------------------------
+
+  // v0.10.41 — continuous scrolling: the pages before and after the
+  // editable page are shown above and below it in the same scroll area;
+  // scrolling one of them into the middle of the view makes it the
+  // editable page (`onScrollToPage(±1)`) without moving what is on screen.
+  prevPage?: PageTypesetResult;
+  nextPage?: PageTypesetResult;
+  onScrollToPage?: (delta: -1 | 1) => void;
 
   // --- v0.5.0 (Title Page / Shaar Blat builder) -----------------------------
   // Direct on-page editing of a title-page field (the overlay below).
@@ -310,6 +319,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   // v0.5.0 Part C — Module 8 (see the props block above).
   enableContentEditableEditing = false,
   onInlineFormatChange,
+  prevPage,
+  nextPage,
+  onScrollToPage,
   // v0.5.0 (Title Page / Shaar Blat builder).
   onTitlePageFieldChange,
   // v0.6.0 Part C (§8): title-page field drag positioning.
@@ -364,12 +376,17 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     layoutType,
     dividerY,
     activeLinks,
-    continuationHeader,
-    continuationFooter,
     vilnaHeader,
   } = typesetResult;
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  // v0.10.41 — continuous scrolling (see the prevPage / nextPage props).
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const prevSheetRef = useRef<HTMLDivElement>(null);
+  const nextSheetRef = useRef<HTMLDivElement>(null);
+  /** Where (px from the viewport top) the page we are switching to sits on
+   *  screen; after the switch it is put back exactly there. */
+  const scrollAnchorRef = useRef<{ y: number; at: number; page: number } | null>(null);
   const contentAreaRef = useRef<HTMLDivElement>(null);
   const hiddenInputRef = useRef<HTMLInputElement>(null);
   const wordDomMapRef = useRef<Map<string, HTMLSpanElement>>(new Map());
@@ -536,6 +553,59 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const scale = zoom * 1.25;
   const pageW = Math.round(geometry.pageWidth * scale);
   const pageH = Math.round(geometry.pageHeight * scale);
+
+  // v0.10.41 — continuous scrolling. After the editable page changes:
+  // when the change came from scrolling, the new page is put back where it
+  // was on screen (nothing jumps); when it came from a button, the page
+  // list or a search, its top is brought into view. A re-layout of the
+  // same page never moves the scroll position.
+  // keyed on the page actually drawn (not the requested index), so the
+  // correction runs in the same commit that swaps the page
+  const pageIdentity = typesetResult.pageNumber;
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const sheet = sheetRef.current;
+    if (!vp || !sheet) return;
+    const anchor = scrollAnchorRef.current;
+    const now = sheet.getBoundingClientRect().top - vp.getBoundingClientRect().top;
+    if (anchor && anchor.page === pageIdentity) {
+      scrollAnchorRef.current = null;
+      vp.scrollTop += now - anchor.y;
+    } else if (!anchor) {
+      if (prevPage) vp.scrollTop += now - 24;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageIdentity]);
+
+  const handleViewportScroll = useCallback(() => {
+    const vp = viewportRef.current;
+    const sheet = sheetRef.current;
+    if (!vp || !sheet || !onScrollToPage) return;
+    // one switch at a time — but a switch that never landed (the page
+    // list changed under it) never locks the scrolling
+    const pending = scrollAnchorRef.current;
+    if (pending && performance.now() - pending.at < 800) return;
+    scrollAnchorRef.current = null;
+    const vr = vp.getBoundingClientRect();
+    const sr = sheet.getBoundingClientRect();
+    const mid = vr.top + vr.height / 2;
+    // a dead zone wider than the 24px gap between pages: right after a
+    // switch the new page can never meet the opposite rule (no bouncing)
+    const band = 40;
+    const target =
+      nextPage && nextSheetRef.current && sr.bottom < mid - band
+        ? { delta: 1 as const, el: nextSheetRef.current, page: nextPage.pageNumber }
+        : prevPage && prevSheetRef.current && sr.top > mid + band
+        ? { delta: -1 as const, el: prevSheetRef.current, page: prevPage.pageNumber }
+        : null;
+    if (!target) return;
+    // an open edit is saved before its page scrolls away (the editor
+    // commits on blur)
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest('[data-keter-inline-editor]')) active.blur();
+    scrollAnchorRef.current = { y: target.el.getBoundingClientRect().top - vr.top, at: performance.now(), page: target.page };
+    onScrollToPage(target.delta);
+  }, [nextPage, prevPage, onScrollToPage]);
   const marginT = geometry.marginTop * scale;
   const marginB = geometry.marginBottom * scale;
   // Layout training T3.1 — the screen uses the SAME text-block position
@@ -1650,6 +1720,33 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     commitUnitEdit(inPlaceSelection.unitId, nextText, activeUnitMap, nextSelection);
   };
 
+  // v0.10.41 — where a line sits across the content width, in points from
+  // the content's right edge. Shared by the line renderer and the inline
+  // editor, so the editor box covers exactly the lines it replaces.
+  const lineRightOffsetPt = (line: TypesetLine): number => {
+    const contentWidthPt = geometry.pageWidth - geometry.marginInside - geometry.marginOutside;
+    if (line.xRight !== undefined) return Math.max(0, contentWidthPt - line.xRight);
+    if (line.xLeft !== undefined) return Math.max(0, contentWidthPt - (line.xLeft + line.targetWidth));
+    if (layoutType === 'rav_text' || layoutType === 'mikraot_gedolot') {
+      if (line.role === 'secondary_comment') return Math.max(0, contentWidthPt - line.targetWidth);
+      if (line.role === 'primary_comment' || line.role === 'footnote') return line.xStart ?? 0;
+      return knee.rightCommentaryWidth + knee.gutterWidth + (line.xStart ?? 0);
+    }
+    return line.xStart ?? 0;
+  };
+  /** The [left, right] span of a line in content points. */
+  const lineSpanPt = (line: TypesetLine): [number, number] => {
+    const contentWidthPt = geometry.pageWidth - geometry.marginInside - geometry.marginOutside;
+    const right = contentWidthPt - lineRightOffsetPt(line);
+    const span =
+      line.xRight !== undefined && line.xLeft !== undefined
+        ? line.xRight - line.xLeft
+        : line.targetWidth > 0
+        ? line.targetWidth
+        : contentWidthPt;
+    return [Math.max(0, right - span), right];
+  };
+
   // Helper to render a typeset line
   const renderLine = (line: TypesetLine, keyPrefix: string) => {
     const isComment =
@@ -1681,23 +1778,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 
     // Exact content-relative horizontal position in points (0 = left edge of content area, contentWidthPt = right edge):
     const contentWidthPt = geometry.pageWidth - geometry.marginInside - geometry.marginOutside;
-    let rightOffsetPt: number;
-    if (line.xRight !== undefined) {
-      rightOffsetPt = Math.max(0, contentWidthPt - line.xRight);
-    } else if (line.xLeft !== undefined) {
-      rightOffsetPt = Math.max(0, contentWidthPt - (line.xLeft + line.targetWidth));
-    } else if (layoutType === 'rav_text' || layoutType === 'mikraot_gedolot') {
-      if (line.role === 'secondary_comment') {
-        rightOffsetPt = Math.max(0, contentWidthPt - line.targetWidth);
-      } else if (line.role === 'primary_comment' || line.role === 'footnote') {
-        rightOffsetPt = line.xStart ?? 0;
-      } else {
-        rightOffsetPt =
-          knee.rightCommentaryWidth + knee.gutterWidth + (line.xStart ?? 0);
-      }
-    } else {
-      rightOffsetPt = line.xStart ?? 0;
-    }
+    const rightOffsetPt = lineRightOffsetPt(line);
 
     const firstIndentPt = line.firstLineIndentPt ?? line.firstLineIndent ?? 0;
     const hangingIndentPt = line.hangingIndentPt ?? 0;
@@ -2292,6 +2373,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       <div
         ref={viewportRef}
         dir="ltr"
+        data-testid="page-viewport"
+        // the browser's own scroll anchoring would move the view a second
+        // time when a page switches (the switch already keeps it in place)
+        style={{ overflowAnchor: 'none' }}
+        onScroll={handleViewportScroll}
         onMouseDown={handleMouseDownViewport}
         onMouseMove={handleMouseMoveViewport}
         onMouseUp={handleMouseUpViewport}
@@ -2325,8 +2411,17 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             minWidth: `${pageW + 96}px`,
             minHeight: `${pageH + 96}px`,
           }}
-          className="w-full h-full flex items-center justify-center p-12"
+          className="w-full min-h-full flex flex-col items-center justify-center gap-6 p-12"
         >
+          {prevPage && (
+            <NeighbourPage
+              ref={prevSheetRef}
+              page={prevPage}
+              scale={scale}
+              testId="neighbour-page-prev"
+              onActivate={() => onScrollToPage?.(-1)}
+            />
+          )}
           {/* v0.9.8 Phase 5 — re-anchor hint bar: while a dibbur is armed,
               the next click on a Main Text word is the new anchor.
               v0.9.8 Uniformity Audit — z-40, not dialog level:
@@ -2353,6 +2448,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           )}
           {/* THE HOLY BOOK PAGE SHEET — Warm Ivory Editorial Sheet with Real Scaled Layout Dimensions */}
           <div
+            ref={sheetRef}
+            data-testid="active-page-sheet"
+            data-page-number={typesetResult.pageNumber}
             dir="rtl"
             onMouseDown={e => {
               // v0.9.2 Part C: a pointerdown directly on the sheet
@@ -2566,23 +2664,6 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               </div>
             )}
 
-            {/* Cross-Page Continuation Header Banner (המשך מעמוד קודם) */}
-            {continuationHeader && (
-              <div
-                className="absolute pointer-events-none flex items-center justify-end text-[#5C5346] italic"
-                style={{
-                  top: `${marginT - 12 * scale}px`,
-                  right: `${marginIn + contentW * 0.25}px`,
-                  left: `${marginOut + contentW * 0.25}px`,
-                  fontSize: `${7.5 * scale}px`,
-                  fontFamily: '"Frank Ruhl Libre", serif',
-                }}
-              >
-                <span className="bg-[#F4EFE4] px-1.5 py-0.2 rounded border border-[#D8D0C0] shadow-2xs">
-                  {continuationHeader}
-                </span>
-              </div>
-            )}
 
             {/* Main Content Area Container */}
             <div
@@ -2707,14 +2788,28 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 activeEditUnit &&
                 (() => {
                   const firstLine = activeUnitMap.lines[0]?.lineObj;
-                  const topPx = firstLine
-                    ? Math.max(
-                        0,
-                        (firstLine.yTop ??
-                          firstLine.yBaseline - firstLine.ascent) * scale
-                      )
-                    : 0;
                   const pageText = activeUnitMap.unitPageText;
+                  // v0.10.41 (overlap audit): the editor covers exactly the
+                  // block it edits — the lines in the first line's column,
+                  // from its top to its last line — instead of the whole
+                  // content width from the first line down without limit.
+                  // It used to span both columns of a two-column page and
+                  // grow over the headings and paragraphs below it.
+                  const lineTop = (l: TypesetLine) => l.yTop ?? l.yBaseline - l.ascent;
+                  const lineBottom = (l: TypesetLine) => l.yBottom ?? l.yBaseline + l.descent;
+                  const firstSpan = firstLine ? lineSpanPt(firstLine) : [0, contentW / scale] as [number, number];
+                  const columnLines = activeUnitMap.lines
+                    .map(l => l.lineObj)
+                    .filter(l => {
+                      const [a, b] = lineSpanPt(l);
+                      return Math.min(b, firstSpan[1]) - Math.max(a, firstSpan[0]) > 0;
+                    });
+                  const leftPt = Math.min(...columnLines.map(l => lineSpanPt(l)[0]), firstSpan[0]);
+                  const rightPt = Math.max(...columnLines.map(l => lineSpanPt(l)[1]), firstSpan[1]);
+                  const topPx = firstLine ? Math.max(0, lineTop(firstLine) * scale) : 0;
+                  const blockBottomPx = columnLines.length
+                    ? Math.max(...columnLines.map(l => lineBottom(l) * scale))
+                    : topPx + 24;
                   // v0.6.0 Part C (§6): on a custom-layout page, when the
                   // edited block lives inside ONE box, the editor sits
                   // inside that box's frame instead of spanning the whole
@@ -2730,13 +2825,18 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     editBoxIds.length === 1
                       ? effectiveBoxes.find(b => b.id === editBoxIds[0])
                       : undefined;
+                  const boxTopPx = editBox ? Math.max(topPx, (editBox.yPct / 100) * contentH) : topPx;
                   const editorStyle: React.CSSProperties = editBox
                     ? {
                         left: `${(editBox.xPct / 100) * contentW}px`,
                         width: `${(editBox.widthPct / 100) * contentW}px`,
-                        top: `${Math.max(topPx, (editBox.yPct / 100) * contentH)}px`,
+                        top: `${boxTopPx}px`,
                       }
-                    : { left: 0, right: 0, top: `${topPx}px` };
+                    : {
+                        left: `${leftPt * scale}px`,
+                        width: `${Math.max(48, (rightPt - leftPt) * scale)}px`,
+                        top: `${topPx}px`,
+                      };
                   return (
                     <div
                       className="absolute z-40"
@@ -2749,6 +2849,23 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                         initialText={pageText}
                         dir={/[\u0590-\u05FF]/.test(pageText) ? 'rtl' : 'ltr'}
                         fontSizePt={firstLine?.fontSizePt ?? 14}
+                        scale={scale}
+                        fontFamily={
+                          firstLine?.fontFamily ||
+                          (firstLine?.role === 'primary_comment'
+                            ? selectedRashiFont
+                            : firstLine?.role === 'secondary_comment'
+                            ? selectedTosafotFont
+                            : selectedFont)
+                        }
+                        lineHeightPx={
+                          columnLines.length > 1 &&
+                          columnLines[1].yBaseline > columnLines[0].yBaseline
+                            ? (columnLines[1].yBaseline - columnLines[0].yBaseline) * scale
+                            : undefined
+                        }
+                        minHeightPx={Math.max(0, blockBottomPx - boxTopPx)}
+                        maxHeightPx={Math.max(48, contentH - boxTopPx)}
                         onCommit={text => {
                           commitUnitEdit(
                             activeEditUnit.id,
@@ -3451,22 +3568,6 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               )}
             </div>
 
-            {/* Cross-Page Continuation Footer Banner (המשך בעמוד הבא) */}
-            {continuationFooter && (
-              <div
-                className="absolute pointer-events-none flex items-center justify-start text-[#5C5346] italic"
-                style={{
-                  bottom: `${marginB * 0.66}px`,
-                  left: `${marginOut}px`,
-                  fontSize: `${7.5 * scale}px`,
-                  fontFamily: '"Frank Ruhl Libre", serif',
-                }}
-              >
-                <span className="bg-[#F4EFE4] px-1.5 py-0.2 rounded border border-[#D8D0C0]">
-                  {continuationFooter} ←
-                </span>
-              </div>
-            )}
 
             {/* Traditional Bottom Catchword / Page Footer */}
             {/* v0.5.0 (Title Page): never on a title page. */}
@@ -3486,6 +3587,15 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               </div>
             )}
           </div>
+          {nextPage && (
+            <NeighbourPage
+              ref={nextSheetRef}
+              page={nextPage}
+              scale={scale}
+              testId="neighbour-page-next"
+              onActivate={() => onScrollToPage?.(1)}
+            />
+          )}
         </div>
       </div>
 
@@ -3645,3 +3755,59 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     </div>
   );
 };
+
+/**
+ * v0.10.41 — a page before or after the editable one, in the same scroll
+ * area (continuous scrolling). Drawn by the PDF renderer — what the
+ * export prints — once the editable page is on screen, and redrawn only
+ * when its layout or the zoom changes. A click makes it the editable page.
+ */
+const NeighbourPage = React.forwardRef<
+  HTMLDivElement,
+  { page: PageTypesetResult; scale: number; testId: string; onActivate: () => void }
+>(({ page, scale, testId, onActivate }, ref) => {
+  const holderRef = useRef<HTMLDivElement>(null);
+  const w = Math.round(page.geometry.pageWidth * scale);
+  const h = Math.round(page.geometry.pageHeight * scale);
+  useEffect(() => {
+    let cancelled = false;
+    const holder = holderRef.current;
+    // after the editable page has painted
+    const timer = window.setTimeout(() => {
+      if (cancelled || !holder) return;
+      try {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const canvas = PdfExporter.renderPageToCanvas(page, scale * dpr);
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+        canvas.style.display = 'block';
+        holder.replaceChildren(canvas);
+      } catch {
+        holder.replaceChildren();
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [page, scale, w, h]);
+  return (
+    <div
+      ref={ref}
+      data-testid={testId}
+      data-page-number={page.pageNumber}
+      role="button"
+      tabIndex={-1}
+      aria-label={`page ${page.pageNumber}`}
+      onClick={e => {
+        e.stopPropagation();
+        onActivate();
+      }}
+      className="relative shrink-0 bg-[var(--ui-page-bg)] shadow-[var(--ui-page-shadow)] border border-[var(--ui-page-border)] overflow-hidden cursor-pointer"
+      style={{ width: `${w}px`, height: `${h}px` }}
+    >
+      <div ref={holderRef} className="absolute inset-0 pointer-events-none" />
+    </div>
+  );
+});
+NeighbourPage.displayName = 'NeighbourPage';

@@ -334,8 +334,11 @@ export class LayoutTestSuite {
 
       const hasContinuations =
         doc.pages.length >= 2 &&
-        Boolean(doc.pages[0].continuationFooter) &&
-        Boolean(doc.pages[1].continuationHeader);
+        // v0.10.41: no "המשך בדף…" badge; the flow is tracked by unit ids.
+        (doc.pages[0].continuedUnitIdsToNextPage?.length ?? 0) > 0 &&
+        (doc.pages[1].continuedUnitIdsFromPrevPage?.length ?? 0) > 0 &&
+        !('continuationFooter' in doc.pages[0]) &&
+        !('continuationHeader' in doc.pages[1]);
 
       cases.push({
         id: 'tc-8',

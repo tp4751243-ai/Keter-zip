@@ -149,6 +149,19 @@ export function describeConfidence(score: number): MatchConfidence {
   return buildMatchConfidence(score, 'קישור הקשרי — לא נמצאה התאמה ישירה', 'Contextual fallback — no direct match found');
 }
 
+/** A run whose text is a note's custom mark (<w:footnoteReference w:customMarkFollows="1"/> + its <w:t>). */
+function isCustomMarkRun(r: Element | null): boolean {
+  if (!r || r.nodeName !== 'w:r') return false;
+  for (const tag of ['w:footnoteReference', 'w:endnoteReference']) {
+    const refs = r.getElementsByTagName(tag);
+    for (let i = 0; i < refs.length; i++) {
+      const v = refs[i].getAttribute('w:customMarkFollows');
+      if (v === '1' || v === 'true' || v === 'on') return true;
+    }
+  }
+  return false;
+}
+
 export class DocxImporter {
   /**
    * Import a DOCX file buffer and build the complete DocumentModel
@@ -241,29 +254,102 @@ export class DocxImporter {
       return found;
     };
 
-    // Parse footnotes if present
-    const footnotesMap = new Map<string, string>();
-    if (footnotesXmlFile) {
-      const fnXml = await footnotesXmlFile.async('string');
-      const fnDom = parser.parseFromString(fnXml, 'application/xml');
-      // v0.9.8 Phase 2 — footnotes.xml gets the same dirty-override strip
-      // as the body (its runs are read as plain text below).
-      stripDirtyRunProperties(fnDom);
-      const fnNodes = fnDom.getElementsByTagName('w:footnote');
-      for (let i = 0; i < fnNodes.length; i++) {
-        const id = fnNodes[i].getAttribute('w:id') || '';
-        if (id && id !== '-1' && id !== '0') {
-          const tNodes = fnNodes[i].getElementsByTagName('w:t');
-          let fnText = '';
-          for (let j = 0; j < tNodes.length; j++) {
-            fnText += tNodes[j].textContent || '';
+    // v0.10.41 — Word footnotes AND endnotes, each kept with its runs
+    // (bold / italic), its paragraphs (joined by a space), in Hebrew
+    // (nikud sanitised like the body). The note's own reference mark
+    // (<w:footnoteRef/>) and Word's separator notes (ids -1 / 0, or a
+    // w:type) are skipped.
+    type ParsedNote = { text: string; runs: TextRun[] };
+    const parseNotes = async (part: string, tag: 'footnote' | 'endnote'): Promise<Map<string, ParsedNote>> => {
+      const out = new Map<string, ParsedNote>();
+      const file = zip.file(part);
+      if (!file) return out;
+      const dom = parser.parseFromString(await file.async('string'), 'application/xml');
+      stripDirtyRunProperties(dom);
+      const nodes = dom.getElementsByTagName(`w:${tag}`);
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const id = n.getAttribute('w:id') || '';
+        if (!id || id === '-1' || id === '0' || n.getAttribute('w:type')) continue;
+        const runs: TextRun[] = [];
+        const paras = n.getElementsByTagName('w:p');
+        for (let pi = 0; pi < paras.length; pi++) {
+          const rs = paras[pi].getElementsByTagName('w:r');
+          let paraText = '';
+          const paraRuns: TextRun[] = [];
+          for (let ri = 0; ri < rs.length; ri++) {
+            const rr = rs[ri];
+            if (rr.getElementsByTagName(`w:${tag}Ref`).length > 0) continue;
+            const ts = rr.getElementsByTagName('w:t');
+            let t = '';
+            for (let k = 0; k < ts.length; k++) t += ts[k].textContent || '';
+            if (!t) continue;
+            const rPr = rr.getElementsByTagName('w:rPr')[0];
+            paraRuns.push({
+              text: t,
+              isBold: !!rPr && (rPr.getElementsByTagName('w:b').length > 0 || rPr.getElementsByTagName('w:bCs').length > 0),
+              isItalic: !!rPr && (rPr.getElementsByTagName('w:i').length > 0 || rPr.getElementsByTagName('w:iCs').length > 0),
+              isUnderline: !!rPr && rPr.getElementsByTagName('w:u').length > 0,
+              isDibbur: false,
+            });
+            paraText += t;
           }
-          if (fnText.trim()) {
-            footnotesMap.set(id, fnText.trim());
-          }
+          if (!paraText.trim()) continue;
+          if (runs.length) runs.push({ text: ' ', isBold: false, isItalic: false, isUnderline: false, isDibbur: false });
+          runs.push(...paraRuns);
         }
+        // trim the leading space Word puts after the reference mark
+        while (runs.length && !runs[0].text.trim()) runs.shift();
+        if (runs.length) runs[0] = { ...runs[0], text: runs[0].text.replace(/^\s+/, '') };
+        const text = sanitizeNikudText(runs.map(r => r.text).join('').replace(/\s+/g, ' ').trim());
+        if (text) out.set(id, { text, runs });
       }
-    }
+      return out;
+    };
+    const footnotesMap = await parseNotes('word/footnotes.xml', 'footnote');
+    const endnotesMap = await parseNotes('word/endnotes.xml', 'endnote');
+    // Notes are numbered in the order they appear in the text (Word's
+    // internal ids are not the printed numbers); a custom mark ("*")
+    // stays the note's mark.
+    const noteNumbers = new Map<string, number>();
+    let footnoteSeq = 0;
+    let endnoteSeq = 0;
+    const noteNumber = (kind: 'footnote' | 'endnote', id: string): number => {
+      const key = `${kind}:${id}`;
+      if (!noteNumbers.has(key)) noteNumbers.set(key, kind === 'endnote' ? ++endnoteSeq : ++footnoteSeq);
+      return noteNumbers.get(key)!;
+    };
+    const pushNoteUnits = (
+      anchors: ReturnType<typeof DocxImporter.extractTextRunsAndFootnoteAnchors>['footnoteAnchors'],
+      parentUnitId: string
+    ) => {
+      for (const anchor of anchors) {
+        const kind = anchor.kind ?? 'footnote';
+        const parsed = (kind === 'endnote' ? endnotesMap : footnotesMap).get(anchor.docxFootnoteId);
+        if (!parsed) continue;
+        const num = anchor.customMark ? undefined : anchor.number ?? noteNumber(kind, anchor.docxFootnoteId);
+        const mark = anchor.customMark ?? String(num ?? '');
+        const prefix = anchor.customMark ? `${mark} ` : `${mark}. `;
+        units.push({
+          id: anchor.footnoteUnitId,
+          role: 'footnote',
+          rawText: `${prefix}${parsed.text}`,
+          textRuns: [{ text: prefix, isBold: false, isItalic: false, isUnderline: false, isDibbur: false }, ...parsed.runs],
+          styleName: kind === 'endnote' ? 'Endnote Text' : 'Footnote Text',
+          order: ++orderIndex,
+          hierarchyLevel: 4,
+          parentId: parentUnitId,
+          footnoteAnchorUnitId: parentUnitId,
+          footnoteAnchorWordIndex: anchor.anchorWordIndex,
+          footnoteAnchorCharOffset: anchor.anchorCharOffset,
+          docxFootnoteId: anchor.docxFootnoteId,
+          ...(num !== undefined ? { footnoteNumber: num } : {}),
+          noteKind: kind,
+          ...(anchor.customMark ? { footnoteMark: anchor.customMark } : {}),
+        });
+        detectedRoles.add('footnote');
+      }
+    };
 
     // Process document body elements in document order
     const body = docDom.getElementsByTagName('w:body')[0];
@@ -329,15 +415,23 @@ export class DocxImporter {
           const tableUnit = this.parseTableElement(elem, ++orderIndex);
           units.push(tableUnit);
           detectedRoles.add('table');
+          // v0.10.41 — notes referenced inside the table's cells
+          const cellParas = elem.getElementsByTagName('w:p');
+          for (let cp = 0; cp < cellParas.length; cp++) {
+            const { footnoteAnchors: cellAnchors } = this.extractTextRunsAndFootnoteAnchors(cellParas[cp], 'regular_paragraph', '', tableUnit.id, undefined, noteNumber);
+            pushNoteUnits(cellAnchors.map(a => ({ ...a, anchorWordIndex: 0, anchorCharOffset: 0 })), tableUnit.id);
+          }
           continue;
         }
 
         // 2. Process Paragraph <w:p>
         if (elem.nodeName === 'w:p') {
-          // Extract text
+          // Extract text (v0.10.41: a note's custom mark — "*" after a
+          // <w:footnoteReference w:customMarkFollows> — is not body text)
           const tNodes = elem.getElementsByTagName('w:t');
           let text = '';
           for (let j = 0; j < tNodes.length; j++) {
+            if (isCustomMarkRun(tNodes[j].parentNode as Element | null)) continue;
             text += tNodes[j].textContent || '';
           }
           text = text.trim();
@@ -552,7 +646,8 @@ export class DocxImporter {
             role,
             text,
             unitId,
-            dibburHamatchil
+            dibburHamatchil,
+            noteNumber
           );
 
           const unit: ContentUnit = {
@@ -627,33 +722,8 @@ export class DocxImporter {
 
           units.push(unit);
 
-          // Create semantic footnote ContentUnits for every <w:footnoteReference> anchored in this paragraph
-          for (let f = 0; f < footnoteAnchors.length; f++) {
-            const anchor = footnoteAnchors[f];
-            const fnText = footnotesMap.get(anchor.docxFootnoteId);
-            if (fnText) {
-              const fnNumber = Number(anchor.docxFootnoteId) || f + 1;
-              const formattedFnText = /^\d+\./.test(fnText.trim())
-                ? fnText.trim()
-                : `${fnNumber}. ${fnText.trim()}`;
-              units.push({
-                id: anchor.footnoteUnitId,
-                role: 'footnote',
-                rawText: formattedFnText,
-                styleName: 'Footnote Text',
-                order: ++orderIndex,
-                hierarchyLevel: 4,
-                parentId: unitId,
-                footnoteAnchorUnitId: unitId,
-                footnoteAnchorWordIndex: anchor.anchorWordIndex,
-                // v0.9.8 Phase 2 — exact character offset in the parent paragraph.
-                footnoteAnchorCharOffset: anchor.anchorCharOffset,
-                docxFootnoteId: anchor.docxFootnoteId,
-                footnoteNumber: fnNumber,
-              });
-              detectedRoles.add('footnote');
-            }
-          }
+          // Footnote / endnote units for every reference in this paragraph
+          pushNoteUnits(footnoteAnchors, unitId);
 
           // v0.8.0 Part E: inline images in this paragraph follow the text
           // unit (document order), as their own image units.
@@ -758,7 +828,9 @@ export class DocxImporter {
     role: ContentRole,
     fullText: string,
     unitId: string,
-    dibburHamatchil?: string
+    dibburHamatchil?: string,
+    /** v0.10.41 — the printed number of a note (order of appearance). */
+    noteNumber?: (kind: 'footnote' | 'endnote', id: string) => number
   ): {
     runs: TextRun[];
     footnoteAnchors: Array<{
@@ -767,6 +839,9 @@ export class DocxImporter {
       anchorWordIndex: number;
       /** v0.9.8 Phase 2 — exact character offset in the paragraph text. */
       anchorCharOffset: number;
+      kind?: 'footnote' | 'endnote';
+      number?: number;
+      customMark?: string;
     }>;
   } {
     const rNodes = pElem.getElementsByTagName('w:r');
@@ -776,6 +851,9 @@ export class DocxImporter {
       footnoteUnitId: string;
       anchorWordIndex: number;
       anchorCharOffset: number;
+      kind?: 'footnote' | 'endnote';
+      number?: number;
+      customMark?: string;
     }> = [];
     let cumulativeWordCount = 0;
     // v0.9.8 Phase 2 — character offset of the text seen so far in this
@@ -789,6 +867,9 @@ export class DocxImporter {
       for (let j = 0; j < tNodes.length; j++) {
         runText += tNodes[j].textContent || '';
       }
+      // v0.10.41 — a custom note mark ("*") is the note's mark, not text
+      const customMark = isCustomMarkRun(rElem) ? runText.trim() : undefined;
+      if (customMark !== undefined) runText = '';
 
       const rPr = rElem.getElementsByTagName('w:rPr')[0];
       const isBold = rPr
@@ -824,24 +905,30 @@ export class DocxImporter {
         });
       }
 
-      // Inspect <w:footnoteReference> inside this <w:r>
-      const fnRefs = rElem.getElementsByTagName('w:footnoteReference');
-      for (let f = 0; f < fnRefs.length; f++) {
-        const fnId = fnRefs[f].getAttribute('w:id') || '';
-        if (fnId && fnId !== '-1' && fnId !== '0') {
-          const footnoteUnitId = `fn-${unitId}-${fnId}`;
+      // Inspect <w:footnoteReference> / <w:endnoteReference> inside this <w:r>
+      for (const kind of ['footnote', 'endnote'] as const) {
+        const refs = rElem.getElementsByTagName(`w:${kind}Reference`);
+        for (let f = 0; f < refs.length; f++) {
+          const fnId = refs[f].getAttribute('w:id') || '';
+          if (!fnId || fnId === '-1' || fnId === '0') continue;
+          const footnoteUnitId = `${kind === 'endnote' ? 'en' : 'fn'}-${unitId}-${fnId}`;
           const anchorWordIndex = Math.max(0, cumulativeWordCount - 1);
           const anchorCharOffset = cumulativeCharCount;
+          // a custom-marked note takes no number (as in Word)
+          const number = customMark ? undefined : noteNumber ? noteNumber(kind, fnId) : Number(fnId) || undefined;
           footnoteAnchors.push({
             docxFootnoteId: fnId,
             footnoteUnitId,
             anchorWordIndex,
             anchorCharOffset,
+            kind,
+            ...(number !== undefined ? { number } : {}),
+            ...(customMark ? { customMark } : {}),
           });
-          // Attach the footnote reference metadata onto the current or immediately preceding TextRun
+          // Attach the reference onto the current or immediately preceding TextRun
           if (runs.length > 0) {
             const targetRun = runs[runs.length - 1];
-            targetRun.footnoteMarker = Number(fnId) || fnId;
+            targetRun.footnoteMarker = customMark || (number ?? fnId);
             targetRun.footnoteUnitId = footnoteUnitId;
             targetRun.footnoteAnchorWordIndex = anchorWordIndex;
             targetRun.footnoteAnchorCharOffset = anchorCharOffset;
@@ -859,7 +946,7 @@ export class DocxImporter {
           const wCount = br.text.trim().split(/\s+/).filter(Boolean).length;
           for (const fa of footnoteAnchors) {
             if (fa.anchorWordIndex >= wordCursor && fa.anchorWordIndex < wordCursor + wCount) {
-              br.footnoteMarker = Number(fa.docxFootnoteId) || fa.docxFootnoteId;
+              br.footnoteMarker = fa.customMark || (fa.number ?? (Number(fa.docxFootnoteId) || fa.docxFootnoteId));
               br.footnoteUnitId = fa.footnoteUnitId;
               br.footnoteAnchorWordIndex = fa.anchorWordIndex;
               br.footnoteAnchorCharOffset = fa.anchorCharOffset;

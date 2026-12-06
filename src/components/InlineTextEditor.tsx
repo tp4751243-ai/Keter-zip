@@ -26,6 +26,18 @@ interface InlineTextEditorProps {
   initialText: string;
   dir?: 'rtl' | 'ltr';
   fontSizePt?: number;
+  /** v0.10.41: the block's own typeface, so the text wraps as on the page. */
+  fontFamily?: string;
+  /** v0.10.41: the distance between the block's lines on the page (px). */
+  lineHeightPx?: number;
+  /** v0.10.41: the page zoom — the text is drawn at fontSizePt × scale
+   *  so the box matches the typeset lines it replaces. */
+  scale?: number;
+  /** v0.10.41: the height of the block being edited (the box starts there). */
+  minHeightPx?: number;
+  /** v0.10.41: the room left on the page below the block's top — the box
+   *  scrolls inside instead of growing over the content beneath it. */
+  maxHeightPx?: number;
   /** Called once with the final plain text when the edit commits. */
   onCommit: (text: string) => void;
   /** Called when the user discards the edit (✕ button). */
@@ -57,6 +69,11 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
   initialText,
   dir = 'rtl',
   fontSizePt = 14,
+  scale = 1,
+  fontFamily,
+  lineHeightPx,
+  minHeightPx,
+  maxHeightPx,
   onCommit,
   onCancel,
   onFormatChange,
@@ -177,15 +194,19 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
 
   return (
     <div
-      className="absolute z-40 rounded-lg border-2 border-[var(--ui-accent)] bg-[var(--ui-page-bg)] shadow-[var(--ui-floating-shadow)]"
+      className="absolute z-40 rounded-sm outline outline-2 outline-[var(--ui-accent)] bg-[var(--ui-page-bg)] shadow-[var(--ui-floating-shadow)]"
       style={{ insetInline: 0, top: 0 }}
+      title={t('Esc או Enter או לחיצה מחוץ לתיבה — שומר. ✕ — מבטל בלי לשמור.')}
       onClick={e => e.stopPropagation()}
       onMouseDown={e => e.stopPropagation()}
     >
-      {/* Floating mini-toolbar */}
+      {/* Floating mini-toolbar — v0.10.41: above the box, so it never
+          covers or pushes down the text being edited; on the left, where
+          the short last line of the Hebrew paragraph above leaves room. */}
       <div
         dir="ltr"
-        className="flex items-center gap-0.5 px-1.5 py-1 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] rounded-t-lg"
+        data-testid="inline-editor-toolbar"
+        className="absolute bottom-full mb-1 left-0 flex items-center gap-0.5 px-1.5 py-1 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[var(--ui-floating-shadow)] whitespace-nowrap"
         onMouseDown={keepFocus}
       >
         <button
@@ -295,17 +316,18 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
         onBlur={commit}
-        className="px-3 py-2 outline-none min-h-[3rem] text-[#121214] leading-relaxed"
+        data-testid="inline-editor-text"
+        className="px-0.5 outline-none text-[#121214] overflow-y-auto"
         style={{
-          fontSize: `${fontSize}px`,
-          fontFamily: '"Frank Ruhl Libre", serif',
+          fontSize: `${fontSize * scale}px`,
+          lineHeight: lineHeightPx ? `${lineHeightPx}px` : 1.45,
+          minHeight: minHeightPx !== undefined ? `${Math.max(lineHeightPx ?? fontSize * scale * 1.45, minHeightPx)}px` : undefined,
+          maxHeight: maxHeightPx !== undefined ? `${maxHeightPx}px` : undefined,
+          fontFamily: fontFamily ? `"${fontFamily}", "Frank Ruhl Libre", serif` : '"Frank Ruhl Libre", serif',
           textAlign: alignment,
           unicodeBidi: 'plaintext',
         }}
       />
-      <div className="px-3 pb-1.5 text-[10px] text-[var(--ui-text-muted)]">
-        {t('Esc או Enter או לחיצה מחוץ לתיבה — שומר. ✕ — מבטל בלי לשמור.')}
-      </div>
     </div>
   );
 };

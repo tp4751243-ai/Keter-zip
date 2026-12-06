@@ -338,8 +338,6 @@ function createBlankPageAfter(lastPage: PageTypesetResult): PageTypesetResult {
     footnoteLines: [],
     column2Lines: [],
     sideNoteLines: [],
-    continuationHeader: undefined,
-    continuationFooter: undefined,
   };
   return blank;
 }

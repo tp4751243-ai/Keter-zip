@@ -865,8 +865,9 @@ function buildStage4MultiPageLookAheadTests(): TestCase[] {
 
   const hasContinuationTracking =
     crossPageDoc.totalPages >= 2 &&
-    Boolean(p1Cont?.continuationFooter?.includes('המשך')) &&
-    Boolean(p2Cont?.continuationHeader?.includes('המשך')) &&
+    // v0.10.41: continuation badges are gone; the cross-page links stay.
+    !('continuationFooter' in (p1Cont || {})) &&
+    !('continuationHeader' in (p2Cont || {})) &&
     allPage2ExpectedPresent &&
     noDuplicatePage2Links &&
     crossPageAssignmentsValid &&
@@ -927,7 +928,7 @@ function buildStage4MultiPageLookAheadTests(): TestCase[] {
       suite: 'Suite 12: Stage 4 Multi-Page Look-Ahead, Keep-Together & Continuation',
       name: 'Cross-Page Continuation Tracking & Active RavTextLink Preservation',
       status: hasContinuationTracking ? 'passed' : 'failed',
-      assertion: `Footer: "${p1Cont?.continuationFooter}" | Header: "${p2Cont?.continuationHeader}" | Page 2 Active Links: ${p2Cont?.activeLinks?.length}`,
+      assertion: `No continuation badges | Page 2 Active Links: ${p2Cont?.activeLinks?.length}`,
     },
     {
       id: 't-48',
@@ -1479,14 +1480,14 @@ function buildStage4UndoRedoAndFootnoteTests(): TestCase[] {
     totalPlannedPdfUserOrnaments === 1 &&
     explicitOrnDoc.pages[0].placedOrnaments?.[0]?.asset.id === 'user-custom-finial-1';
 
-  // B-3 & B-5: PageCanvas vs PdfExporter parity (running header format "דף ב׳" / "דף ג׳", continuationHeader/Footer, two-column `siman` heading centered)
+  // B-3 & B-5: PageCanvas vs PdfExporter parity (running header format "דף ב׳" / "דף ג׳", no continuation badges, two-column `siman` heading centered)
   const saP1Plan = PdfExporter.buildPageRenderPlan(saP1);
   const saSimanLinesInPdf = saP1Plan.lines.filter(l => l.role === 'siman' || l.role === 'chapter');
   const b3AndB5ParityOk =
     berakhotMultiP1Plan.pageNumberHebrew === 'ב׳' &&
     berakhotP2Plan?.pageNumberHebrew === 'ג׳' &&
-    Boolean(berakhotP2Plan?.continuationHeader?.includes('המשך')) &&
-    Boolean(berakhotMultiP1Plan.continuationFooter?.includes('המשך')) &&
+    !('continuationHeader' in (berakhotP2Plan || {})) &&
+    !('continuationFooter' in berakhotMultiP1Plan) &&
     saSimanLinesInPdf.length >= 1 &&
     saSimanLinesInPdf.every(l => l.isCenteredHeading && l.baseFontWeight === 700);
 
@@ -2482,7 +2483,7 @@ function buildStage4UndoRedoAndFootnoteTests(): TestCase[] {
       suite: 'Suite 15: Stage 11C Visual Consistency & Ornament Safety',
       name: 'B-3 & B-5: 1:1 PageCanvas / PdfExporter Parity (Headers, Continuation Markers, Dividers & Siman Headings)',
       status: b3AndB5ParityOk ? 'passed' : 'failed',
-      assertion: `Hebrew Folio ("דף ב׳"), continuationHeader/Footer, lower commentary divider, and Two-Column Siman centered headings match 1:1`,
+      assertion: `Hebrew Folio ("דף ב׳"), no continuation badges, lower commentary divider, and Two-Column Siman centered headings match 1:1`,
     },
     {
       id: 't-64',
