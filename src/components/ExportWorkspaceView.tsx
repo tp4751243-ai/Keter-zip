@@ -22,7 +22,7 @@ import {
   ValidationReport,
 } from '../types/typesetter';
 import { useLanguage } from '../i18n/LanguageContext';
-import { isFontEmbeddableInPdf } from '../engine/font-library';
+import { ensureFontsLoaded, fontsUsedBy, isFontEmbeddableInPdf } from '../engine/font-library';
 import { Hint } from './Hint';
 import { PdfExporter, PrintPdfOptions } from '../engine/pdf-exporter';
 import { buildTocFromBook, titlePageSettingsToCoverData, type TocEntry } from '../engine/toc-engine';
@@ -229,6 +229,8 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
     setPrintProgress({ current: 1, total: totalPages });
     setExtraExportNotice(null);
     try {
+      // v0.10.42 — installed fonts are read and embedded automatically
+      await ensureFontsLoaded(fontsUsedBy(designSettings, bookDoc.pages)).catch(() => undefined);
       const options = buildPrintOptions();
       const blob = await PdfExporter.generateMultiPagePdf(bookDoc, (current, total) => {
         setPrintProgress({ current, total });

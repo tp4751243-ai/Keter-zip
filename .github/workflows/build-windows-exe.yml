@@ -43,6 +43,8 @@ jobs:
         run: npx tsx scripts/training/feature-engine-test.ts
       - name: Book specification (the user's settings sheet, 16 categories, every setting a string)
         run: npx tsx scripts/training/book-spec-test.ts
+      - name: Settings tabs hold every setting once; the book type is locked
+        run: npx tsx scripts/training/settings-tabs-test.ts
       - name: Capability catalog names every setting (English and Hebrew)
         run: npx tsx scripts/training/capability-catalog-test.ts
       - name: Capability lists are up to date (docs/KETER-CAPABILITIES-EN/HE.md)

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, X, Search, Info, Laptop, Upload, CheckCircle2, AlertCircle, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, X, Search, Info, Laptop, CheckCircle2, AlertCircle, Trash2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useEscapeToClose } from './useDialogEscape';
 import {
@@ -8,10 +8,10 @@ import {
   clearFontScanDeclined,
   getFontScanState,
   getFontLibraryEntries,
-  importFontFile,
-  initFontLibrary,
+  autoScanFontsAtStartup,
   removeCustomFont,
   scanLocalFonts,
+  scanSystemFontDirectories,
   subscribeFontLibrary,
 } from '../engine/font-library';
 
@@ -47,22 +47,24 @@ export const FontScannerPanel: React.FC<FontScannerPanelProps> = ({
   const [libraryEntries, setLibraryEntries] = useState<FontLibraryEntry[]>(() =>
     getFontLibraryEntries()
   );
-  const [customFontInput, setCustomFontInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [isScanningSystem, setIsScanningSystem] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
   const [activeTab, setActiveTab] = useState<'source' | 'rashi' | 'tosafot'>('source');
   const [statusMessage, setStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   // v0.6.0 Part A (§1): what the startup auto-scan found (if anything).
   const [scanState, setScanState] = useState<FontScanState | null>(() => getFontScanState());
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // v0.5.0 Part A — Module 1: restore persisted imports and stay in sync
-  // with scans/imports made from the design-panel dropdown.
+  // v0.10.42 — the installed fonts load on their own (C:\Windows\Fonts and
+  // the user's font folder); fonts imported before this version are still
+  // restored for old projects. No upload.
   useEffect(() => {
-    void initFontLibrary();
-    return subscribeFontLibrary(() => setLibraryEntries(getFontLibraryEntries()));
+    const unsubscribe = subscribeFontLibrary(() => setLibraryEntries(getFontLibraryEntries()));
+    void autoScanFontsAtStartup().then(() => {
+      setLibraryEntries(getFontLibraryEntries());
+      setScanState(getFontScanState());
+    });
+    return unsubscribe;
   }, []);
 
   const showStatus = (text: string, isError: boolean = false) => {
@@ -76,82 +78,17 @@ export const FontScannerPanel: React.FC<FontScannerPanelProps> = ({
       // v0.6.0 Part A (§1): a manual re-scan clears the remembered
       // refusal, so the browser may prompt for the permission again.
       clearFontScanDeclined();
-      const result = await scanLocalFonts();
+      // the desktop app re-reads the font folders; the browser asks the OS
+      const result = (await scanSystemFontDirectories()) ?? (await scanLocalFonts());
       setScanState(getFontScanState());
       // Translate the static note key first, then fill in the count —
       // t() can only match the key with its literal {count} placeholder.
       showStatus(t(result.noteHe).replace('{count}', String(result.count)), result.status === 'denied');
     } catch {
-      showStatus(t('סריקת הגופנים נכשלה. ניתן להעלות קובץ גופן ישירות או להקליד את שמו.'), true);
+      showStatus(t('סריקת הגופנים נכשלה. גופן שאינו מותקן מוצג בגופן חלופי.'), true);
     } finally {
       setIsScanningSystem(false);
     }
-  };
-
-  const handleUploadFontFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (files.length === 0) return;
-    setIsImporting(true);
-    const imported: string[] = [];
-    const sessionOnly: string[] = [];
-    const woffOnly: string[] = [];
-    const failed: string[] = [];
-    for (const file of files) {
-      try {
-        const res = await importFontFile(file);
-        imported.push(res.family);
-        if (!res.persisted) sessionOnly.push(res.family);
-        if (!res.pdfEmbeddable) woffOnly.push(res.family);
-      } catch {
-        failed.push(file.name);
-      }
-    }
-    setIsImporting(false);
-    if (imported.length > 0) {
-      const first = imported[0];
-      if (activeTab === 'source') onSelectFont(first);
-      else if (activeTab === 'rashi' && onSelectRashiFont) onSelectRashiFont(first);
-      else if (activeTab === 'tosafot' && onSelectTosafotFont) onSelectTosafotFont(first);
-      let msg = t('הגופן נטען וזמין מיד בתצוגה. הוא יישמר גם לאחר סגירת התוכנה.');
-      if (imported.length > 1) {
-        msg = t('גופנים נטענו וזמינים מיד בתצוגה. הם יישמרו גם לאחר סגירת התוכנה.');
-      }
-      if (woffOnly.length > 0) {
-        msg +=
-          ' ' +
-          t('שימו לב: גופן WOFF/WOFF2 מוצג על המסך, אך ייצוא PDF דורש קובץ TTF/OTF של אותו גופן.');
-      }
-      if (sessionOnly.length > 0) {
-        msg +=
-          ' ' +
-          t('שימו לב: לא ניתן היה לשמור את הגופן לאחסון הקבוע, לכן הוא זמין רק עד סגירת התוכנה.');
-      }
-      showStatus(msg);
-    }
-    if (failed.length > 0) {
-      showStatus(
-        t('לא ניתן לטעון את הקבצים הבאים — נדרש קובץ גופן תקין מסוג TTF, OTF, WOFF או WOFF2') +
-          ': ' +
-          failed.join(', '),
-        true
-      );
-    }
-  };
-
-  const handleAddCustomFont = () => {
-    const trimmed = customFontInput.trim();
-    if (!trimmed) return;
-    // Name-only: preview works if the font is installed; PDF export still
-    // needs the uploaded file. Kept from v0.4.0 for fonts the scan missed.
-    if (activeTab === 'source') onSelectFont(trimmed);
-    else if (activeTab === 'rashi' && onSelectRashiFont) onSelectRashiFont(trimmed);
-    else if (activeTab === 'tosafot' && onSelectTosafotFont) onSelectTosafotFont(trimmed);
-    setCustomFontInput('');
-    showStatus(
-      t('השם נבחר לתצוגה מקדימה. כדי לייצא PDF עם גופן זה, יש להעלות את קובץ ה-TTF/OTF שלו.'),
-      true
-    );
   };
 
   const handleRemoveCustomFont = async (family: string) => {
@@ -201,7 +138,9 @@ export const FontScannerPanel: React.FC<FontScannerPanelProps> = ({
         : t('גופן מיובא (WOFF) — מוצג על המסך, אך ייצוא PDF דורש קובץ TTF/OTF.');
     }
     if (font.source === 'system') {
-      return t('זוהה במחשב. מוצג על המסך; כדי להטמיע אותו ב-PDF יש להעלות את קובץ ה-TTF/OTF שלו.');
+      return font.pdfEmbeddable
+        ? t('מותקן במחשב — מוצג על המסך ומוטמע ב-PDF אוטומטית.')
+        : t('מותקן במחשב — מוצג על המסך; קובץ TTC / WOFF אינו ניתן להטמעה ב-PDF.');
     }
     if (font.hasTaamim) return t('גופן מובנה — תומך בעברית, ניקוד וטעמים, ומוטמע בייצוא PDF.');
     if (font.hasNikud) return t('גופן מובנה — תומך בעברית וניקוד, ומוטמע בייצוא PDF.');
@@ -291,26 +230,9 @@ export const FontScannerPanel: React.FC<FontScannerPanelProps> = ({
               title={t('סרוק את כל הגופנים המותקנים במערכת ההפעלה שלך')}
             >
               <Laptop className="w-3.5 h-3.5" />
-              <span>{isScanningSystem ? t('סורק גופנים...') : t('סרוק גופנים מהמחשב')}</span>
+              <span>{isScanningSystem ? t('סורק גופנים...') : t('סרוק שוב')}</span>
             </button>
 
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
-              className="flex items-center gap-1.5 px-3 py-1 bg-[var(--ui-surface-hover)] hover:bg-[var(--ui-hover)] text-blue-300 rounded border border-blue-900/40 text-xs transition-colors disabled:opacity-50"
-              title={t('טען קובץ גופן מהמחשב שלך (.ttf, .otf, .woff, .woff2)')}
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>{isImporting ? t('טוען גופנים...') : t('העלה קובץ גופן')}</span>
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".ttf,.otf,.woff,.woff2"
-              multiple
-              onChange={handleUploadFontFiles}
-              className="hidden"
-            />
           </div>
         </div>
 
@@ -362,33 +284,11 @@ export const FontScannerPanel: React.FC<FontScannerPanelProps> = ({
           ))}
         </div>
 
-        {/* Custom Font Name Input */}
-        <div className="p-4 bg-[var(--ui-surface-subtle)]/50 border-b border-[var(--ui-border)] flex items-center gap-2 text-xs">
-          <span className="text-[var(--ui-text-secondary)] whitespace-nowrap">{t('הזן שם פונט מותקן במחשב שלך:')}</span>
-          <input
-            type="text"
-            value={customFontInput}
-            onChange={e => setCustomFontInput(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') handleAddCustomFont();
-            }}
-            placeholder={t('למשל: Guttman Vilna, Vilna, Ktav Rashi, Hadassah, Frank Ruhl...')}
-            className="flex-1 bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded px-3 py-1.5 text-[var(--ui-text-primary)] placeholder-[var(--ui-text-muted)] focus:outline-none focus:border-amber-500"
-          />
-          <button
-            onClick={handleAddCustomFont}
-            className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded font-medium flex items-center gap-1 transition-colors shadow-sm"
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>{t('החל גופן')}</span>
-          </button>
-        </div>
-
         {/* Font List */}
         <div className="flex-1 overflow-y-auto p-5 space-y-3">
           {visibleFonts.length === 0 && (
             <p className="text-xs text-[var(--ui-text-secondary)] text-center py-8">
-              {t('לא נמצאו גופנים התואמים לחיפוש. נסו שם אחר, סרקו את המחשב, או העלו קובץ גופן.')}
+              {t('לא נמצאו גופנים התואמים לחיפוש. גופן שמותקן ב-Windows מופיע כאן אוטומטית.')}
             </p>
           )}
           {visibleFonts.map(font => {
@@ -455,21 +355,6 @@ export const FontScannerPanel: React.FC<FontScannerPanelProps> = ({
                         className="p-1.5 hover:bg-rose-950 rounded text-[var(--ui-text-muted)] hover:text-rose-300 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {/* v0.6.0 Part A (§1): a scanned or WOFF font renders on
-                        screen but cannot be embedded in a PDF — offer the
-                        TTF/OTF upload right on its row. */}
-                    {!font.pdfEmbeddable && font.source !== 'built-in' && (
-                      <button
-                        onClick={e => {
-                          e.stopPropagation();
-                          fileInputRef.current?.click();
-                        }}
-                        title={t('העלה את קובץ ה-TTF/OTF של גופן זה כדי להטמיע אותו ב-PDF')}
-                        className="p-1.5 hover:bg-amber-950 rounded text-amber-300 hover:text-amber-200 transition-colors"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>

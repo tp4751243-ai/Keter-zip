@@ -8,7 +8,7 @@ interface ContentEditorModalProps {
   currentTitle: string;
   layoutType: BookLayoutType;
   onClose: () => void;
-  onSave: (newUnits: ContentUnit[], newTitle: string, suggestedLayout?: BookLayoutType) => void;
+  onSave: (newUnits: ContentUnit[], newTitle: string) => void;
 }
 
 export const ContentEditorModal: React.FC<ContentEditorModalProps> = ({
@@ -200,7 +200,7 @@ export const ContentEditorModal: React.FC<ContentEditorModalProps> = ({
       return;
     }
 
-    onSave(newUnits, title, activeLayout);
+    onSave(newUnits, title);
     onClose();
   };
 

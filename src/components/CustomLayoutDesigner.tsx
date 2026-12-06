@@ -11,8 +11,6 @@ import {
   ChevronUp,
   Shapes,
   Scissors,
-  Download,
-  Upload,
 } from 'lucide-react';
 import { BookLayoutType } from '../types/typesetter';
 import {
@@ -44,14 +42,6 @@ import {
   sanitizePolygonShape,
   saveCustomLayoutTemplate,
 } from '../engine/custom-layout-engine';
-import {
-  KETER_TEMPLATE_EXTENSION,
-  deserializeRecipe,
-  recipeFromBoxes,
-  recipeToCustomLayoutBoxes,
-  serializeRecipe,
-  type LayoutRecipe,
-} from '../engine/layout-recipes';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Hint } from './Hint';
 
@@ -70,17 +60,6 @@ interface CustomLayoutDesignerProps {
   onPageOverrideChange?: (pageIndex: number, boxes: CustomLayoutBox[]) => void;
   onClearPageOverride?: (pageIndex: number) => void;
   compact?: boolean;
-  /**
-   * v0.9.0 Part B — template file handlers supplied by the host (the
-   * Design panel wires these to App's transactional handlers: export
-   * builds the recipe from the full book settings, import validates and
-   * applies it through the preset-switch transaction). When a host does
-   * not supply them (Home / New-Project setup screens), the designer
-   * falls back to a local boxes-only export/import, so the buttons are
-   * never dead — they always do the best correct thing for their host.
-   */
-  onExportTemplate?: () => void;
-  onImportTemplateFile?: (file: File) => void;
 }
 
 const BASE_LAYOUT_OPTIONS: Array<{ id: BookLayoutType; labelHe: string; labelEn: string }> = [
@@ -136,8 +115,6 @@ export const CustomLayoutDesigner: React.FC<CustomLayoutDesignerProps> = ({
   onPageOverrideChange,
   onClearPageOverride,
   compact = false,
-  onExportTemplate,
-  onImportTemplateFile,
 }) => {
   const { t, dir, lang } = useLanguage();
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
@@ -148,8 +125,6 @@ export const CustomLayoutDesigner: React.FC<CustomLayoutDesignerProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   // v0.9.0 Part B — template import errors (plain language, shown under
   // the import button until the next successful import).
-  const [importErrors, setImportErrors] = useState<string[] | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   // Declutter (v0.5.0 follow-up): only the essentials are visible up
   // front — preview, add-box, selected box. Base layout, per-page scope
   // and the template library live behind "More options".
@@ -550,65 +525,9 @@ export const CustomLayoutDesigner: React.FC<CustomLayoutDesignerProps> = ({
     setNotice(t('התבנית הופעלה על העמוד.'));
   };
 
-  // ── v0.9.0 Part B — template export / import (.keter-template.json) ──
-  // Export: the host's handler (App) builds the recipe from the full book
-  // settings; without a host handler the designer exports its own boxes.
-  // Download uses the same anchor-download mechanism as ExportWorkspaceView
-  // (browser download / Electron save), so it works in both.
-  const handleExportTemplateFile = () => {
-    if (onExportTemplate) {
-      onExportTemplate();
-      return;
-    }
-    const name = templateName.trim() || t('תבנית מותאמת אישית');
-    const recipe = recipeFromBoxes(boxes, baseLayout, { nameHe: name, nameEn: name });
-    const blob = new Blob([serializeRecipe(recipe)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${name.replace(/[\\/:*?"<>|]/g, '_')}${KETER_TEMPLATE_EXTENSION}`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setImportErrors(null);
-    setNotice(t('התבנית יוצאה כקובץ keter-template.json.'));
-  };
-
-  // Import: the host's handler (App) validates and applies the recipe
-  // through the preset-switch transaction; without a host handler the
-  // designer validates locally and applies the frames to this design.
-  // An invalid file never changes anything — the errors are shown in
-  // plain language under the button.
-  const handleImportTemplateFile = async (file: File) => {
-    if (onImportTemplateFile) {
-      onImportTemplateFile(file);
-      return;
-    }
-    let text: string;
-    try {
-      text = await file.text();
-    } catch {
-      setImportErrors([t('לא הצלחנו לקרוא את הקובץ — נסו שוב.')]);
-      return;
-    }
-    let recipe: LayoutRecipe;
-    try {
-      recipe = deserializeRecipe(text);
-    } catch (e) {
-      setImportErrors([e instanceof Error ? e.message : String(e)]);
-      setNotice(null);
-      return;
-    }
-    setImportErrors(null);
-    commitBoxes(recipeToCustomLayoutBoxes(recipe));
-    if (onBaseLayoutChange && recipe.baseLayout && recipe.baseLayout !== baseLayout) {
-      onBaseLayoutChange(recipe.baseLayout);
-    }
-    setNotice(t('התבנית נטענה והוחלה על העמוד.'));
-  };
-
   // ── v0.9.0 Part B — tier assignment + rule inspector ──────────────────
   // Both write into the box state (via commitBoxes), so the tier and the
-  // rules ride along in saved templates and .keter-template.json exports.
+  // rules ride along in saved templates.
   const handleBoxTierChange = (tier: CustomLayoutBoxTier) => {
     if (!selectedBox) return;
     commitBoxes(shownBoxes.map(b => (b.id === selectedBox.id ? { ...b, tier } : b)));
@@ -976,64 +895,6 @@ export const CustomLayoutDesigner: React.FC<CustomLayoutDesignerProps> = ({
                 </button>
               ))}
             </div>
-          </div>
-
-          {/* v0.9.0 Part B — template file (.keter-template.json):
-              export the current layout to a file, or load one from disk.
-              Import validates first; an invalid file changes nothing and
-              its errors are listed below in plain language. */}
-          <div className="rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 space-y-2">
-            <div className="font-bold text-[var(--ui-text-primary)]">
-              {t('קובץ תבנית (.keter-template.json)')}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleExportTemplateFile}
-                className="px-2.5 py-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-primary)] flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('ייצוא התבנית לקובץ')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="px-2.5 py-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-primary)] flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('ייבוא תבנית מקובץ')}</span>
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                aria-label={t('בחרו קובץ תבנית keter-template.json')}
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) void handleImportTemplateFile(file);
-                }}
-              />
-            </div>
-            <p className="text-[var(--ui-text-secondary)] leading-relaxed">
-              {t('הקובץ שומר את התיבות, השכבות והכללים — אפשר לשלוח אותו לספר אחר או לשמור אותו כגיבוי.')}
-            </p>
-            {importErrors && (
-              <div
-                role="alert"
-                className="rounded-lg border border-[var(--ui-danger)]/40 bg-[var(--ui-danger)]/5 p-2 space-y-1"
-              >
-                <div className="font-bold text-[var(--ui-danger)]">
-                  {t('הקובץ אינו תבנית תקינה — לא הוחל שום שינוי:')}
-                </div>
-                <ul className="list-disc ps-4 space-y-0.5 text-[var(--ui-text-primary)]">
-                  {importErrors.map((err, i) => (
-                    <li key={i}>{err}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
 
           {selectedBox && (

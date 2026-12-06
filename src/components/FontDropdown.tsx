@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Search, Upload, AlertCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronDown, Search, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   FontLibraryEntry,
+  MISSING_FONT_FALLBACK,
+  autoScanFontsAtStartup,
   getFontLibraryEntries,
-  importFontFile,
-  initFontLibrary,
+  isFontAvailable,
   subscribeFontLibrary,
 } from '../engine/font-library';
 import type { LocalFontEntry } from '../types/typesetter';
@@ -20,6 +21,7 @@ interface FontDropdownProps {
 const GROUP_ORDER: Array<FontLibraryEntry['source']> = ['custom', 'system', 'built-in'];
 
 const GROUP_TITLE_HE: Record<FontLibraryEntry['source'], string> = {
+  // fonts imported before v0.10.42 (restored from storage for old projects)
   custom: 'גופנים שייבאתי',
   system: 'גופנים מהמחשב שלי',
   'built-in': 'גופנים מובנים',
@@ -51,9 +53,11 @@ function mergeEntries(
 
 /**
  * v0.5.0 Part A — Module 1(c): searchable, scrollable font dropdown that
- * merges built-in + system + imported fonts, with an explicit Import Fonts
- * button inside the dropdown. Imported fonts register via the FontFace API
- * and are selected immediately; the library persists them in IndexedDB.
+ * merges built-in + system + imported fonts.
+ * v0.10.42 — no import button: the fonts installed on the computer
+ * (C:\Windows\Fonts and the user's font folder) fill the list on their own,
+ * and a font the book names that this computer does not have is marked,
+ * with the fallback it is shown in.
  */
 export const FontDropdown: React.FC<FontDropdownProps> = ({
   value,
@@ -66,14 +70,14 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
   const [libraryEntries, setLibraryEntries] = useState<FontLibraryEntry[]>(() =>
     getFontLibraryEntries()
   );
-  const [importNote, setImportNote] = useState<{ text: string; isError?: boolean } | null>(null);
-  const [isImporting, setIsImporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   useEffect(() => {
-    void initFontLibrary();
-    return subscribeFontLibrary(() => setLibraryEntries(getFontLibraryEntries()));
+    const unsubscribe = subscribeFontLibrary(() => setLibraryEntries(getFontLibraryEntries()));
+    // restores old imports and lists the installed fonts (once per session)
+    void autoScanFontsAtStartup().then(() => setLibraryEntries(getFontLibraryEntries()));
+    return unsubscribe;
   }, []);
+  void libraryEntries; // re-render on library changes (isFontAvailable reads it)
+  const missing = !!value && !availableFonts.some(f => f.family.toLowerCase() === value.trim().toLowerCase()) && !isFontAvailable(value);
 
   const merged = useMemo(
     () => mergeEntries(libraryEntries, availableFonts),
@@ -105,64 +109,30 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
     return out;
   }, [visible]);
 
-  const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (files.length === 0) return;
-    setIsImporting(true);
-    setImportNote(null);
-    let lastImported: string | null = null;
-    let woffImported = false;
-    let sessionOnly = false;
-    const failed: string[] = [];
-    for (const file of files) {
-      try {
-        const res = await importFontFile(file);
-        lastImported = res.family;
-        if (!res.pdfEmbeddable) woffImported = true;
-        if (!res.persisted) sessionOnly = true;
-      } catch {
-        failed.push(file.name);
-      }
-    }
-    setIsImporting(false);
-    if (lastImported) {
-      onChange(lastImported);
-      let msg = t('הגופן נטען וזמין מיד בתצוגה. הוא יישמר גם לאחר סגירת התוכנה.');
-      if (woffImported) {
-        msg += ' ' + t('שימו לב: גופן WOFF/WOFF2 מוצג על המסך, אך ייצוא PDF דורש קובץ TTF/OTF.');
-      }
-      if (sessionOnly) {
-        msg += ' ' + t('שימו לב: לא ניתן היה לשמור את הגופן לאחסון הקבוע, לכן הוא זמין רק עד סגירת התוכנה.');
-      }
-      setImportNote({ text: msg });
-      setOpen(false);
-      setQuery('');
-    } else if (failed.length > 0) {
-      setImportNote({
-        text:
-          t('לא ניתן לטעון את הקבצים הבאים — נדרש קובץ גופן תקין מסוג TTF, OTF, WOFF או WOFF2: ') +
-          failed.join(', '),
-        isError: true,
-      });
-    }
-  };
-
   return (
     <div className="relative">
       <button
         type="button"
-        onClick={() => {
-          setOpen(o => !o);
-          setImportNote(null);
-        }}
-        className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-3 py-2 text-xs text-[var(--ui-text-primary)] focus:outline-none focus:border-[var(--ui-accent)] flex items-center justify-between gap-2"
+        onClick={() => setOpen(o => !o)}
+        data-testid="font-dropdown-button"
+        title={missing ? t('הגופן אינו מותקן במחשב זה') : value}
+        className={`w-full bg-[var(--ui-surface-subtle)] border rounded-lg px-3 py-2 text-xs text-[var(--ui-text-primary)] focus:outline-none focus:border-[var(--ui-accent)] flex items-center justify-between gap-2 ${missing ? 'border-amber-500' : 'border-[var(--ui-border)]'}`}
       >
-        <span className="truncate" style={{ fontFamily: `"${value}", serif` }}>
+        <span className="truncate flex items-center gap-1" style={{ fontFamily: `"${value}", "${MISSING_FONT_FALLBACK}", serif` }} dir="auto">
+          {missing && <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" aria-hidden="true" />}
           {value}
         </span>
         <ChevronDown className={`w-3.5 h-3.5 shrink-0 text-[var(--ui-text-secondary)] transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
+      {missing && (
+        <p className="mt-1 text-[10px] leading-snug text-amber-600 flex items-start gap-1" data-testid="font-missing-note">
+          <AlertTriangle className="w-3 h-3 shrink-0 mt-px" />
+          <span>
+            {t('הגופן אינו מותקן במחשב זה — מוצג ומודפס בגופן חלופי:')} {MISSING_FONT_FALLBACK}.{' '}
+            {t('התקינו אותו ב-Windows (לחיצה ימנית על הקובץ ← התקנה) והוא יופיע כאן אוטומטית.')}
+          </span>
+        </p>
+      )}
 
       {open && (
         <>
@@ -185,39 +155,12 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
                   className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-md px-2.5 py-1.5 ps-8 text-xs text-[var(--ui-text-primary)] placeholder-[var(--ui-text-muted)] focus:outline-none focus:border-[var(--ui-accent)]"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isImporting}
-                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-white rounded-md text-[11px] font-semibold transition-colors disabled:opacity-50"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>{isImporting ? t('טוען גופנים...') : t('ייבוא גופנים (TTF / OTF / WOFF / WOFF2)')}</span>
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".ttf,.otf,.woff,.woff2"
-                multiple
-                onChange={handleImportFiles}
-                className="hidden"
-              />
-              {importNote && (
-                <p
-                  className={`text-[10px] leading-snug flex items-start gap-1 ${
-                    importNote.isError ? 'text-rose-400' : 'text-[var(--ui-text-secondary)]'
-                  }`}
-                >
-                  {importNote.isError && <AlertCircle className="w-3 h-3 shrink-0 mt-px" />}
-                  <span>{importNote.text}</span>
-                </p>
-              )}
             </div>
 
             <div className="max-h-64 overflow-y-auto p-1">
               {visible.length === 0 && (
                 <p className="text-[11px] text-[var(--ui-text-secondary)] text-center py-6 px-3">
-                  {t('לא נמצא גופן בשם הזה. נסו שם אחר, או ייבאו את קובץ הגופן מהמחשב.')}
+                  {t('לא נמצא גופן בשם הזה. גופן שמותקן ב-Windows מופיע כאן אוטומטית.')}
                 </p>
               )}
               {groups.map(group => (
@@ -256,25 +199,14 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
                               {font.source === 'custom' && !font.pdfEmbeddable
                                 ? t('מיובא — מוצג על המסך; PDF דורש TTF/OTF')
                                 : font.source === 'system'
-                                  ? t('מהמחשב — מוצג על המסך; PDF דורש העלאת קובץ')
+                                  ? font.pdfEmbeddable
+                                    ? t('מותקן במחשב — מוטמע ב-PDF אוטומטית')
+                                    : t('מותקן במחשב — מוצג על המסך; אינו ניתן להטמעה ב-PDF (TTC / WOFF)')
                                   : t(font.displayNameHe ?? font.family)}
                             </span>
                           </span>
                           {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </button>
-                        {/* v0.6.0 Part A (§1): a scanned or WOFF font renders
-                            on screen but cannot be embedded in a PDF — offer
-                            the TTF/OTF upload right on its row. */}
-                        {!font.pdfEmbeddable && font.source !== 'built-in' && (
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            title={t('העלה את קובץ ה-TTF/OTF של גופן זה כדי להטמיע אותו ב-PDF')}
-                            className="p-1 rounded hover:bg-[var(--ui-surface-subtle)] text-[var(--ui-accent)] shrink-0"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
                     );
                   })}

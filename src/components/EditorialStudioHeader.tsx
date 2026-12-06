@@ -11,7 +11,6 @@ import {
   FilePlus2,
   Save,
   FileText,
-  FileCode2,
   ShieldCheck,
   KeyRound,
   Cpu,
@@ -27,11 +26,12 @@ import {
   Languages,
   HelpCircle,
   LayoutTemplate,
+  Lock,
 } from 'lucide-react';
 import { BookLayoutType, ContentUnit, RavTextLink } from '../types/typesetter';
 import { UiLanguage, useLanguage } from '../i18n/LanguageContext';
 import { SecondaryDocxImportModal } from './SecondaryDocxImportModal';
-import { LAYOUT_PRESET_OPTIONS, START_BOOK_OPTIONS } from '../engine/layout-presets';
+import { LAYOUT_PRESET_OPTIONS } from '../engine/layout-presets';
 
 export type UiThemeMode = 'day' | 'night';
 export type PrimaryWorkMode = 'home' | 'edit' | 'export';
@@ -42,10 +42,6 @@ interface EditorialStudioHeaderProps {
   documentTitle: string;
   isModified?: boolean;
   layoutType: BookLayoutType;
-  onLayoutTypeChange: (layout: BookLayoutType) => void;
-  /** v0.10.34 — the ten book types (same list as the start screen). */
-  currentStartOptionId?: string;
-  onStartOptionChange?: (optionId: string) => void;
   /** v0.9.9 — resolved display name for the layout button (e.g. "Vilna
       Shas" when a recipe is applied; falls back to the layout-type label
       when absent). Computed by the parent via layoutDisplayLabel. */
@@ -88,10 +84,8 @@ interface EditorialStudioHeaderProps {
   uiLang: UiLanguage;
   onToggleUiLang: () => void;
   onOpenGeminiKey: () => void;
-  // v0.6.0 Part A (§10) — Layout & Design group: switch to the custom
-  // layout / open the title-page tab. Optional: the buttons hide when the
-  // parent does not provide them, so the header never shows a dead button.
-  onOpenCustomLayout?: () => void;
+  // v0.6.0 Part A (§10) — open the title-page tab. Optional: the button
+  // hides when the parent does not provide it.
   onOpenTitlePage?: () => void;
   // --- v0.5.0 Part C — Module 7 (Secondary Document Import) ----------------
   // Two wiring options (see REPORT.md for the App.tsx snippet):
@@ -128,9 +122,6 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   documentTitle,
   isModified = false,
   layoutType,
-  onLayoutTypeChange,
-  currentStartOptionId,
-  onStartOptionChange,
   layoutDisplayName,
   currentPage,
   totalPages,
@@ -167,7 +158,6 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   uiLang,
   onToggleUiLang,
   onOpenGeminiKey,
-  onOpenCustomLayout,
   onOpenTitlePage,
   onImportSecondaryDocument,
   secondaryImportUnits,
@@ -534,68 +524,17 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
           )}
         </div>
 
-        {/* Layout Template Selector Pill (Shown in Edit / Export modes) */}
+        {/* v0.10.42 — the book type is chosen once, on the Home screen, and
+            locked for the project: a static badge, not a switcher. */}
         {activeWorkMode !== 'home' && (
-          <div className="relative">
-            <button
-              onClick={() => setOpenMenu(openMenu === 'layout' ? null : 'layout')}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs text-[var(--ui-text-primary)] transition-colors"
-              title={t("בחרו איך הספר מסודר")}
-            >
-              <CurrentLayoutIcon className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-              <span className="font-medium">{layoutDisplayName ?? t(currentLayoutObj.labelHe)}</span>
-              <ChevronDown className="w-3 h-3 text-[var(--ui-text-secondary)]" />
-            </button>
-
-            {openMenu === 'layout' && (
-              <div className="absolute inset-s-0 mt-1.5 w-72 bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg shadow-[var(--ui-floating-shadow)] py-1.5 z-50 text-xs">
-                <div className="px-3 py-1 text-[10px] font-medium text-[var(--ui-text-muted)] border-b border-[var(--ui-border)] mb-1">
-                  
-                  {t("בחר מתכונת עימוד לספר")}
-                </div>
-                {START_BOOK_OPTIONS.map(option => {
-                  const Icon = option.archetypeId || option.recipeId ? Scroll : LAYOUT_PRESET_ICONS[option.baseLayout];
-                  const active = currentStartOptionId
-                    ? option.id === currentStartOptionId
-                    : option.baseLayout === layoutType && !option.archetypeId && !option.recipeId;
-                  return (
-                    <button
-                      key={option.id}
-                      data-testid={`studio-layout-option-${option.id}`}
-                      onClick={() => {
-                        setOpenMenu(null);
-                        if (onStartOptionChange) onStartOptionChange(option.id);
-                        else onLayoutTypeChange(option.baseLayout);
-                      }}
-                      className={`w-full px-3 py-2 text-start flex items-start gap-2.5 transition-colors ${
-                        active
-                          ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]'
-                          : 'hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-primary)]'
-                      }`}
-                    >
-                      <Icon
-                        className={`w-4 h-4 mt-0.5 shrink-0 ${
-                          active ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-secondary)]'
-                        }`}
-                      />
-                      <div>
-                        <div className="font-semibold">{lang === 'en' ? option.labelEn : option.labelHe}</div>
-                        <div className="text-[10px] text-[var(--ui-text-secondary)] leading-snug mt-0.5">
-                          {lang === 'en' ? option.subLabelEn : option.subLabelHe}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-                {/* v0.9.2 Part B — the historical library used to be listed
-                    here too, a third copy of the list in the Design panel
-                    and the New Project modal. One home for it now: the
-                    Design panel (עיצוב העמוד → תבניות היסטוריות) applies
-                    a recipe to the open book; the New Project modal offers
-                    it as the starting template for a new book. This menu
-                    keeps only the quick layout-type switch. */}
-              </div>
-            )}
+          <div
+            data-testid="studio-book-type-badge"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-xs text-[var(--ui-text-primary)] min-w-0 max-w-[16rem]"
+            title={t('סוג הספר נקבע בעת יצירתו. לסוג אחר — פתחו ספר חדש ממסך הבית.')}
+          >
+            <CurrentLayoutIcon className="w-3.5 h-3.5 shrink-0 text-[var(--ui-accent)]" />
+            <span className="font-medium truncate" dir="auto">{layoutDisplayName ?? t(currentLayoutObj.labelHe)}</span>
+            <Lock className="w-3 h-3 shrink-0 text-[var(--ui-text-muted)]" aria-label={t('נעול')} />
           </div>
         )}
         {/* v0.6.0 Part A (§10) — Layout & Design group (edit mode only):
@@ -634,24 +573,6 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                 <Sliders className="w-3.5 h-3.5" />
                 <span>{t('עיצוב העמוד')}</span>
               </button>
-
-              {onOpenCustomLayout && (
-                <button
-                  onClick={() => {
-                    setOpenMenu(null);
-                    onOpenCustomLayout();
-                  }}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 border transition-all ${
-                    layoutType === 'custom_layout'
-                      ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)]/35 text-[var(--ui-accent)]'
-                      : 'bg-transparent border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-                  }`}
-                  title={t('פריסה מותאמת אישית — מעבר לפריסת תיבות הטקסט שציירתם')}
-                >
-                  <LayoutTemplate className="w-3.5 h-3.5" />
-                  <span>{t('פריסה מותאמת')}</span>
-                </button>
-              )}
 
               {onOpenTitlePage && (
                 <button

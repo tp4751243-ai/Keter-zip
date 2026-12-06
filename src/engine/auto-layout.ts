@@ -1019,8 +1019,8 @@ export function decideAutoLayout(c: DocumentClassification): AutoLayoutDecision 
     reasonsHe: [`הסוג לא זוהה בוודאות — הוחלה ברירת המחדל (${fallback.nameHe})`],
     isFallback: true,
     fallbackKind: fallback.layoutType as 'single_column' | 'two_column',
-    lineHe: `הסוג לא זוהה בוודאות — עומד ב${fallback.nameHe} (ברירת מחדל). ניתן לשנות את התבנית בכל עת.`,
-    lineEn: `Layout not identified with confidence — laid out in ${fallback.nameEn} (default). You can change the layout at any time.`,
+    lineHe: `הסוג לא זוהה בוודאות — עומד ב${fallback.nameHe} (ברירת מחדל). לסוג אחר — פתחו ספר חדש ממסך הבית.`,
+    lineEn: `Layout not identified with confidence — laid out in ${fallback.nameEn} (default). For another type, start a new book from the Home screen.`,
   };
 }
 

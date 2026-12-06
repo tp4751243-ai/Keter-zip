@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { FeatureStringsEditor } from './FeatureStringsEditor';
 import { BookSpecEditor } from './BookSpecEditor';
+import { TabSpecSettings } from './TabSpecSettings';
+import { SETTINGS_TABS, type SettingsTabId } from '../engine/settings-tabs';
 import {
   AlignCenter,
   AlignJustify,
@@ -62,9 +64,6 @@ import {
 import {
   DesignSettingsEngine,
   PAGE_SIZE_DIMENSIONS,
-  READY_DESIGNS,
-  ReadyDesignId,
-  ReadyDesignPreset,
   isMultiTierLayout,
 } from '../engine/design-settings-engine';
 import {
@@ -84,7 +83,6 @@ import { FontDropdown } from './FontDropdown';
 import { TitlePagePanel } from './TitlePagePanel';
 import { CustomLayoutDesigner } from './CustomLayoutDesigner';
 import { defaultCustomLayoutDesign } from '../engine/custom-layout-engine';
-import { getHistoricalLayoutLibrary } from '../engine/historical-layouts';
 import { VILNA_SHAS_PRESET, vilnaPresetToDesignPatch } from '../engine/vilna-preset';
 import { SEFER_TYPE_LABELS, type SeferType } from '../engine/sefer-type';
 import type { CustomLayoutBox } from '../types/design-settings';
@@ -140,9 +138,6 @@ interface DesignTypesettingPanelProps {
    * are optional: when a handler is absent its controls render disabled
    * with the reason, never dead.
    */
-  onApplyHistoricalRecipe?: (recipeId: string) => void;
-  onExportTemplate?: () => void;
-  onImportTemplateFile?: (file: File) => void;
 }
 
 const ROLE_OPTIONS: Array<{ role: SemanticStyleRole; labelHe: string; labelEn: string }> = [
@@ -186,9 +181,6 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
   onClose,
   onStartEditUnit,
   onAutoCenterBlockGenuine,
-  onApplyHistoricalRecipe,
-  onExportTemplate,
-  onImportTemplateFile,
 }) => {
   const { t, tf, dir, lang } = useLanguage();
   // v0.6.0 (Part B): the margin unit the user types in (pt / mm / in).
@@ -202,35 +194,10 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
   };
 
   const [scopeLevel, setScopeLevel] = useState<DesignScopeLevel>('role');
+  // v0.10.42 — the tab the overview jumped to (its settings open expanded).
+  const [specJumpTab, setSpecJumpTab] = useState<SettingsTabId | null>(null);
   const [activeRole, setActiveRole] = useState<SemanticStyleRole>('main_source');
   const [clampNotices, setClampNotices] = useState<string[]>([]);
-  // v0.3.0 (Module C): last ready design the user picked (highlight only;
-  // the settings themselves carry the applied values).
-  const [activePresetId, setActivePresetId] = useState<ReadyDesignId | null>(null);
-
-  // v0.4.0 — design kits filterable by book type (checklist §3). Only
-  // categories that have at least one kit are shown as chips.
-  const [presetFilter, setPresetFilter] = useState<string>('all');
-  // v0.9.1 — the table is typed by the preset category union, so
-  // TypeScript itself fails the build if a category ever ships without
-  // a label (the v0.8.0 'yiddish' presets did exactly that: the table
-  // was Record<string, …>, the lookup returned undefined, and reading
-  // .he/.en threw at panel mount — the user-reported Page design crash).
-  const PRESET_CATEGORY_LABELS: Record<ReadyDesignPreset['category'], { he: string; en: string }> = {
-    gemara: { he: 'גמרא', en: 'Gemara' },
-    tanakh: { he: 'תנ״ך', en: 'Tanakh' },
-    siddur: { he: 'סידור', en: 'Siddur' },
-    halacha: { he: 'הלכה', en: 'Halacha' },
-    chiddushim: { he: 'חידושים', en: 'Chiddushim' },
-    derashot_mussar: { he: 'דרשות / מוסר', en: 'Derashot / Mussar' },
-    sheilot_uteshuvot: { he: 'שו״ת', en: 'Responsa' },
-    general: { he: 'כללי', en: 'General' },
-    yiddish: { he: 'יידיש', en: 'Yiddish' },
-  };
-  const presetCategories = Array.from(new Set(READY_DESIGNS.map(p => p.category)));
-  const visiblePresets =
-    presetFilter === 'all' ? READY_DESIGNS : READY_DESIGNS.filter(p => p.category === presetFilter);
-
   // v0.4.0 — checklist §2 page sizes: preset name + cm size for the picker.
   const PAGE_SIZE_OPTIONS: Array<{
     id: keyof typeof PAGE_SIZE_DIMENSIONS;
@@ -440,7 +407,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     { id: 'book_spec', label: t("הגדרות לפי קטגוריה"), icon: FolderKanban },
     { id: 'quick_tune', label: t("כוונון מהיר"), icon: Sliders },
     { id: 'typography', label: t("אותיות וגופן"), icon: Type },
-    { id: 'paragraph', label: t("פסקה ויישור"), icon: AlignJustify },
+    { id: 'paragraph', label: t("פסקה וריווח"), icon: AlignJustify },
     { id: 'page_geometry', label: t("עמוד ושוליים"), icon: Columns },
     { id: 'rav_text', label: t("גמרא ומפרשים"), icon: Layers },
     { id: 'footnotes', label: t("הערות שוליים"), icon: FileText },
@@ -456,13 +423,13 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
   const TAB_DESCRIPTIONS: Record<InspectorMainTab, string> = {
     quick_tune: t("גודל דף, שוליים, גופנים וכותרת רצה — הכול במקום אחד."),
     typography: t("גופן, גודל ומרווח שורות של הטקסט."),
-    paragraph: t("יישור, שוליים ומרווחים של הפסקה."),
+    paragraph: t("יישור, הזחה, ריווח שורות ומרווחים בין פסקאות."),
     page_geometry: t("גודל הדף, שוליים, כותרת עליונה ומספרי עמודים."),
     rav_text: t("פריסת הגמרא, רש״י ותוספות סביב המקור."),
     footnotes: t("גופן, גודל וקו מפריד של הערות השוליים."),
     title_page: t("עמוד השער של הספר — העמוד הראשון, עם כותרת, פרטים ומסגרת."),
     features: t("כל תכונה של הספר כמחרוזת: רואים, מוסיפים, מסירים ומקלידים — לכל סוג ספר."),
-    book_spec: t("כל ההגדרות של הספר לפי קטגוריות: פריסת עמוד, פסקה, ריווח, שוליים, כותרות, הערות, הקדמה, הסכמות, מפתחות, שערים, שדרה, מספור ועיצובים."),
+    book_spec: t("סקירה: איפה נמצאת כל קטגוריה של הגדרות, וחיפוש בכל ההגדרות של הספר."),
   };
 
   // Determine the active tier badge (GLOBAL / PROJECT / LOCAL)
@@ -655,113 +622,28 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
         )}
       </div>
 
-      {/* 3b. v0.3.0 (Module C) — Ready Design Presets (one click, opt-in) */}
-      <div className="px-3 pt-2.5 pb-1 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] shrink-0">
-        <div className="flex items-center gap-1.5 mb-2">
-          <Sparkles className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-          <span className="text-[11px] font-bold text-[var(--ui-text-primary)]">
-            {t("עיצובים מוכנים")}
-          </span>
-          <span className="text-[10px] text-[var(--ui-text-secondary)]">
-            {t("לחיצה אחת מחילה פריסה, גופנים ושכבות")}
-          </span>
-        </div>
-        <Hint className="mb-2">{t("עיצוב מוכן משנה בבת אחת את הפריסה, הגופנים והצבעים. אפשר לשנות אחר כך כל דבר בנפרד.")}</Hint>
-        {/* v0.4.0 — filter kits by book type (checklist §3). */}
-        <div className="flex flex-wrap gap-1 mb-2">
-          <button
-            key="all"
-            onClick={() => setPresetFilter('all')}
-            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
-              presetFilter === 'all'
-                ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]'
-                : 'border-[var(--ui-border)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]'
-            }`}
-          >
-            {t("הכל")}
-          </button>
-          {presetCategories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setPresetFilter(cat)}
-              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
-                presetFilter === cat
-                  ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]'
-                  : 'border-[var(--ui-border)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]'
-              }`}
-            >
-              {/* v0.9.1 — defensive: a category id with no label entry
-                  shows its id instead of throwing (the panel must never
-                  crash on a label lookup again). */}
-              {PRESET_CATEGORY_LABELS[cat]?.[lang === 'en' ? 'en' : 'he'] ?? cat}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {visiblePresets.map(preset => {
-            const active = activePresetId === preset.id;
-            // Live preview: one real line in the kit's own main font/size.
-            const previewFont = preset.patch.roleStyles?.main_source?.character?.fontFamily;
-            const previewSize = preset.patch.roleStyles?.main_source?.character?.fontSizePt;
-            return (
-              <button
-                key={preset.id}
-                onClick={() => {
-                  const res = DesignSettingsEngine.applyReadyDesign(
-                    designSettings,
-                    preset.id,
-                    'user'
-                  );
-                  setActivePresetId(preset.id);
-                  applyWithHardRuleGuard(
-                    res.settings,
-                    tf('עיצוב מוכן: {name}', { name: lang === 'en' ? preset.nameEn : preset.nameHe })
-                  );
-                }}
-                title={lang === 'en' ? preset.descriptionEn : preset.descriptionHe}
-                className={`text-start px-2.5 py-2 rounded-lg border transition-colors ${
-                  active
-                    ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)]'
-                    : 'border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] hover:border-[var(--ui-accent)]/60'
-                }`}
-              >
-                <span className="block text-[11px] font-semibold text-[var(--ui-text-primary)]">
-                  {lang === 'en' ? preset.nameEn : preset.nameHe}
-                </span>
-                <span className="block text-[10px] text-[var(--ui-text-secondary)] leading-snug mt-0.5">
-                  {lang === 'en' ? preset.descriptionEn : preset.descriptionHe}
-                </span>
-                {previewFont && (
-                  <span
-                    className="block text-[11px] text-[var(--ui-text-primary)] leading-snug mt-1 truncate"
-                    style={{ fontFamily: previewFont, fontSize: previewSize ? `${Math.min(previewSize, 13)}px` : undefined }}
-                  >
-                    מאימתי קורין את שמע
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* 3. Domain Sub-Tabs */}
-      <div className="sticky top-0 z-10 grid grid-cols-4 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] shrink-0">
+      {/* v0.10.42 — three per row, labels wrap (never cut off). */}
+      <div className="sticky top-0 z-10 grid grid-cols-3 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] shrink-0" role="tablist">
         {MAIN_TABS.map(tab => {
           const Icon = tab.icon;
           const active = currentTab === tab.id;
           return (
             <button
               key={tab.id}
+              role="tab"
+              aria-selected={active}
+              data-testid={`design-tab-${tab.id}`}
+              title={tab.label}
               onClick={() => setTab(tab.id)}
-              className={`py-2 px-1 flex flex-col items-center justify-center gap-1 text-[10px] font-medium border-b-2 transition-colors ${
+              className={`py-2 px-1 min-w-0 flex flex-col items-center justify-start gap-1 text-[10.5px] leading-tight font-medium border-b-2 transition-colors ${
                 active
                   ? 'border-[var(--ui-accent)] text-[var(--ui-accent)] bg-[var(--ui-selected-bg)]/50 font-semibold'
                   : 'border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
-              <span className="truncate max-w-full">{tab.label}</span>
+              <span className="text-center break-words max-w-full">{tab.label}</span>
             </button>
           );
         })}
@@ -3235,79 +3117,13 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               </div>
             )}
 
-            {/* v0.9.0 Part B — Historical layouts: the curated library
-                recipes, with plain-language descriptions. Picking one
-                applies it through App's transactional preset switch (the
-                handler lives in App; without it the buttons are disabled
-                with the reason, never dead). v0.9.3 Part C — the library
-                grows as Part A adds recipes; the count in the copy below
-                is deliberately not a number, and the list itself is read
-                dynamically from getHistoricalLayoutLibrary(). */}
-            <div className="pt-3 border-t border-[var(--ui-border)]">
-              <div className="text-[11px] font-semibold text-[var(--ui-text-primary)]">
-                {t('תבניות היסטוריות — עימוד קלאסי מוכן')}
-              </div>
-              <p className="text-[11px] text-[var(--ui-text-secondary)] leading-snug mt-1 mb-2">
-                {t('תבניות היסטוריות — ש״ס וילנא, שולחן ערוך, מקראות גדולות ועוד. בחירה מחליפה את הפריסה כולה, כולל גדלי גופנים ומסגרות.')}
-              </p>
-              <div className="space-y-1.5">
-                {getHistoricalLayoutLibrary().map(entry => {
-                  const disabled = !onApplyHistoricalRecipe;
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      disabled={disabled}
-                      title={
-                        disabled
-                          ? t('החלת תבניות היסטוריות אינה זמינה כרגע — נסו שוב מהתפריט הראשי.')
-                          : undefined
-                      }
-                      onClick={() => onApplyHistoricalRecipe?.(entry.id)}
-                      className="w-full text-start rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] px-2.5 py-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <span className="block text-xs font-bold text-[var(--ui-text-primary)]">
-                        {lang === 'he' ? entry.nameHe : entry.nameEn}
-                      </span>
-                      <span className="block text-[11px] text-[var(--ui-text-secondary)] leading-snug mt-0.5">
-                        {lang === 'he' ? entry.descriptionHe : entry.descriptionEn}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* v0.6.0 Part C (§2): custom layout in the page editor — the
                 designer now receives the CURRENT page (body page index:
                 the title page, when on, is display page 1 and has no
                 boxes), so "רק לדף זה" really scopes the edit to this
                 folio and the pagination engine honours it. */}
             <div className="pt-3 border-t border-[var(--ui-border)]">
-              {designSettings.layoutType !== 'custom_layout' ? (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-[var(--ui-text-primary)]">
-                    {t('פריסה מותאמת אישית (תיבות)')}
-                  </div>
-                  <p className="text-[11px] text-[var(--ui-text-secondary)] leading-snug">
-                    {t('מעצבים תיבות טקסט חופשיות על העמוד — כולל צורות L / T / צלב וחיתוכים שהטקסט עוקף. התיבות עצמן מניעות את העימוד.')}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = DesignSettingsEngine.updateLayoutSettings(
-                        designSettings,
-                        { layoutType: 'custom_layout' },
-                        'user'
-                      );
-                      applyWithHardRuleGuard(res, t('מעבר לפריסה מותאמת אישית'));
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] text-xs text-[var(--ui-text-primary)]"
-                  >
-                    {t('עבור לפריסה מותאמת אישית')}
-                  </button>
-                </div>
-              ) : (
+              {designSettings.layoutType === 'custom_layout' && (
                 <CustomLayoutDesigner
                   boxes={
                     designSettings.pageLayout.customLayout?.boxes ??
@@ -3374,11 +3190,6 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     );
                     applyWithHardRuleGuard(res.settings, tf('ביטול התאמת פריסה לדף {page}', { page: pageIdx + 1 }));
                   }}
-                  // v0.9.0 Part B — template file handlers (App's
-                  // transactional export/import); the designer falls back
-                  // to a local boxes-only export/import without them.
-                  onExportTemplate={onExportTemplate}
-                  onImportTemplateFile={onImportTemplateFile}
                 />
               )}
             </div>
@@ -4550,7 +4361,12 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
 
         {/* v0.5.0 (Title Page / Shaar Blat builder) */}
         {currentTab === 'book_spec' && (
-          <BookSpecEditor designSettings={designSettings} onApply={(next, summary) => applyWithHardRuleGuard(next, summary)} fonts={fontFamilyOptions} />
+          <BookSpecEditor
+            designSettings={designSettings}
+            onApply={(next, summary) => applyWithHardRuleGuard(next, summary)}
+            fonts={fontFamilyOptions}
+            onOpenTab={tab => { setSpecJumpTab(tab); setTab(tab); }}
+          />
         )}
 
         {currentTab === 'features' && (
@@ -4564,6 +4380,21 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
             bookTitle={bookTitle}
             availableFonts={availableFonts}
           />
+        )}
+
+        {/* v0.10.42 — the book-spec settings of this tab (the categories
+            that were numbered pills under "Settings by category"). */}
+        {SETTINGS_TABS.some(x => x.id === currentTab) && (
+          <div className="mt-4">
+            <TabSpecSettings
+              key={currentTab}
+              tab={currentTab as SettingsTabId}
+              designSettings={designSettings}
+              onApply={(next, summary) => applyWithHardRuleGuard(next, summary)}
+              fonts={fontFamilyOptions}
+              defaultOpen={specJumpTab === currentTab}
+            />
+          </div>
         )}
       </div>
       </div>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Star } from 'lucide-react';
+import { Lock, Star } from 'lucide-react';
 import { specItemsIn, type SpecCategoryId, type SpecItem, type SpecValue } from '../engine/book-spec';
 import { useLanguage } from '../i18n/LanguageContext';
 import { specExplanation } from '../engine/book-spec-explain';
@@ -23,12 +23,21 @@ export const SpecControls: React.FC<{
   /** The setting being looked at or changed (drives the live preview). */
   onFocusItem?: (id: string) => void;
   focusId?: string;
-}> = ({ category, read, onChange: onChangeRaw, fonts = [], liveOnly = false, testIdPrefix = 'spec', onFocusItem, focusId }) => {
+  /** v0.10.42 — narrows the category (its other items live in another tab). */
+  itemFilter?: (item: SpecItem) => boolean;
+  /** v0.10.42 — shown with their value, not changeable here (the book type). */
+  lockedIds?: ReadonlySet<string>;
+  /** v0.10.42 — false hides the search box (the tab has one of its own). */
+  searchable?: boolean;
+}> = ({ category, read, onChange: onChangeRaw, fonts = [], liveOnly = false, testIdPrefix = 'spec', onFocusItem, focusId, itemFilter, lockedIds, searchable = true }) => {
   const onChange = (id: string, v: SpecValue) => { onFocusItem?.(id); onChangeRaw(id, v); };
   const { lang } = useLanguage();
   const he = lang !== 'en';
   const [query, setQuery] = useState('');
-  const items = useMemo(() => specItemsIn(category).filter(i => !liveOnly || i.status !== 'planned'), [category, liveOnly]);
+  const items = useMemo(
+    () => specItemsIn(category).filter(i => (!liveOnly || i.status !== 'planned') && (!itemFilter || itemFilter(i))),
+    [category, liveOnly, itemFilter]
+  );
   const shown = items.filter(i => !query.trim() || `${i.he} ${i.en} ${i.id}`.toLowerCase().includes(query.trim().toLowerCase()));
   const groups = new Map<string, SpecItem[]>();
   for (const i of shown) {
@@ -41,6 +50,20 @@ export const SpecControls: React.FC<{
   const control = (it: SpecItem) => {
     const v = read(it.id);
     const tid = `${testIdPrefix}-${it.id}`;
+    if (lockedIds?.has(it.id)) {
+      const shown = it.choices?.find(c => c.value === String(v));
+      return (
+        <span className="flex flex-col gap-0.5" data-testid={`${tid}-locked`}>
+          <span className="inline-flex items-center gap-1 text-[var(--ui-text-primary)] font-medium" dir="auto">
+            <Lock className="w-3 h-3 shrink-0 text-[var(--ui-text-muted)]" />
+            {shown ? (he ? shown.he : shown.en) : v === undefined ? '—' : String(v)}
+          </span>
+          <span className="text-[9.5px] leading-snug text-[var(--ui-text-muted)]">
+            {he ? 'סוג הספר נקבע בעת יצירתו. לסוג אחר — ספר חדש ממסך הבית.' : 'The book type is set when the book is created. For another type, start a new book from Home.'}
+          </span>
+        </span>
+      );
+    }
     switch (it.type) {
       case 'boolean':
         return <input type="checkbox" data-testid={tid} checked={v === true} onChange={e => onChange(it.id, e.target.checked)} className="accent-[var(--ui-accent)]" />;
@@ -74,7 +97,7 @@ export const SpecControls: React.FC<{
 
   return (
     <div className="space-y-3 text-xs" data-testid={`${testIdPrefix}-category-${category}`}>
-      {items.length > 8 && (
+      {searchable && items.length > 8 && (
         <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={he ? 'חיפוש הגדרה…' : 'Find a setting…'} className={input} />
       )}
       {[...groups].map(([g, list]) => (

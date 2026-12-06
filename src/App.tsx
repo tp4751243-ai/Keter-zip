@@ -40,23 +40,11 @@ import {
   reAnchorLink,
   unitGlobalWordIndexAcrossPages,
 } from './engine/anchor-overlay';
-import { planLayoutSwitch } from './engine/layout-transaction';
 // v0.9.0 Part B — Manuscript & Custom Layout Designer: historical layout
 // library + .keter-template.json recipes (Part A's engine).
-import { getRecipeById, resolveHistoricalRecipe } from './engine/historical-layouts';
-import { layoutDisplayLabel, startOptionForSetup, START_BOOK_OPTIONS } from './engine/layout-presets';
-import { applyFeatureStrings } from './engine/feature-strings';
+import { getRecipeById } from './engine/historical-layouts';
+import { layoutDisplayLabel, startOptionForSetup } from './engine/layout-presets';
 import { applySpecValues } from './engine/book-spec';
-import {
-  KETER_TEMPLATE_EXTENSION,
-  applyGenreTypography,
-  applyRecipeToSettings,
-  deserializeRecipe,
-  recipeFromSettings,
-  serializeRecipe,
-  validateRecipe,
-} from './engine/layout-recipes';
-import type { LayoutRecipe } from './engine/layout-recipes';
 import { wholeBookBalancingPass } from './engine/book-balancing';
 import type { BookBalancingReport } from './engine/book-balancing';
 // v0.9.8 Phase 1 — Developer Mode (default OFF: QA/dev surfaces hidden)
@@ -111,7 +99,7 @@ import {
   writeTitlePageTemplateState,
 } from './engine/title-page-templates';
 // v0.9.0 Part C — automatic layout on import + historical recipes.
-import { upgradeLegacyTwoColumnSefer, twoColumnRecipeFor, classifyForImport, freshDesignFor } from './engine/auto-layout';
+import { upgradeLegacyTwoColumnSefer, twoColumnRecipeFor } from './engine/auto-layout';
 import {
   applyRecipeToSettingsById,
   constrainDecisionToSeferType,
@@ -412,19 +400,6 @@ export default function App() {
   const autoCenterRef = useRef<() => void>(() => undefined);
   // v0.7.0 Part 3 (M2) — Vilna Shas verification panel.
   const [showShasPanel, setShowShasPanel] = useState(false);
-  // v0.9.0 Part C — auto-layout notice: the one clear line shown after a
-  // .docx import ("Laid out as Vilna Shas — …") with a "Change layout"
-  // action. Dismissed by the user, or replaced by the next import.
-  const [autoLayoutNotice, setAutoLayoutNotice] = useState<{
-    lineHe: string;
-    lineEn: string;
-    recipeId: string;
-    isFallback: boolean;
-  } | null>(null);
-  const [autoLayoutChangeTarget, setAutoLayoutChangeTarget] = useState<BookLayoutType | ''>('');
-  // v0.9.9 — the banner picker's latest selection (recipe or plain
-  // layout), read when the banner's Apply button is pressed.
-  const [bannerOptionId, setBannerOptionId] = useState<string>('shas');
   const [navigatorWidth, setNavigatorWidth] = useState<number>(272);
 
   const [rightDrawerMode, setRightDrawerMode] = useState<RightDrawerMode>(null);
@@ -913,7 +888,48 @@ export default function App() {
   );
 
   // Unified handler for updating designSettings from either UI panel or AI Chat
-  const handleUpdateDesignSettings = useCallback(
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'warning' = 'success') => {
+    setNotification({ message, type });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setNotification(null), 4000);
+  }, []);
+
+  // v0.10.42 — a book that names fonts this computer does not have (a
+  // project made on another machine): say so once, with the fallback they
+  // are shown and printed in. Waits for the font scan; never blocks.
+  const missingFontsNoticeRef = useRef<string>('');
+  useEffect(() => {
+    let cancelled = false;
+    const used = [
+      designSettings.roleStyles?.main_source?.character?.fontFamily,
+      designSettings.roleStyles?.primary_comment?.character?.fontFamily,
+      designSettings.roleStyles?.secondary_comment?.character?.fontFamily,
+      designSettings.roleStyles?.regular_paragraph?.character?.fontFamily,
+      designSettings.roleStyles?.chapter?.character?.fontFamily,
+      designSettings.roleStyles?.footnote?.character?.fontFamily,
+    ].filter((f): f is string => typeof f === 'string' && f.length > 0);
+    const key = [...new Set(used)].sort().join('|');
+    if (!key || key === missingFontsNoticeRef.current) return;
+    void import('./engine/font-library')
+      .then(async fl => {
+        await fl.autoScanFontsAtStartup();
+        if (cancelled) return;
+        missingFontsNoticeRef.current = key;
+        const missing = fl.missingFontsIn(used);
+        if (missing.length > 0) {
+          showToast(tf('גופנים שאינם מותקנים במחשב מוצגים בגופן חלופי ({fallback}): {fonts}', { fallback: fl.MISSING_FONT_FALLBACK, fonts: missing.join(', ') }), 'warning');
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designSettings.roleStyles]);
+
+  // v0.10.42 — commits a design without the book-type lock: used only
+  // where the book is created (new project / Word import), when the type
+  // is being chosen. Everything in the editor goes through
+  // handleUpdateDesignSettings below.
+  const commitDesignSettings = useCallback(
     (nextSettings: ProfessionalDesignSettings, summaryHe: string = t("עדכון הגדרות עיצוב")) => {
       lastActionLabelRef.current = {
         label: summaryHe,
@@ -953,6 +969,24 @@ export default function App() {
       }
     },
     [layoutType, selectedFont, selectedRashiFont, selectedTosafotFont, designSettings]
+  );
+
+  /**
+   * v0.10.42 — every design change inside the editor. The book type was
+   * chosen on the Home screen when the book was created and is locked for
+   * the project: a change that would switch it is refused (nothing is
+   * applied) — every other setting within the type stays fully tunable.
+   */
+  const handleUpdateDesignSettings = useCallback(
+    (nextSettings: ProfessionalDesignSettings, summaryHe?: string) => {
+      const locked = designSettings.layout.layoutType;
+      if (nextSettings.layout.layoutType !== locked) {
+        showToast(t('סוג הספר נקבע בעת יצירתו ואינו משתנה בתוך הפרויקט. לסוג אחר — פתחו ספר חדש ממסך הבית.'), 'error');
+        return;
+      }
+      commitDesignSettings(nextSettings, summaryHe);
+    },
+    [commitDesignSettings, designSettings.layout.layoutType, showToast]
   );
 
   // v0.6.0 Part C (§2/§6): movable custom-layout boxes in the main
@@ -1345,12 +1379,6 @@ export default function App() {
   }, [contentUnits, bookDoc, selectedFont]);
 
   // Show auto-dismissing toast notification
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'warning' = 'success') => {
-    setNotification({ message, type });
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setNotification(null), 4000);
-  }, []);
-
   // Show initial recovery notice if recovered from backup
   useEffect(() => {
     if (boot.recoveredFromBackup) {
@@ -1649,7 +1677,6 @@ export default function App() {
 
       const archetypeObj = pendingArchetype ? getArchetypeById(pendingArchetype) : undefined;
       const pendingRecipeObj = pendingRecipeId ? getRecipeById(pendingRecipeId) : undefined;
-      const effectiveRecipeId = archetypeObj?.recipeId ?? pendingRecipeId ?? null;
 
       const nextLayout: BookLayoutType = pendingCustom
         ? 'custom_layout'
@@ -1674,6 +1701,9 @@ export default function App() {
 
       const baseSettings = ProjectPersistenceEngine.buildDesignSettingsFromSnapshot(importedSnapshot);
       const tp = autoLayout?.classification.titlePage;
+      // v0.10.42 — the book type is chosen here, once; the toast says what
+      // the book was laid out as (there is no in-editor switch any more).
+      let laidOutAs: { lineHe: string; lineEn: string } | null = null;
 
       if (pendingCustom) {
         let nextSettings = tp
@@ -1681,9 +1711,7 @@ export default function App() {
           : baseSettings;
         // v0.10.39 — the custom sefer's setup values (every step's choices)
         if (chosen?.spec) nextSettings = applySpecValues(nextSettings, chosen.spec).settings;
-        handleUpdateDesignSettings(nextSettings, t('הוחלה תבנית עימוד מותאמת אישית'));
-        setAutoLayoutNotice(null);
-        setAutoLayoutChangeTarget('custom_layout');
+        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד מותאמת אישית'));
       } else if (pendingArchetype) {
         // A Chumash card with Chumash files: the trained Mikraot Gedolot
         // design the files were classified as (the card's own older design
@@ -1694,16 +1722,10 @@ export default function App() {
           ? applyRecipeToSettingsById(decision!.recipeId, baseSettings)
           : applyArchetypeToSettings(pendingArchetype, baseSettings);
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        handleUpdateDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
         if (decision) {
-          setAutoLayoutNotice({
-            lineHe: decision.lineHe,
-            lineEn: decision.lineEn,
-            recipeId: effectiveRecipeId ?? decision.recipeId,
-            isFallback: decision.isFallback,
-          });
+          laidOutAs = decision;
         }
-        setAutoLayoutChangeTarget(nextLayout);
       } else if (pendingRecipeId) {
         // A Chumash design card with Chumash files: the trained Mikraot
         // Gedolot design the files were classified as (the older
@@ -1714,16 +1736,10 @@ export default function App() {
           seferTypeForRecipe(decision.recipeId, decision.layoutType) === 'chumash';
         let nextSettings = applyRecipeToSettingsById(useTrained ? decision!.recipeId : pendingRecipeId, baseSettings);
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        handleUpdateDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
         if (decision) {
-          setAutoLayoutNotice({
-            lineHe: decision.lineHe,
-            lineEn: decision.lineEn,
-            recipeId: pendingRecipeId,
-            isFallback: false,
-          });
+          laidOutAs = decision;
         }
-        setAutoLayoutChangeTarget(nextSettings.layoutType);
       } else if (pendingExplicitLayout) {
         // Explicit base layout from Step 1: refine with matching classifier recipe
         // only when it matches the user's chosen layout; never revert layoutType.
@@ -1737,39 +1753,30 @@ export default function App() {
             ? applyRecipeToSettingsById(decision.recipeId, baseSettings)
             : baseSettings;
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        handleUpdateDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
         if (decision && decision.layoutType === pendingExplicitLayout) {
-          setAutoLayoutNotice({
-            lineHe: decision.lineHe,
-            lineEn: decision.lineEn,
-            recipeId: decision.recipeId,
-            isFallback: decision.isFallback,
-          });
-        } else {
-          setAutoLayoutNotice(null);
+          laidOutAs = decision;
         }
-        setAutoLayoutChangeTarget(nextLayout);
       } else if (decision) {
         let nextSettings = applyRecipeToSettingsById(decision.recipeId, baseSettings);
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        handleUpdateDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
-        setAutoLayoutNotice({
-          lineHe: decision.lineHe,
-          lineEn: decision.lineEn,
-          recipeId: decision.recipeId,
-          isFallback: decision.isFallback,
-        });
-        setAutoLayoutChangeTarget(nextLayout);
+        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        laidOutAs = decision;
       }
 
       setEditingUnitId(null);
       setActiveWorkMode('edit');
-      showToast(t("קובץ DOCX יובא בהצלחה ועומד לספר!"), 'success');
+      const imported: { lineHe: string; lineEn: string } | null = laidOutAs;
+      showToast(
+        imported ? `${t("קובץ DOCX יובא בהצלחה ועומד לספר!")} ${lang === 'en' ? imported.lineEn : imported.lineHe}` : t("קובץ DOCX יובא בהצלחה ועומד לספר!"),
+        'success'
+      );
     },
     [
       designSettings,
       geometry,
-      handleUpdateDesignSettings,
+      commitDesignSettings,
+      lang,
       layoutType,
       loadProjectSnapshotIntoWorkspace,
       selectedFont,
@@ -2095,242 +2102,10 @@ export default function App() {
     return historyManagerRef.current?.getLastRedoLabel();
   }, [historyVersion]);
 
-  // Handle Layout Switcher (Strictly non-destructive to user's source content and title)
-  const handleLayoutTypeChange = (newLayout: BookLayoutType) => {
-    lastActionLabelRef.current = {
-      label: `שינוי תבנית עימוד (${newLayout})`,
-      key: 'layout-type',
-      coalesce: false,
-    };
-    // v0.8.0 Part C (§8): preset switch is a transaction — reset
-    // per-mode state (Shas keep-together overrides, drag-split break
-    // instructions, per-page custom-layout overrides, selection) before
-    // the new layout is applied; force-breaks carry over (valid in every
-    // layout). Pagination re-derives from the new layout, so no stale
-    // frame geometry survives.
-    const plan = planLayoutSwitch({
-      prevLayout: layoutType,
-      nextLayout: newLayout,
-      localOverrides,
-      breakInstructions,
-      hasCustomPageOverrides:
-        Object.keys(designSettings.pageLayout.customLayout?.pageOverrides ?? {}).length > 0,
-      selectedUnitId,
-      editingUnitId,
-    });
-    setLocalOverrides(plan.nextLocalOverrides);
-    setBreakInstructions(plan.nextBreakInstructions);
-    setLayoutType(newLayout);
-    setDesignSettings(prev => {
-      // A new kind of book starts from a clean design: the old design's
-      // fonts and spacing are not carried over (a Gemara after a two-column
-      // Chassidic sefer came out in Rashi script). Drawing boxes over the
-      // same sefer (custom layout) keeps its design.
-      const base = newLayout !== layoutType && newLayout !== 'custom_layout' ? freshDesignFor(prev) : prev;
-      let updated = DesignSettingsEngine.updateLayoutSettings(
-        base,
-        { layoutType: newLayout },
-        'user'
-      );
-      // Two columns: the trained two-column sefer design (Rashi-script
-      // body, bold opening words, split title head, a blank line between
-      // paragraphs) — not a bare two-column page.
-      if (newLayout === 'two_column' && layoutType !== 'two_column') {
-        let rid = 'chassidic-drush';
-        try {
-          rid = twoColumnRecipeFor(classifyForImport(contentUnits, [], {}).decision.recipeId);
-        } catch {
-          /* keep the default */
-        }
-        if (rid === 'chassidic-drush' || rid === 'mussar') {
-          const withDesign = applyRecipeToSettingsById(rid, updated);
-          if (withDesign.layout.layoutType === 'two_column') updated = withDesign;
-        }
-      }
-      return plan.clearCustomPageOverrides
-        ? DesignSettingsEngine.clearAllCustomLayoutPageOverrides(updated, 'user').settings
-        : updated;
-    });
-    if (plan.clearSelection) {
-      setSelectedUnitId(null);
-      setEditingUnitId(null);
-    }
-    setCurrentPageIndex(0);
-    // v0.8.0 merge decision (Part C §8 wins over Part E #66): a preset
-    // switch is a TRANSACTION. planLayoutSwitch already dropped the
-    // Shas keep-together overrides, break instructions and per-page
-    // custom-layout overrides above and carried the force-breaks; user
-    // CONTENT (units, layout-independent boxes) is preserved, but no
-    // mode-specific geometry/breaks/overrides survive the switch.
-    if (plan.report.length > 0) {
-      showToast(`${t('מעבר תבנית')}: ${(lang === 'en' ? plan.reportEn : plan.report).join(' · ')}`, 'success');
-    }
-  };
-
-  // ── v0.9.0 Part B — Manuscript & Custom Layout Designer ──────────────
-  // Historical layout library + .keter-template.json import/export.
-  // PART B'S REGION ONLY — Part C also edits App.tsx; keep Part B's
-  // handlers inside this delimited block. Every apply runs the same
-  // transactional preset switch as handleLayoutTypeChange (per-mode state
-  // is reset, force-breaks carry over); the recipe is then layered on
-  // top with applyRecipeToSettings.
-  // ─────────────────────────────────────────────────────────────────────
-
-  /** Shared transactional apply for one recipe (library or imported). */
-  const applyRecipeTransactionally = (recipe: LayoutRecipe, summaryHe: string) => {
-    // Merge note: Part A's engine always applies a recipe as a custom
-    // layout (the recipe's regions become the boxes; baseLayout is only
-    // the fallback solver for pages without boxes), so the transaction
-    // targets 'custom_layout' — never the recipe's baseLayout alone.
-    const targetLayout: BookLayoutType = 'custom_layout';
-    lastActionLabelRef.current = {
-      label: `${t('החלת תבנית')} (${recipe.metadata.id})`,
-      key: 'apply-layout-recipe',
-      coalesce: false,
-    };
-    const plan = planLayoutSwitch({
-      prevLayout: layoutType,
-      nextLayout: targetLayout,
-      localOverrides,
-      breakInstructions,
-      hasCustomPageOverrides:
-        Object.keys(designSettings.pageLayout.customLayout?.pageOverrides ?? {}).length > 0,
-      selectedUnitId,
-      editingUnitId,
-    });
-    setLocalOverrides(plan.nextLocalOverrides);
-    setBreakInstructions(plan.nextBreakInstructions);
-    // Layout training T5 — ONE applier for every entry point. A library
-    // recipe goes through applyRecipeToSettingsById exactly like the
-    // wizard and Word import: genre typography, the sefer type's rules
-    // (a Chumash never keeps Gemara rules) and, for a Vilna folio, the
-    // rav_text knee engine. An imported .keter-template gets the type its
-    // base layout implies.
-    const switched = DesignSettingsEngine.updateLayoutSettings(designSettings, { layoutType: targetLayout }, 'user');
-    const appliedRecipe = resolveHistoricalRecipe(recipe.metadata.id)
-      ? applyRecipeToSettingsById(recipe.metadata.id, switched)
-      : applyFeatureStrings(
-          DesignSettingsEngine.applySeferType(
-            applyRecipeToSettings(recipe, switched),
-            seferTypeForRecipe(recipe.metadata.id, recipe.baseLayout ?? 'single_column')
-          ),
-          // v0.10.35 — a template's own feature strings (its chalon, opening
-          // words, head …) come last, so it opens exactly as it was saved
-          recipe.features ?? []
-        ).settings;
-    // Per-page custom-layout overrides belong to the old pagination;
-    // the transaction drops them (a recipe's own frames arrive with
-    // empty pageOverrides, so this is a no-op for framed recipes).
-    const applied = plan.clearCustomPageOverrides
-      ? DesignSettingsEngine.clearAllCustomLayoutPageOverrides(appliedRecipe, 'user').settings
-      : appliedRecipe;
-    setLayoutType(applied.layout.layoutType);
-    setDesignSettings(applied);
-    if (plan.clearSelection) {
-      setSelectedUnitId(null);
-      setEditingUnitId(null);
-    }
-    setCurrentPageIndex(0);
-    showToast([summaryHe, ...(lang === 'en' ? plan.reportEn : plan.report)].join(' · '), 'success');
-  };
-
-  /** Apply one historical library recipe by id (header / panel pickers). */
-  const handleApplyHistoricalRecipe = (recipeId: string) => {
-    const recipe = getRecipeById(recipeId);
-    if (!recipe) {
-      showToast(t('התבנית ההיסטורית לא נמצאה.'), 'error');
-      return;
-    }
-    applyRecipeTransactionally(
-      recipe,
-      `${t('הוחלה תבנית היסטורית')}: ${lang === 'en' ? recipe.metadata.name : (recipe.metadata.nameHe ?? recipe.metadata.name)}`
-    );
-  };
-
-  // v0.10.34 — which of the ten book types the open book is.
-  const currentStartOptionId = useMemo(() => {
-    const recipeId = designSettings.layout?.customLayout?.activeTemplateId;
-    const recipe = recipeId ? getRecipeById(recipeId) : undefined;
-    const base: BookLayoutType = layoutType === 'custom_layout' && recipe?.baseLayout ? recipe.baseLayout : layoutType;
-    return startOptionForSetup({ baseLayout: base, ...(recipe ? { recipeId } : {}) }).id;
-  }, [designSettings.layout?.customLayout?.activeTemplateId, layoutType]);
-  useEffect(() => {
-    if (autoLayoutNotice) setBannerOptionId(currentStartOptionId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLayoutNotice]);
-
-  /**
-   * v0.10.34 — switch the open book to one of the ten book types (the
-   * same list as the start screen). A type with a calibrated recipe
-   * applies it; the rest switch the layout (two balanced columns lands
-   * on the trained two-column sefer design in handleLayoutTypeChange).
-   */
-  const handleApplyStartOption = (optionId: string) => {
-    const option = START_BOOK_OPTIONS.find(o => o.id === optionId);
-    if (!option) return;
-    if (option.recipeId) handleApplyHistoricalRecipe(option.recipeId);
-    else handleLayoutTypeChange(option.baseLayout);
-  };
-
-  /** Apply an already-parsed recipe (template import path). */
-  const handleApplyTemplateRecipe = (recipe: LayoutRecipe) => {
-    const errors = validateRecipe(recipe);
-    if (errors.length > 0) {
-      showToast(`${t('התבנית אינה תקינה:')} ${errors.join(' ')}`, 'error');
-      return;
-    }
-    applyRecipeTransactionally(recipe, `${t('התבנית הוחלה')}: ${lang === 'en' ? recipe.metadata.name : (recipe.metadata.nameHe ?? recipe.metadata.name)}`);
-  };
-
-  /** Export the current book as a `.keter-template.json` file (same
-   *  anchor-download mechanism as the PDF/IDML exports). */
-  const handleExportTemplateRecipe = () => {
-    const title = documentTitle.trim() || 'Custom template';
-    const recipe = recipeFromSettings(designSettings, {
-      id: 'custom-template',
-      name: title,
-      nameHe: documentTitle.trim() || undefined,
-      description: 'Custom layout exported from Keter Typesetter.',
-      genre: ['custom'],
-      origin: 'Keter Typesetter',
-    });
-    const blob = new Blob([serializeRecipe(recipe)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(documentTitle.trim() || 'keter_template').replace(/[\\/:*?"<>|]/g, '_')}${KETER_TEMPLATE_EXTENSION}`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(t('התבנית יוצאה כקובץ keter-template.json.'), 'success');
-  };
-
-  /** Import a `.keter-template.json` file: validate first (an invalid
-   *  file changes nothing — its errors are the toast), then apply. */
-  const handleImportTemplateFile = async (file: File) => {
-    let text: string;
-    try {
-      text = await file.text();
-    } catch {
-      showToast(t('לא הצלחנו לקרוא את הקובץ — נסו שוב.'), 'error');
-      return;
-    }
-    let recipe: LayoutRecipe;
-    try {
-      recipe = deserializeRecipe(text);
-    } catch (e) {
-      showToast(`${t('הקובץ אינו תבנית תקינה:')} ${e instanceof Error ? e.message : String(e)}`, 'error');
-      return;
-    }
-    handleApplyTemplateRecipe(recipe);
-  };
-
-  // ── end v0.9.0 Part B ─────────────────────────────────────────────────
-
   // Handle Save from Content Editor
   const handleSaveCustomContent = (
     newUnits: ContentUnit[],
-    newTitle: string,
-    suggestedLayout?: BookLayoutType
+    newTitle: string
   ) => {
     lastActionLabelRef.current = {
       label: `עריכת תוכן: ${newTitle}`,
@@ -2339,12 +2114,8 @@ export default function App() {
     };
     setContentUnits(newUnits);
     setDocumentTitle(newTitle);
-    if (suggestedLayout && suggestedLayout !== layoutType) {
-      setLayoutType(suggestedLayout);
-      setDesignSettings(prev =>
-        DesignSettingsEngine.updateLayoutSettings(prev, { layoutType: suggestedLayout }, 'user')
-      );
-    }
+    // v0.10.42 — saving content never changes the book type (chosen once,
+    // when the book was created).
     // Prune links whose units were explicitly deleted, while preserving all valid links
     const validIds = new Set(newUnits.map(u => u.id));
     setRavTextLinks(prev =>
@@ -2374,6 +2145,18 @@ export default function App() {
     // included. The old code exported `bookDoc.pages`, so a split never
     // reached the PDF even though the canvas showed it.
     const pagesToExport = allPages ? displayPages : [activePage];
+    // v0.10.42 — the installed fonts the book uses are read from the font
+    // folder and embedded (no upload); a font this computer lacks prints in
+    // the fallback font, and the user is told which.
+    try {
+      const fl = await import('./engine/font-library');
+      const fonts = await fl.ensureFontsLoaded(fl.fontsUsedBy(designSettings, pagesToExport));
+      if (fonts.missing.length > 0) {
+        showToast(tf('גופנים שאינם מותקנים במחשב יודפסו בגופן חלופי ({fallback}): {fonts}', { fallback: fl.MISSING_FONT_FALLBACK, fonts: fonts.missing.join(', ') }), 'warning');
+      }
+    } catch {
+      /* loading fonts never blocks the export */
+    }
     setExportProgress({ current: 1, total: pagesToExport.length });
     const filename = customFileName
       ? (customFileName.toLowerCase().endsWith('.pdf') ? customFileName : `${customFileName}.pdf`)
@@ -3369,56 +3152,6 @@ export default function App() {
         result.changed === 0 ? 'error' : 'success'
       );
       return;
-    } else if (action === 'applyHistoricalLayout' || action === 'applyRecipe') {
-      // v0.9.0 Part C — historical layout recipes (approval card in the
-      // AI panel). A templateId names a loaded .keter-template (Part A's
-      // engine); no template store exists in this tree yet, so an unknown
-      // templateId is refused, never guessed.
-      if (typeof data?.templateId === 'string' && typeof data?.recipeId !== 'string') {
-        showToast(tf('התבנית {id} אינה טעונה — טעינת תבניות .keter-template עדיין אינה זמינה בגרסה זו', { id: data.templateId }), 'error');
-        return;
-      }
-      const recipe = typeof data?.recipeId === 'string' ? getRecipeByIdLocal(data.recipeId) : undefined;
-      if (!recipe) {
-        showToast(t('לא נמצאה תבנית עימוד בשם הזה'), 'error');
-        return;
-      }
-      // A recipe change is a preset switch: run the same transaction as
-      // the layout switcher (drop per-mode overrides/breaks), then apply
-      // the recipe's preset + typographic rules on top.
-      const plan = planLayoutSwitch({
-        prevLayout: layoutType,
-        // v0.9.9 — the transaction target is 'custom_layout' (the
-        // recipe lands as boxes); recipe.layoutType is now the recipe's
-        // REAL base layout (the fallback solver), not the target.
-        nextLayout: 'custom_layout',
-        localOverrides,
-        breakInstructions,
-        hasCustomPageOverrides:
-          Object.keys(designSettings.pageLayout.customLayout?.pageOverrides ?? {}).length > 0,
-        selectedUnitId,
-        editingUnitId,
-      });
-      setLocalOverrides(plan.nextLocalOverrides);
-      setBreakInstructions(plan.nextBreakInstructions);
-      let nextSettings = applyRecipeToSettingsById(recipe.id, designSettings);
-      if (plan.clearCustomPageOverrides) {
-        nextSettings = DesignSettingsEngine.clearAllCustomLayoutPageOverrides(nextSettings, 'ai').settings;
-      }
-      if (plan.clearSelection) {
-        setSelectedUnitId(null);
-        setEditingUnitId(null);
-      }
-      setCurrentPageIndex(0);
-      handleUpdateDesignSettings(nextSettings, tf('הוחלה תבנית {name}', { name: lang === 'en' ? recipe.nameEn : recipe.nameHe }));
-      setAutoLayoutNotice({
-        lineHe: `עומד כ${recipe.nameHe} — ${recipe.summaryHe}`,
-        lineEn: `Laid out as ${recipe.nameEn} — ${recipe.summaryEn}`,
-        recipeId: recipe.id,
-        isFallback: false,
-      });
-      showToast(tf('הוחלה תבנית {name}', { name: lang === 'en' ? recipe.nameEn : recipe.nameHe }), 'success');
-      return;
     } else if (action === 'explainRecipe') {
       // v0.9.0 Part C — explain a recipe (or the current layout when no
       // recipe is named). Text-only reply; nothing is changed.
@@ -3436,18 +3169,6 @@ export default function App() {
         recipe ? tf('תבנית {name}: {summary} כללים: {rules}', { name: lang === 'en' ? recipe.nameEn : recipe.nameHe, summary: lang === 'en' ? recipe.summaryEn : recipe.summaryHe, rules: recipe.rules.join('; ') }) : t('לא נמצאה תבנית להסבר'),
         recipe ? 'success' : 'error'
       );
-      return;
-    } else if (action === 'changeLayout') {
-      // v0.9.0 Part C — open the layout picker: re-show the auto-layout
-      // banner with the layout selector (the header switcher changes the
-      // layout directly; the banner lets the user pick + apply).
-      setAutoLayoutChangeTarget(layoutType);
-      setAutoLayoutNotice({
-        lineHe: t('בחרו תבנית עימוד אחרת למסמך זה:'),
-        lineEn: 'Choose another layout for this document:',
-        recipeId: '',
-        isFallback: false,
-      });
       return;
     } else if (action === 'fix_geometry_flaws') {
       // v0.9.0 Part C — corrective geometry shifts from the extended flaw
@@ -3862,9 +3583,6 @@ export default function App() {
         documentTitle={documentTitle}
         isModified={isDirty}
         layoutType={layoutType}
-        onLayoutTypeChange={handleLayoutTypeChange}
-        currentStartOptionId={currentStartOptionId}
-        onStartOptionChange={handleApplyStartOption}
         layoutDisplayName={layoutDisplayLabel(designSettings, lang)}
         currentPage={safePageIndex + 1}
         totalPages={totalPages}
@@ -3886,16 +3604,8 @@ export default function App() {
         // v0.9.2 Part B — the header no longer has a one-click PDF export
         // or a knee-guide toggle: export lives in the Export workspace,
         // the knee guide lives in the floating toolbar + Design panel.
-        // v0.6.0 Part A (§10): Layout & Design group — Custom Layout
-        // switches to the custom layout and opens the design panel (the
-        // box designer itself lives on the setup screens, Part C); Shaar
-        // Blatt opens the title-page tab in the design panel.
-        onOpenCustomLayout={() => {
-          setEditingUnitId(null);
-          handleLayoutTypeChange('custom_layout');
-          setActiveWorkMode('edit');
-          setRightDrawerMode('design');
-        }}
+        // v0.10.42 — no layout switch in the header: the book type is
+        // locked once the book is created (the header shows it as a badge).
         onOpenTitlePage={() => {
           setEditingUnitId(null);
           setActiveWorkMode('edit');
@@ -4125,48 +3835,6 @@ export default function App() {
               onAddFrame={handleAddFrame}
               canAddFrame={layoutType === 'custom_layout'}
             />
-            {/* v0.9.0 Part C — auto-layout notice: ONE clear line stating
-                what layout was chosen and why, with an obvious "Change
-                layout" action (a layout picker + Apply). The banner stays
-                until the user applies another layout or dismisses it. */}
-            {autoLayoutNotice && (
-              <div className="mx-3 mt-2 shrink-0 rounded-lg border border-amber-700/60 bg-amber-950/40 px-3 py-2 text-xs flex items-center gap-2 flex-wrap">
-                <span className="text-stone-200 font-medium">{lang === 'en' ? autoLayoutNotice.lineEn : autoLayoutNotice.lineHe}</span>
-                {/* v0.9.9 — the ONE shared layout/recipe picker: the same
-                    registry (27 recipes + 7 base layouts) and the same
-                    recipe path as everywhere else. A recipe choice applies
-                    through handleApplyHistoricalRecipe (single id-based
-                    applier); a plain layout through handleLayoutTypeChange. */}
-                <select
-                  data-testid="auto-layout-change-select"
-                  value={bannerOptionId}
-                  onChange={e => setBannerOptionId(e.target.value)}
-                  title={t("בחר תבנית עימוד אחרת")}
-                  className="px-2 py-1 rounded-md bg-stone-900 border border-stone-600 text-stone-100"
-                >
-                  {START_BOOK_OPTIONS.map(o => (
-                    <option key={o.id} value={o.id}>{lang === 'en' ? o.labelEn : o.labelHe}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleApplyStartOption(bannerOptionId);
-                    setAutoLayoutNotice(null);
-                  }}
-                  className="px-3 py-1 rounded-md bg-amber-700 hover:bg-amber-600 text-white font-semibold"
-                >
-                  {t("שנה תבנית")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAutoLayoutNotice(null)}
-                  className="px-2 py-1 rounded-md bg-stone-800 hover:bg-stone-700 text-stone-300"
-                >
-                  {t("סגור")}
-                </button>
-              </div>
-            )}
             {/* Floating Contextual Formatting Toolbar near the active page.
                 v0.9.2 Part C: the wrapper keeps its selected-state height
                 (min-h) even with nothing selected. The toolbar and the
@@ -4569,10 +4237,6 @@ export default function App() {
                 onClose={() => setRightDrawerMode(null)}
                 onStartEditUnit={unitId => setEditingUnitId(unitId)}
                 onAutoCenterBlockGenuine={handleAutoCenterSelectedBlock}
-                // v0.9.0 Part B — historical library + template files.
-                onApplyHistoricalRecipe={handleApplyHistoricalRecipe}
-                onExportTemplate={handleExportTemplateRecipe}
-                onImportTemplateFile={file => void handleImportTemplateFile(file)}
               />
             </div>
           )}

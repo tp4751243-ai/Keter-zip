@@ -414,7 +414,7 @@ export async function scanLocalFonts(): Promise<LocalFontScanResult> {
       count: families.length,
       noteHe:
         families.length > 0
-          ? 'הסריקה הצליחה: זוהו {count} משפחות גופנים במחשב. הסריקה מזהה שמות בלבד — כדי להטמיע גופן ב-PDF יש להעלות את קובץ ה-TTF/OTF שלו.'
+          ? 'הסריקה הצליחה: זוהו {count} משפחות גופנים במחשב. גופני TTF/OTF נטענים אוטומטית ומוטמעים ב-PDF.'
           : 'הסריקה הצליחה אך לא נמצאו גופנים במחשב.',
     };
   } catch (err) {
@@ -460,7 +460,9 @@ function addSystemFamilies(families: string[]): void {
       hasGposMkmk: false,
       recommendedRole: 'general',
       source: 'system',
-      pdfEmbeddable: false,
+      // v0.10.42 — a TTF/OTF found in the font folders is read and embedded
+      // on demand (ensureFontsLoaded); TTC collections and WOFF are not.
+      pdfEmbeddable: pickSystemFontFile(family) !== undefined,
     });
     changed = true;
   }
@@ -537,8 +539,11 @@ export interface KeterDesktopFontBridge {
       postScriptName?: string;
       fileName?: string;
       format?: string;
+      subfamily?: string;
     }>
   >;
+  /** v0.10.42 — the bytes of one scanned file, by file name (null if unknown). */
+  readSystemFont?: (fileName: string) => Promise<Uint8Array | ArrayBuffer | null>;
 }
 
 function getDesktopBridge(): KeterDesktopFontBridge | undefined {
@@ -562,6 +567,7 @@ export async function scanSystemFontDirectories(): Promise<LocalFontScanResult |
   if (!bridge?.listSystemFontFiles) return null;
   try {
     const files = await bridge.listSystemFontFiles();
+    rememberSystemFontFiles(files);
     const families = Array.from(
       new Set(files.map(f => (f.family ?? '').trim()).filter(Boolean))
     ).sort((a, b) => a.localeCompare(b));
@@ -587,7 +593,7 @@ export async function scanSystemFontDirectories(): Promise<LocalFontScanResult |
       status: 'unsupported',
       families: [],
       count: 0,
-      noteHe: 'סריקת תיקיות הגופנים נכשלה. ניתן להעלות קובץ גופן ישירות או להקליד את שמו.',
+      noteHe: 'סריקת תיקיות הגופנים נכשלה. גופן שאינו מותקן מוצג בגופן חלופי.',
     };
   }
 }
@@ -637,6 +643,164 @@ export function autoScanFontsAtStartup(): Promise<void> {
     }
   })();
   return startupScanPromise;
+}
+
+/* ------------------------------------------------------------------ */
+/* v0.10.42 — automatic loading of installed fonts (Electron)          */
+/* ------------------------------------------------------------------ */
+
+interface SystemFontFile { fileName: string; format: string; subfamily: string }
+
+/** lower-cased family → the files the scan found for it. */
+const systemFontFiles = new Map<string, SystemFontFile[]>();
+
+function rememberSystemFontFiles(files: Array<{ family?: string; fileName?: string; format?: string; subfamily?: string }>): void {
+  systemFontFiles.clear();
+  for (const f of files) {
+    const family = (f.family ?? '').trim();
+    if (!family || !f.fileName) continue;
+    const key = family.toLowerCase();
+    const list = systemFontFiles.get(key) ?? [];
+    list.push({ fileName: f.fileName, format: (f.format ?? '').toLowerCase(), subfamily: (f.subfamily ?? '').trim() });
+    systemFontFiles.set(key, list);
+  }
+}
+
+/** The upright regular face of a family, as an embeddable TTF/OTF file. */
+export function pickSystemFontFile(family: string): SystemFontFile | undefined {
+  const list = (systemFontFiles.get(family.trim().toLowerCase()) ?? []).filter(f => f.format === 'ttf' || f.format === 'otf');
+  if (list.length === 0) return undefined;
+  const rank = (f: SystemFontFile) => {
+    const sub = f.subfamily.toLowerCase();
+    if (sub === 'regular' || sub === 'normal' || sub === 'book' || sub === 'roman') return 0;
+    if (!/bold|italic|oblique|light|thin|black|heavy|medium|semi|demi|condensed|narrow/.test(sub)) return 1;
+    if (!/italic|oblique/.test(sub)) return 2;
+    return 3;
+  };
+  return [...list].sort((a, b) => rank(a) - rank(b) || a.fileName.length - b.fileName.length)[0];
+}
+
+const pdfLoaded = new Set<string>();
+const pdfLoading = new Map<string, Promise<boolean>>();
+
+async function loadSystemFontForPdf(family: string): Promise<boolean> {
+  const key = family.trim().toLowerCase();
+  if (pdfLoaded.has(key)) return true;
+  const pending = pdfLoading.get(key);
+  if (pending) return pending;
+  const job = (async () => {
+    const bridge = getDesktopBridge();
+    const file = pickSystemFontFile(family);
+    if (!bridge?.readSystemFont || !file) return false;
+    try {
+      const raw = await bridge.readSystemFont(file.fileName);
+      if (!raw) return false;
+      const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      const data = bytes.slice().buffer;
+      const ok = registerForPdf(family.trim(), file.format, data);
+      if (ok) pdfLoaded.add(key);
+      return ok;
+    } catch {
+      return false;
+    }
+  })();
+  pdfLoading.set(key, job);
+  const ok = await job;
+  pdfLoading.delete(key);
+  if (!ok) {
+    // the file could not be read or embedded: say so where it matters
+    const entry = findFontLibraryEntry(family);
+    if (entry && entry.source === 'system' && entry.pdfEmbeddable) {
+      entry.pdfEmbeddable = false;
+      notify();
+    }
+  }
+  return ok;
+}
+
+/**
+ * v0.10.42 — makes the book's fonts ready for the PDF: every installed
+ * TTF/OTF family is read from the font folder (through the desktop bridge)
+ * and embedded. Built-in and imported fonts are ready already. Returns the
+ * families that are not installed on this computer (they print in the
+ * fallback font) and the installed ones that could not be embedded.
+ */
+export async function ensureFontsLoaded(families: Iterable<string>): Promise<{ missing: string[]; notEmbedded: string[] }> {
+  try { await autoScanFontsAtStartup(); } catch { /* the scan never blocks the export */ }
+  const missing: string[] = [];
+  const notEmbedded: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of families) {
+    const family = (raw ?? '').trim();
+    if (!family || seen.has(family.toLowerCase())) continue;
+    seen.add(family.toLowerCase());
+    const entry = findFontLibraryEntry(family);
+    if (!entry) {
+      if (!isFontAvailable(family)) missing.push(family);
+      continue;
+    }
+    if (entry.source !== 'system') continue;
+    if (!(await loadSystemFontForPdf(family))) notEmbedded.push(family);
+  }
+  return { missing, notEmbedded };
+}
+
+/**
+ * v0.10.42 — every font family a book names: each `fontFamily` value in
+ * its design settings (roles, streams, header, title page …) and on its
+ * typeset lines and words. Used before PDF export and to warn about fonts
+ * this computer does not have.
+ */
+export function fontsUsedBy(...roots: unknown[]): string[] {
+  const out = new Set<string>();
+  const seen = new Set<unknown>();
+  const walk = (v: unknown, depth: number) => {
+    if (!v || typeof v !== 'object' || depth > 12 || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if ((k === 'fontFamily' || k === 'family') && typeof x === 'string' && x.trim()) out.add(x.trim());
+      else if (x && typeof x === 'object') walk(x, depth + 1);
+    }
+  };
+  for (const r of roots) walk(r, 0);
+  return [...out];
+}
+
+/** The font every missing font is shown and printed in. */
+export const MISSING_FONT_FALLBACK = 'Frank Ruhl Libre';
+
+/**
+ * v0.10.42 — is this font on this computer (or built in)? Generic CSS
+ * families, built-in fonts and every scanned or imported font are. A font
+ * is called missing only when the computer's fonts were fully listed (the
+ * desktop folder scan, or the browser's Local Font Access) and it is not
+ * among them — never on a guess.
+ */
+export function isFontAvailable(family: string): boolean {
+  const f = (family ?? '').trim().replace(/^["']|["']$/g, '');
+  if (!f) return true;
+  if (/^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/i.test(f)) return true;
+  if (findFontLibraryEntry(f)) return true;
+  const fullListing =
+    lastScanState !== null &&
+    lastScanState.status === 'ok' &&
+    (lastScanState.source === 'electron' || lastScanState.source === 'local-fonts');
+  return !fullListing;
+}
+
+/**
+ * v0.10.42 — the fonts a project uses that are not on this computer, once
+ * the scan has finished (an empty list before it, so nothing flashes).
+ */
+export function missingFontsIn(families: Iterable<string>): string[] {
+  if (lastScanState === null) return [];
+  const out: string[] = [];
+  for (const raw of families) {
+    const f = (raw ?? '').trim();
+    if (f && !out.includes(f) && !isFontAvailable(f)) out.push(f);
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */

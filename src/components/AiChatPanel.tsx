@@ -4,7 +4,6 @@ import { ProfessionalDesignSettings } from '../types/design-settings';
 import {
   DesignSettingsEngine,
   applyValidatedAiAction,
-  READY_DESIGNS,
 } from '../engine/design-settings-engine';
 import { DocxImporter } from '../engine/docx-importer';
 // v0.5.0 Part A — Module 1(d): the Gemini context lists the live font
@@ -46,7 +45,6 @@ export type AiActionType =
   | 'add_commentator'
   | 'search_replace'
   | 'fix_marked_pages'
-  | 'apply_ready_design'
   | 'balance_book'
   | 'request_export'
   | 'undo_last_change'
@@ -65,10 +63,7 @@ export type AiActionType =
   | 'verify_yiddish_folio'
   | 'classify_yiddish_tiers'
   // v0.9.0 Part C — historical layout recipes + geometry flaw fixes.
-  | 'applyHistoricalLayout'
-  | 'applyRecipe'
   | 'explainRecipe'
-  | 'changeLayout'
   | 'fix_geometry_flaws';
 
 interface AiChatPanelProps {
@@ -133,7 +128,6 @@ const QUICK_AI_PROMPTS = [
  */
 const AI_EXAMPLE_PROMPTS = [
   'הגדל את הטקסט',
-  'השתמש בעיצוב וילנא הקלאסי',
   'הוסף עמוד שער',
   'הקטן את מסגרת עמוד השער',
   'תקן את שגיאות הכתיב',
@@ -141,10 +135,7 @@ const AI_EXAMPLE_PROMPTS = [
   'אזן את הספר',
   'הרחב את השוליים',
   'בטל את השינוי האחרון',
-  // v0.9.3 Part C — example NL phrases for the new historical layouts
-  // (each resolves through parseAutoLayoutCommand to the recipe id).
-  'עמד כמו ש״ס עוז והדר',
-  'החל תבנית משנה ברורה',
+  'הסבר את התבנית',
 ];
 
 const EXPORT_FORMATS = ['pdf', 'docx', 'epub', 'html', 'txt', 'idml'] as const;
@@ -175,12 +166,8 @@ const GEMINI_SYSTEM_PROMPT = [
   '- fix_qa {} — apply the auto-fixable proofreading fixes.',
   '- fix_marked_pages {} — apply fixes to QA-flagged pages.',
   '- switch_font {"role": "main_source"|"primary_comment"|"secondary_comment"|"regular_paragraph"|"chapter"|"footnote", "fontFamily": "<one of the known fonts listed in the context>"} — never invent a font name.',
-  '- update_design_settings {"patch": {<see below>}} — layout, margins, sizes, spacing, headers, columns, page size. Patch fields: layoutType ("rav_text"|"single_column"|"two_column"|"source_top_commentary_bottom"|"mikraot_gedolot"|"custom_layout"|"yiddish_sefer"), pageSizePreset ("a4"|"b5"|"pocket"|"small_a5"|"regular_17x24"|"wide_17x25"|"booklet_a4"|"gemara_24x34"|"vilna_folio"|"crown_quarto"|"royal_holy_book"|"custom"), orientation ("portrait"|"landscape"), margins {top|bottom|inside|outside|all: <pt 0-144>}, columnCount (1|2|3), columnGutterPt (6-48), balanceColumns (true|false), showRunningHeader/showRunningFooter/showFolioNumber/showTopHeaderLine/showCommentaryLabels/showDafPrefix (true|false), pageNumberStyle ("numbers"|"hebrew"), dafFormat ("dots"|"amud_hebrew"|"gematria"|"numbers"), openingDecoration {enabled: true|false, styleId: "simple_frame"|"double_ornate"|"crown_panel"|"chumash_cartouche"|"patterned_rect"|"stepped_frame"|"corner_ornament", wordCount: 1-4, paddingPt: 0-24, thicknessPt: 0.4-4, scope: "masechet_start"|"chapter_start"}, commentarySeparator ("none"|"colon"|"colon_dot"|"thin_rule"|"centered_diamond"|"double_rule"|"scrolled_divider"), paragraphSeparator ("none"|"colon"|"colon_dot"|"thin_rule"|"centered_diamond"|"double_rule"|"scrolled_divider"), transitionMarker {enabled: true|false, style: "text"|"boxed", sizePt: 7-24, position: "before_first_word"|"after_last_word", markerText: "<up to 12 chars>"} (transitionMarkerEnabled (true|false) still works as a shorthand for on/off), indentMode ("none"|"first_line"|"hanging"|"chalon_second_line"|"chalon_window"|"chalon_all", with chalonIndentPt 0-72 and chalonLineCount 1-6), runningHeader {leftText|centerText|rightText: \"<text>\" (omit a slot to keep its automatic text: centre = book title, right = page number, left = edition label), showBookTitle|showChapterTitle|showPageNumber (true|false, each header element independently), alignment (\"left\"|\"center\"|\"right\"), fontFamily: \"<font>\", fontSizePt (8-24)}, customLayoutBox {id, role, xPct, yPct, widthPct, heightPct, shape: {kind: "rectangle"|"l_shape"|"t_shape"|"inverted_t"|"cross"|"custom", points: [[x,y]...] (0..1 in the box)}, exclusions: [{id, points: [[x,y]...]}]} — add or reshape one custom-layout box (a shape makes the text flow around the polygon), customLayoutPageOverride {pageIndex: <0-based body page>, boxes: [<same box objects>]} — replace the layout of ONE page only, clearCustomLayoutPageOverride <0-based body page> — that page goes back to the global template, titlePage {enabled: true|false, title|subtitle|author|translator|publisher|volume|year: "<text>", extraLines: ["<text>"], borderStyleId: "none"|"single"|"double"|"corner"|"stepped"|"patterned"|"ornate"|"chamfer_knot"|"dark_mosaic"|"floral_panel"|"bevel_molded"|"rosette_band"|"palmette_frieze", borderThicknessPt: 0.5-4, borderInsetMm: 0-25, borderEnabled: true|false, borderScalePct: 50-150, borderPaddingMm: 0-25, borderOffsetXMm: -25-25, borderOffsetYMm: -25-25, fieldLineHeight: {title|subtitle|author: <1.0-2.0>}} — the title page is the book’s first page (off by default); setting a title or a border also turns it on.',
-  '- apply_ready_design {"presetId": "<one of the ready-design ids listed in the context>"} — never invent a preset id.',
-  '- applyHistoricalLayout {"recipeId": "<one of: vilna-shas, mikraot-gedolot, shulchan-aruch, responsa, chassidic-drush, yiddish-sefer, tzenerene, machon-edition, shas-oz-vehadar, shas-artscroll, shas-steinzaltz, yerushalmi, mishnah-classic, mishnah-kehati, mishneh-torah, mishnah-berurah, aruch-hashulchan, tur, kitzur-shulchan-aruch, chumash, tanach-commentary, midrash, ein-yaakov, mussar, tanya, machzor, single-column, two-column>"} — lay the document out with that historical recipe.',
-  '- applyRecipe {"recipeId": "<id>"} or {"templateId": "<loaded .keter-template id>"} — apply a recipe or a loaded template; a templateId that is not loaded must be refused, never guessed.',
+  '- update_design_settings {"patch": {<see below>}} — layout, margins, sizes, spacing, headers, columns, page size. Patch fields (the book type is fixed when the book is created and never changes — refuse a request to switch it and suggest starting a new book from the Home screen): pageSizePreset ("a4"|"b5"|"pocket"|"small_a5"|"regular_17x24"|"wide_17x25"|"booklet_a4"|"gemara_24x34"|"vilna_folio"|"crown_quarto"|"royal_holy_book"|"custom"), orientation ("portrait"|"landscape"), margins {top|bottom|inside|outside|all: <pt 0-144>}, columnCount (1|2|3), columnGutterPt (6-48), balanceColumns (true|false), showRunningHeader/showRunningFooter/showFolioNumber/showTopHeaderLine/showCommentaryLabels/showDafPrefix (true|false), pageNumberStyle ("numbers"|"hebrew"), dafFormat ("dots"|"amud_hebrew"|"gematria"|"numbers"), openingDecoration {enabled: true|false, styleId: "simple_frame"|"double_ornate"|"crown_panel"|"chumash_cartouche"|"patterned_rect"|"stepped_frame"|"corner_ornament", wordCount: 1-4, paddingPt: 0-24, thicknessPt: 0.4-4, scope: "masechet_start"|"chapter_start"}, commentarySeparator ("none"|"colon"|"colon_dot"|"thin_rule"|"centered_diamond"|"double_rule"|"scrolled_divider"), paragraphSeparator ("none"|"colon"|"colon_dot"|"thin_rule"|"centered_diamond"|"double_rule"|"scrolled_divider"), transitionMarker {enabled: true|false, style: "text"|"boxed", sizePt: 7-24, position: "before_first_word"|"after_last_word", markerText: "<up to 12 chars>"} (transitionMarkerEnabled (true|false) still works as a shorthand for on/off), indentMode ("none"|"first_line"|"hanging"|"chalon_second_line"|"chalon_window"|"chalon_all", with chalonIndentPt 0-72 and chalonLineCount 1-6), runningHeader {leftText|centerText|rightText: \"<text>\" (omit a slot to keep its automatic text: centre = book title, right = page number, left = edition label), showBookTitle|showChapterTitle|showPageNumber (true|false, each header element independently), alignment (\"left\"|\"center\"|\"right\"), fontFamily: \"<font>\", fontSizePt (8-24)}, customLayoutBox {id, role, xPct, yPct, widthPct, heightPct, shape: {kind: "rectangle"|"l_shape"|"t_shape"|"inverted_t"|"cross"|"custom", points: [[x,y]...] (0..1 in the box)}, exclusions: [{id, points: [[x,y]...]}]} — add or reshape one custom-layout box (a shape makes the text flow around the polygon), customLayoutPageOverride {pageIndex: <0-based body page>, boxes: [<same box objects>]} — replace the layout of ONE page only, clearCustomLayoutPageOverride <0-based body page> — that page goes back to the global template, titlePage {enabled: true|false, title|subtitle|author|translator|publisher|volume|year: "<text>", extraLines: ["<text>"], borderStyleId: "none"|"single"|"double"|"corner"|"stepped"|"patterned"|"ornate"|"chamfer_knot"|"dark_mosaic"|"floral_panel"|"bevel_molded"|"rosette_band"|"palmette_frieze", borderThicknessPt: 0.5-4, borderInsetMm: 0-25, borderEnabled: true|false, borderScalePct: 50-150, borderPaddingMm: 0-25, borderOffsetXMm: -25-25, borderOffsetYMm: -25-25, fieldLineHeight: {title|subtitle|author: <1.0-2.0>}} — the title page is the book’s first page (off by default); setting a title or a border also turns it on.',
   '- explainRecipe {"recipeId": "<id>"} — explain the recipe and its rules; omit recipeId to explain the current layout.',
-  '- changeLayout {} — open the layout picker so the user can choose another layout.',
   '- fix_geometry_flaws {} — apply the corrective geometry shifts from the flaw scan (gutter widening, knee-junction shift).',
   '- add_commentator {} — the user picks the commentary file (their own .docx) in the approval card; never fetch text from any online library.',
   '- search_replace {"find": "<text>", "replace": "<text>"} and diff.beforeText/afterText with short excerpts of the affected text.',
@@ -303,13 +290,22 @@ export function parsePanelIntentCommand(
   // <recipe name>", "change layout", "explain this layout").
   // Local, deterministic parsing — no model call.
   const layoutCmd = parseAutoLayoutCommand(userText);
+  // v0.10.42 — the book type is chosen once, on the Home screen: a request
+  // to switch or re-apply a layout is answered, never applied.
+  if (layoutCmd && layoutCmd.action !== 'explainRecipe') {
+    return {
+      kind: 'plain',
+      replyHe: 'סוג הספר נקבע בעת יצירתו ואינו משתנה בתוך הפרויקט. אפשר לכוונן כאן כל הגדרה בתוך הסוג הזה; לפריסה אחרת פתחו ספר חדש ממסך הבית.',
+      replyEn: 'The book type is set when the book is created and does not change inside the project. Every setting within this type can be fine-tuned here; for another layout, start a new book from the Home screen.',
+    };
+  }
   if (layoutCmd) {
     return {
       kind: 'action',
       replyHe: layoutCmd.replyHe,
       replyEn: layoutCmd.replyEn,
       action: {
-        type: layoutCmd.action,
+        type: 'explainRecipe',
         label: 'תבנית עימוד היסטורית',
         data: layoutCmd.data,
         diff: { settingName: 'תבנית עימוד', oldValue: '', newValue: '' },
@@ -574,7 +570,7 @@ export function resolveGeminiAction(
     }
     return { action: { type: 'adjust_spacing', label, data: { gutter: g }, diff } };
   }
-  if (type === 'switch_font' || type === 'update_design_settings' || type === 'apply_ready_design') {
+  if (type === 'switch_font' || type === 'update_design_settings') {
     if (!designSettings) {
       return { errorHe: 'הפעולה שהוצעה לא מוכרת או לא בטוחה — היא לא הוחלה.' };
     }
@@ -642,8 +638,7 @@ export function resolveGeminiAction(
     type === 'apply_yiddish_defaults' ||
     type === 'verify_yiddish_folio' ||
     type === 'classify_yiddish_tiers' ||
-    type === 'fix_geometry_flaws' ||
-    type === 'changeLayout'
+    type === 'fix_geometry_flaws'
   ) {
     // No payload: the App handler derives everything from the document.
     return { action: { type: type as AiActionType, label, data: {}, diff } };
@@ -681,16 +676,6 @@ export function resolveGeminiAction(
         diff,
       },
     };
-  }
-  if (type === 'applyHistoricalLayout' || type === 'applyRecipe') {
-    const recipeId = (data as Record<string, unknown>).recipeId;
-    // A templateId alone names a loaded .keter-template file; no template
-    // store exists in this tree, so — like the App handler — refuse it
-    // rather than guessing. A recipeId must resolve in the library.
-    if (typeof recipeId !== 'string' || !getRecipeByIdLocal(recipeId)) {
-      return { errorHe: 'הפעולה שהוצעה לא מוכרת או לא בטוחה — היא לא הוחלה.' };
-    }
-    return { action: { type: type as AiActionType, label, data: { recipeId }, diff } };
   }
   if (type === 'explainRecipe') {
     const recipeId = (data as Record<string, unknown>).recipeId;
@@ -856,8 +841,8 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
         designSettings?.roleStyles?.primary_comment?.character?.fontSizePt ?? 10.5;
       aiReply =
         lang === 'en'
-          ? `Got it: "${userText}". Current settings: source ${srcSize}pt, Rashi ${rashiSize}pt. You can ask for example: "Make the text bigger", "Use the classic Vilna look", "Add a cover page", "Fix the spelling mistakes", "Export as PDF", "Balance the book", "Widen the margins", or "Undo the last change".`
-          : `קיבלתי: "${userText}". הגדרות נוכחיות: מקור ${srcSize}pt, רש״י ${rashiSize}pt. ניתן לבקש למשל: "הגדל את הטקסט", "השתמש בעיצוב וילנא הקלאסי", "הוסף עמוד שער", "תקן את שגיאות הכתיב", "ייצא כ־PDF", "אזן את הספר", "הרחב את השוליים", או "בטל את השינוי האחרון".`;
+          ? `Got it: "${userText}". Current settings: source ${srcSize}pt, Rashi ${rashiSize}pt. You can ask for example: "Make the text bigger", "Add a cover page", "Fix the spelling mistakes", "Export as PDF", "Balance the book", "Widen the margins", or "Undo the last change".`
+          : `קיבלתי: "${userText}". הגדרות נוכחיות: מקור ${srcSize}pt, רש״י ${rashiSize}pt. ניתן לבקש למשל: "הגדל את הטקסט", "הוסף עמוד שער", "תקן את שגיאות הכתיב", "ייצא כ־PDF", "אזן את הספר", "הרחב את השוליים", או "בטל את השינוי האחרון".`;
     }
 
     pushAiMessage(aiReply, action);
@@ -870,7 +855,6 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
     const rashiSize =
       designSettings?.roleStyles?.primary_comment?.character?.fontSizePt ?? 10.5;
     const margins = designSettings?.pageLayout;
-    const presetList = READY_DESIGNS.map(p => `${p.id} ("${p.nameEn}")`).join(', ');
     const context = [
       GEMINI_SYSTEM_PROMPT,
       '',
@@ -878,7 +862,6 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
       margins
         ? `Margins (pt): top ${margins.marginTopPt}, bottom ${margins.marginBottomPt}, inside ${margins.marginInsidePt}, outside ${margins.marginOutsidePt}; columns ${margins.columnCount}, column gutter ${margins.columnGutterPt}pt; page size ${margins.pageSizePreset}, orientation ${margins.orientation}; running header ${margins.showRunningHeader ? 'on' : 'off'}, page number ${margins.pageNumberPosition}.`
         : '',
-      `Ready designs (only these ids exist): ${presetList}.`,
       `Known fonts: ${getFontLibraryFamilies().join(', ')}. (This list includes fonts found on this computer and fonts the user imported; never invent a font name.)`,
       designSettings?.titlePage
         ? `Title page: ${designSettings.titlePage.enabled ? `on — title "${designSettings.titlePage.title.text || currentDocumentInfo.title}", border ${designSettings.titlePage.customBorderImage ? 'custom image' : designSettings.titlePage.border.styleId}` : 'off'}.`

@@ -25,4 +25,11 @@ contextBridge.exposeInMainWorld('keterDesktop', {
    * path from the page, so there is no arbitrary file access here.
    */
   listSystemFontFiles: () => ipcRenderer.invoke('keter:list-system-fonts'),
+
+  /**
+   * v0.10.42 — the bytes of one font file the scan listed (by its file
+   * name, never a path), so installed fonts embed in the PDF without an
+   * upload. Returns null for any name the scan did not list.
+   */
+  readSystemFont: (fileName) => ipcRenderer.invoke('keter:read-system-font', fileName),
 });

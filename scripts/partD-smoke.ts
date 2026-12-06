@@ -22,8 +22,6 @@ import { PaginationEngine } from '../src/engine/pagination-engine';
 import {
   DesignSettingsEngine,
   applyValidatedAiAction,
-  findReadyDesignByName,
-  getReadyDesign,
   isMultiTierLayout,
 } from '../src/engine/design-settings-engine';
 import { DocxImporter } from '../src/engine/docx-importer';
@@ -248,14 +246,10 @@ console.log('9. AI: Yiddish action types + natural-language commands');
 
 console.log('10. Presets, tiers, defaults, re-classification');
 {
-  check('ready design yiddish_sefer exists', getReadyDesign('yiddish_sefer')?.layout === 'yiddish_sefer');
-  check('ready design tzenerene exists', getReadyDesign('tzenerene')?.layout === 'yiddish_sefer');
-  check('free-text "צאינה וראינה" resolves to tzenerene', findReadyDesignByName('צאינה וראינה')?.id === 'tzenerene');
   const base = DesignSettingsEngine.createDefaultSettings();
-  const applied = DesignSettingsEngine.applyReadyDesign(base, 'yiddish_sefer', 'ai');
-  check('applyReadyDesign switches layout to yiddish_sefer', applied.settings.layoutType === 'yiddish_sefer');
+  // v0.10.42 — the book type is set at creation: an AI patch never switches it
   const patched = applyValidatedAiAction(base, 'update_design_settings', { patch: { layoutType: 'yiddish_sefer' } });
-  check('AI patch can switch layout to yiddish_sefer', patched?.settings.layoutType === 'yiddish_sefer');
+  check('AI patch cannot switch the book type', !patched || patched.settings.layoutType === base.layoutType);
   check('default tiers for yiddish_sefer: 3 (source / translation / biur)', DesignSettingsEngine.defaultTiersForLayout('yiddish_sefer').length === 3);
   check('yiddish_sefer is a multi-tier layout', isMultiTierLayout('yiddish_sefer'));
   const defaults = applyYiddishHeadingDefaults(base);

@@ -84,9 +84,11 @@ ipcMain.handle('keter:open-file', async (_event, { filters } = {}) => {
 // renderer passes NO path (nothing arbitrary is ever read): the handler
 // only ever looks in these fixed directories, only lists font files, and
 // only returns family names parsed from each file's `name` table — never
-// file contents, never a shell, never a path the page chose. A scanned
-// font therefore renders on screen but still needs its TTF/OTF uploaded
-// for PDF embedding (same honest limit as the Local Font Access scan).
+// a shell, never a path the page chose.
+// v0.10.42 — the fonts are loaded automatically (no upload): a second
+// handler hands over the bytes of ONE file the last scan found, looked up
+// by its file name in that scan's own list. The page still never names a
+// path, so nothing outside the scanned font folders can be read.
 
 function parseFontFamilyName(buffer) {
   if (!buffer || buffer.length < 12) return null;
@@ -153,7 +155,7 @@ function parseFontFamilyName(buffer) {
   };
   const family = pick(16) || pick(1);
   if (!family) return null;
-  return { family, fullName: pick(4) || family, postScriptName: pick(6) || '' };
+  return { family, fullName: pick(4) || family, postScriptName: pick(6) || '', subfamily: pick(17) || pick(2) || '' };
 }
 
 /** Best-effort family name from a WOFF/WOFF2 file name (no name table). */
@@ -168,7 +170,12 @@ function familyFromFileName(fileName) {
   return cleaned || base;
 }
 
+/** v0.10.42 — lower-cased file name → full path, from the last scan only. */
+let scannedFontPaths = new Map();
+const MAX_FONT_BYTES = 60 * 1024 * 1024;
+
 async function listSystemFontFiles() {
+  const paths = new Map();
   const home = os.homedir();
   const winRoot = process.env.SystemRoot || 'C:\\Windows';
   const dirs =
@@ -207,27 +214,55 @@ async function listSystemFontFiles() {
       const full = path.join(dir, ent.name);
       try {
         const stat = await fs.stat(full);
-        if (!stat.isFile() || stat.size > 60 * 1024 * 1024) continue;
+        if (!stat.isFile() || stat.size > MAX_FONT_BYTES) continue;
       } catch {
         continue;
       }
       if (ext === '.woff' || ext === '.woff2') {
         out.push({ family: familyFromFileName(ent.name), fileName: ent.name, format: ext.slice(1) });
+        paths.set(key, full);
         continue;
       }
       try {
         const buf = await fs.readFile(full);
         const parsed = parseFontFamilyName(buf);
-        if (parsed) out.push({ ...parsed, fileName: ent.name, format: ext.slice(1) });
+        if (parsed) {
+          out.push({ ...parsed, fileName: ent.name, format: ext.slice(1) });
+          paths.set(key, full);
+        }
       } catch {
         // Unreadable or malformed font file — skip it, keep scanning.
       }
     }
   }
+  scannedFontPaths = paths;
   return out;
 }
 
+/**
+ * v0.10.42 — the bytes of one scanned font file. Accepts only a bare file
+ * name (no separators, no "..") that the last scan listed; anything else
+ * returns null. File names with spaces or non-Latin letters are fine: they
+ * are looked up, never parsed into a path.
+ */
+async function readSystemFontFile(fileName) {
+  if (typeof fileName !== 'string' || !fileName || fileName.length > 260) return null;
+  if (fileName !== path.basename(fileName) || fileName.includes('/') || fileName.includes('\\') || fileName === '..') return null;
+  if (scannedFontPaths.size === 0) await listSystemFontFiles();
+  const full = scannedFontPaths.get(fileName.toLowerCase());
+  if (!full) return null;
+  try {
+    const stat = await fs.stat(full);
+    if (!stat.isFile() || stat.size > MAX_FONT_BYTES) return null;
+    const buf = await fs.readFile(full);
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  } catch {
+    return null;
+  }
+}
+
 ipcMain.handle('keter:list-system-fonts', async () => listSystemFontFiles());
+ipcMain.handle('keter:read-system-font', async (_event, fileName) => readSystemFontFile(fileName));
 
 // Print the current page to PDF using Electron's own Chromium (no extra
 // Playwright/Chromium install needed in the packaged app).
