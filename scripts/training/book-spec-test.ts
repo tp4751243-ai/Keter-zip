@@ -27,6 +27,15 @@ check('every setting has a Hebrew and an English name', noName.length === 0, noN
 const untranslated = SPEC_ITEMS.flatMap(i => (i.choices ?? []).filter(c => /[\u0590-\u05FF]/.test(c.en) && !/[a-zA-Z]/.test(c.en) && !/[\u05F3\u05F4]/.test(c.en)).map(c => `${i.id}:${c.he}`));
 check('every choice has an English name', untranslated.length === 0, untranslated.join(', '));
 
+// every setting says what it does (the user: "by every setting it should be explained")
+{
+  const { SPEC_EXPLAIN } = await import('../../src/engine/book-spec-explain');
+  const missing = SPEC_ITEMS.filter(i => !SPEC_EXPLAIN[i.id]?.[0] || !SPEC_EXPLAIN[i.id]?.[1]).map(i => i.id);
+  const extra = Object.keys(SPEC_EXPLAIN).filter(k => !getSpecItem(k));
+  check(`every setting is explained in Hebrew and English (${SPEC_ITEMS.length})`, missing.length === 0, missing.join(', '));
+  check('… and no explanation for a setting that does not exist', extra.length === 0, extra.join(', '));
+}
+
 // the live ones read back what they write, on every engine
 const bad: string[] = [];
 for (const layout of ['rav_text', 'two_column', 'single_column', 'mikraot_gedolot'] as const) {

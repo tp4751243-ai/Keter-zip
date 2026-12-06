@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Star } from 'lucide-react';
 import { specItemsIn, type SpecCategoryId, type SpecItem, type SpecValue } from '../engine/book-spec';
 import { useLanguage } from '../i18n/LanguageContext';
+import { specExplanation } from '../engine/book-spec-explain';
 
 /**
  * v0.10.39 — the controls for one category of the book specification
@@ -19,7 +20,11 @@ export const SpecControls: React.FC<{
   /** Show only settings the engines already read. */
   liveOnly?: boolean;
   testIdPrefix?: string;
-}> = ({ category, read, onChange, fonts = [], liveOnly = false, testIdPrefix = 'spec' }) => {
+  /** The setting being looked at or changed (drives the live preview). */
+  onFocusItem?: (id: string) => void;
+  focusId?: string;
+}> = ({ category, read, onChange: onChangeRaw, fonts = [], liveOnly = false, testIdPrefix = 'spec', onFocusItem, focusId }) => {
+  const onChange = (id: string, v: SpecValue) => { onFocusItem?.(id); onChangeRaw(id, v); };
   const { lang } = useLanguage();
   const he = lang !== 'en';
   const [query, setQuery] = useState('');
@@ -76,10 +81,18 @@ export const SpecControls: React.FC<{
         <div key={g} className="space-y-1.5">
           <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--ui-text-muted)]">{g}</div>
           {list.map(it => (
-            <div key={it.id} className="grid grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-center gap-2 py-0.5" title={`${it.id}(${read(it.id) ?? '…'})`}>
+            <div
+              key={it.id}
+              data-testid={`${testIdPrefix}-row-${it.id}`}
+              onMouseEnter={() => onFocusItem?.(it.id)}
+              onFocusCapture={() => onFocusItem?.(it.id)}
+              className={`grid grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-start gap-2 py-1 px-1 rounded ${focusId === it.id ? 'bg-amber-50 ring-1 ring-amber-300' : ''}`}
+              title={`${it.id}(${read(it.id) ?? '…'})`}
+            >
               <label className="min-w-0 leading-tight">
-                <span className="text-[var(--ui-text-primary)]">{he ? it.he : it.en}</span>
+                <span className="text-[var(--ui-text-primary)] font-medium">{he ? it.he : it.en}</span>
                 {it.important && <Star className="inline w-3 h-3 ms-1 text-amber-500 fill-amber-400" aria-label={he ? 'חשוב מאוד' : 'very important'} />}
+                <span className="block text-[10.5px] leading-snug text-[var(--ui-text-secondary)] mt-0.5" data-testid={`${testIdPrefix}-explain-${it.id}`}>{specExplanation(it.id, he ? 'he' : 'en')}</span>
                 {it.status === 'planned' && (
                   <span className="block text-[9px] text-[var(--ui-text-muted)]">{he ? 'נשמר עם הספר · עוד לא משפיע על העימוד' : 'saved with the book · not used in the layout yet'}</span>
                 )}

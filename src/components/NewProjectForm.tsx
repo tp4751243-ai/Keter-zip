@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FilePlus2,
   BookOpen,
@@ -246,6 +246,11 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   const [customBoxes, setCustomBoxes] = useState<CustomLayoutBox[]>(() =>
     defaultBoxesForBaseLayout('rav_text')
   );
+  // v0.10.40 — the drawn boxes as the live preview lays them out (stable object)
+  const previewCustomLayout = useMemo(
+    () => ({ enabled: true, baseLayout: customBaseLayout, boxes: customBoxes, gridSizePt: 6, pageOverrides: {} }),
+    [customBaseLayout, customBoxes]
+  );
 
   // v0.9.9 — the ONE explicit chosen setup for the current selection:
   // custom boxes, a recipe (+ its archetype, when picked through one),
@@ -384,6 +389,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         <div className="rounded-xl border border-[var(--ui-accent)]/35 bg-[var(--ui-selected-bg)]/50 p-3.5">
           <CustomSeferWizard
             baseLayout={customBaseLayout}
+            customLayout={previewCustomLayout}
             testId={`${testId}-custom-sefer`}
             onChange={(values, complete) => { setSpecValues(values); setSpecComplete(complete); }}
             stepExtra={{

@@ -4,6 +4,8 @@ import { SPEC_CATEGORIES, applySpecValues, readSpec, specItemsIn, type SpecValue
 import { DesignSettingsEngine } from '../engine/design-settings-engine';
 import type { BookLayoutType } from '../types/typesetter';
 import { SpecControls } from './SpecControls';
+import { SpecPreview } from './SpecPreview';
+import type { CustomLayoutDesign } from '../types/design-settings';
 import { useLanguage } from '../i18n/LanguageContext';
 
 /**
@@ -23,8 +25,10 @@ export const CustomSeferWizard: React.FC<{
   fonts?: string[];
   /** Extra content for a step (the box designer on the page-layout step). */
   stepExtra?: Partial<Record<SpecCategoryId, React.ReactNode>>;
+  /** The drawn boxes (the preview lays them out as the book will be). */
+  customLayout?: CustomLayoutDesign;
   testId?: string;
-}> = ({ baseLayout, onChange, fonts, stepExtra, testId = 'custom-sefer' }) => {
+}> = ({ baseLayout, onChange, fonts, stepExtra, customLayout, testId = 'custom-sefer' }) => {
   const { lang } = useLanguage();
   const he = lang !== 'en';
   const [values, setValues] = useState<Record<string, SpecValue>>({});
@@ -32,10 +36,12 @@ export const CustomSeferWizard: React.FC<{
   const [open, setOpen] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
 
+  const [focusId, setFocusId] = useState<string | undefined>(undefined);
   const preview = useMemo(() => {
-    const base = DesignSettingsEngine.createDefaultSettings({ layoutType: baseLayout });
+    let base = DesignSettingsEngine.createDefaultSettings({ layoutType: customLayout ? 'custom_layout' : baseLayout });
+    if (customLayout) base = DesignSettingsEngine.setCustomLayout(base, customLayout, 'user').settings;
     return applySpecValues(base, values).settings;
-  }, [baseLayout, values]);
+  }, [baseLayout, values, customLayout]);
 
   const complete = confirmed >= CUSTOM_SEFER_STEPS.length;
   useEffect(() => { onChange(values, complete); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [values, complete]);
@@ -66,7 +72,7 @@ export const CustomSeferWizard: React.FC<{
       <div className="h-1.5 rounded-full bg-[var(--ui-surface-subtle)] overflow-hidden">
         <div className="h-full bg-[var(--ui-accent)] transition-all" style={{ width: `${(Math.min(confirmed, CUSTOM_SEFER_STEPS.length) / CUSTOM_SEFER_STEPS.length) * 100}%` }} />
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-[13rem_minmax(0,1fr)] gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_20rem] gap-3">
         <ol className="space-y-0.5" data-testid={`${testId}-steps`}>
           {CUSTOM_SEFER_STEPS.map((c, i) => {
             const done = i < confirmed;
@@ -77,7 +83,7 @@ export const CustomSeferWizard: React.FC<{
                   type="button"
                   disabled={locked}
                   data-testid={`${testId}-step-${c.id}`}
-                  onClick={() => setOpen(i)}
+                  onClick={() => { setOpen(i); setFocusId(undefined); }}
                   className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-start text-xs ${i === open ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-selected-text)] font-semibold' : locked ? 'text-[var(--ui-text-muted)] cursor-not-allowed' : 'hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-primary)]'}`}
                 >
                   <span className="w-5 text-center shrink-0">
@@ -96,9 +102,13 @@ export const CustomSeferWizard: React.FC<{
             <p className="text-[11px] text-[var(--ui-text-secondary)]">{he ? step.descHe : step.descEn}</p>
           </div>
           {stepExtra?.[step.id]}
-          <SpecControls category={step.id} read={id => readSpec(preview, id)} onChange={change} fonts={fonts} testIdPrefix={`${testId}-spec`} />
+          {/* the live preview sits above the settings on narrow screens */}
+          <div className="xl:hidden">
+            <SpecPreview settings={preview} category={step.id} focusId={focusId} width={260} />
+          </div>
+          <SpecControls category={step.id} read={id => readSpec(preview, id)} onChange={change} fonts={fonts} testIdPrefix={`${testId}-spec`} onFocusItem={setFocusId} focusId={focusId} />
           {error && <p className="text-[11px] text-red-600" dir="auto">{error}</p>}
-          <div className="flex items-center justify-between pt-2 border-t border-[var(--ui-border)]">
+          <div className="flex items-center justify-between pt-2 border-t border-[var(--ui-border)] sticky bottom-0 bg-[var(--ui-surface)]">
             <button type="button" disabled={open === 0} onClick={() => setOpen(open - 1)} className="px-2 py-1 rounded-md text-xs text-[var(--ui-text-secondary)] disabled:opacity-40 inline-flex items-center gap-1">
               {he ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}{he ? 'הקודם' : 'Back'}
             </button>
@@ -108,6 +118,11 @@ export const CustomSeferWizard: React.FC<{
             </button>
           </div>
         </div>
+        <aside className="hidden xl:block" data-testid={`${testId}-preview`}>
+          <div className="sticky top-2">
+            <SpecPreview settings={preview} category={step.id} focusId={focusId} width={300} />
+          </div>
+        </aside>
       </div>
       {complete && (
         <p className="text-[11px] font-semibold text-[var(--ui-accent)]" data-testid={`${testId}-complete`}>

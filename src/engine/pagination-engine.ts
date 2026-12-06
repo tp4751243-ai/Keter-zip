@@ -2412,6 +2412,7 @@ export class PaginationEngine {
      * unit carries an Insert Page force-break and this page already has
      * lines), so the caller starts a new page.
      */
+    let currentPageBoxes: CustomLayoutBox[] = [];
     const fillBox = (
       box: CustomLayoutBox,
       pageLines: TypesetLine[],
@@ -2437,9 +2438,32 @@ export class PaginationEngine {
         const fs = clampFontSizeForBox(firstWord.fontSizePt ?? sizeForRole(peek.unit.role), box);
         const lh = lineHeightFor(peek.unit.role, fs, box);
         if (y + lh > boxBottom + 0.5) return false;
-        const intervals = ignoreShape
+        let intervals = ignoreShape
           ? [{ xLeft: boxX, xRight: boxX + boxW, width: boxW }]
           : boxFlowIntervals(box, y, y + lh, contentWidth, contentHeight);
+        // v0.10.40 — a smaller box drawn inside / over this one (the default
+        // page nests the footnotes box in the Gemara box) is an obstacle:
+        // this box's text flows around it instead of printing under it.
+        if (!ignoreShape) {
+          const area = box.widthPct * box.heightPct;
+          for (const o of currentPageBoxes) {
+            if (o === box || o.widthPct * o.heightPct >= area) continue;
+            const oX = (o.xPct / 100) * contentWidth;
+            const oY = (o.yPct / 100) * contentHeight;
+            const oW = (o.widthPct / 100) * contentWidth;
+            const oH = (o.heightPct / 100) * contentHeight;
+            if (oY >= y + lh || oY + oH <= y) continue;
+            const cutL = oX - 2;
+            const cutR = oX + oW + 2;
+            intervals = intervals.flatMap(iv => {
+              if (cutR <= iv.xLeft || cutL >= iv.xRight) return [iv];
+              const parts: Array<{ xLeft: number; xRight: number; width: number }> = [];
+              if (cutL > iv.xLeft) parts.push({ xLeft: iv.xLeft, xRight: cutL, width: cutL - iv.xLeft });
+              if (cutR < iv.xRight) parts.push({ xLeft: cutR, xRight: iv.xRight, width: iv.xRight - cutR });
+              return parts.filter(pt => pt.width >= 10);
+            });
+          }
+        }
         for (const iv of intervals) {
           if (!hasRemaining()) break;
           const line = breakLineInInterval(box, pageRolesCovered, iv, lh, fs);
@@ -2484,6 +2508,7 @@ export class PaginationEngine {
         pageBoxes.flatMap(b => acceptedRolesForBox(b))
       );
       const pageLines: TypesetLine[] = [];
+      currentPageBoxes = pageBoxes;
       for (const box of pageBoxes) {
         // v0.8.0 Part C (§6): fillBox reports when the next eligible unit
         // carries an Insert Page force-break — end the page there.
