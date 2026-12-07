@@ -12,12 +12,7 @@ import {
 } from 'lucide-react';
 import { BookLayoutType } from '../types/typesetter';
 import { useLanguage } from '../i18n/LanguageContext';
-import { CustomLayoutBox } from '../types/design-settings';
-import { CustomLayoutDesigner } from './CustomLayoutDesigner';
-import { CustomSeferWizard } from './CustomSeferWizard';
-import {
-  defaultBoxesForBaseLayout,
-} from '../engine/custom-layout-engine';
+import { SpreadLayoutStudio } from './SpreadLayoutStudio';
 import {
   HistoricalLayoutSummary,
 } from '../engine/historical-layouts';
@@ -224,8 +219,25 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   const [historicalRecipeId, setHistoricalRecipeId] = useState<string | null>(null);
   // v0.10.34 — the ONE start-list card shown as selected.
   const [optionId, setOptionId] = useState<string>(
-    () => startOptionForSetup({ baseLayout: initialLayout }).id
+    () => startOptionForSetup({ baseLayout: initialLayout === 'custom_layout' ? 'rav_text' : initialLayout }).id
   );
+  // v0.10.43 — two modes: the ready templates, or the custom spread studio
+  const [studioMode, setStudioMode] = useState<'templates' | 'custom'>(
+    initialLayout === 'custom_layout' ? 'custom' : 'templates'
+  );
+  const [studioSetup, setStudioSetup] = useState<ChosenSetup | null>(null);
+  const switchMode = (next: 'templates' | 'custom') => {
+    setStudioMode(next);
+    if (next === 'custom') {
+      setSelectedLayout('custom_layout');
+      setHistoricalRecipeId(null);
+      setArchetypeId(null);
+      onArchetypeChange?.(null);
+    } else {
+      const option = START_BOOK_OPTIONS.find(o => o.id === optionId && o.id !== 'custom_layout') ?? START_BOOK_OPTIONS[0];
+      pickOption(option);
+    }
+  };
   const pickOption = (option: StartBookOption) => {
     setOptionId(option.id);
     if (option.archetypeId) {
@@ -237,20 +249,6 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
     setArchetypeId(null);
     onArchetypeChange?.(null);
   };
-  // v0.5.0 Part C — Module 3: boxes drawn for a custom layout (saved to
-  // the pending-template store on submit; see REPORT.md).
-  const [customBaseLayout, setCustomBaseLayout] = useState<BookLayoutType>('rav_text');
-  // v0.10.39 — the custom-sefer setup's values and whether every step is confirmed
-  const [specValues, setSpecValues] = useState<Record<string, string | number | boolean>>({});
-  const [specComplete, setSpecComplete] = useState(false);
-  const [customBoxes, setCustomBoxes] = useState<CustomLayoutBox[]>(() =>
-    defaultBoxesForBaseLayout('rav_text')
-  );
-  // v0.10.40 — the drawn boxes as the live preview lays them out (stable object)
-  const previewCustomLayout = useMemo(
-    () => ({ enabled: true, baseLayout: customBaseLayout, boxes: customBoxes, gridSizePt: 6, pageOverrides: {} }),
-    [customBaseLayout, customBoxes]
-  );
 
   // v0.9.9 — the ONE explicit chosen setup for the current selection:
   // custom boxes, a recipe (+ its archetype, when picked through one),
@@ -258,22 +256,10 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   // this form's own state and handed to App on submit — nothing is
   // written to localStorage any more.
   const buildChosenSetup = (): ChosenSetup => {
-    if (selectedLayout === 'custom_layout') {
-      // The project layout type stays 'custom_layout' (the box-flow
-      // solver); customBaseLayout is the fallback solver carried
-      // inside the boxes, as before.
-      return {
-        baseLayout: 'custom_layout',
-        customLayout: {
-          enabled: true,
-          baseLayout: customBaseLayout,
-          boxes: customBoxes,
-          gridSizePt: 6,
-          pageOverrides: {},
-        },
-        spec: specValues,
-        specComplete,
-      };
+    if (studioMode === 'custom') {
+      // v0.10.43 — the spread studio's setup (boxes of both pages, streams,
+      // text, Advanced Options values); the layout type is 'custom_layout'.
+      return studioSetup ?? { baseLayout: 'custom_layout', specComplete: false };
     }
     return {
       baseLayout: selectedLayout,
@@ -285,12 +271,13 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   useEffect(() => {
     onSetupChange?.(buildChosenSetup(), title, mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedLayout, historicalRecipeId, archetypeId, customBaseLayout, customBoxes, title, mode, specValues, specComplete]);
+  }, [selectedLayout, historicalRecipeId, archetypeId, studioMode, studioSetup, title, mode]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // a custom sefer is laid out only once all its steps are confirmed
-    if (selectedLayout === 'custom_layout' && !specComplete) return;
+    // the custom spread is created by the studio's own button (Enter in one
+    // of its fields must not create the book)
+    if (studioMode === 'custom') return;
     const cleanTitle = title.trim() || t("ספר חדש — כתר");
     onCreateProject(cleanTitle, selectedLayout, mode, buildChosenSetup());
   };
@@ -326,11 +313,36 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         <label className="block font-semibold text-[var(--ui-text-secondary)]">
           {t("סוג הספר ומתכונת העימוד")}
         </label>
+        {/* v0.10.43 — Templates or a Custom Layout (the spread studio) */}
+        <div role="tablist" className="inline-flex rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-0.5" data-testid={`${testId}-mode`}>
+          {(['templates', 'custom'] as const).map(m => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={studioMode === m}
+              data-testid={`${testId}-mode-${m}`}
+              onClick={() => switchMode(m)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                studioMode === m
+                  ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] shadow-2xs'
+                  : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]'
+              }`}
+            >
+              {m === 'templates' ? <Scroll className="w-3.5 h-3.5" /> : <LayoutTemplate className="w-3.5 h-3.5" />}
+              {m === 'templates'
+                ? (lang === 'he' ? 'תבניות' : 'Templates')
+                : (lang === 'he' ? 'פריסה מותאמת אישית' : 'Custom Layout')}
+            </button>
+          ))}
+        </div>
+        {studioMode === 'templates' && (
+        <>
         <div
           data-testid={`${testId}-core-layouts`}
           className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
         >
-          {START_BOOK_OPTIONS.map((option) => {
+          {START_BOOK_OPTIONS.filter(o => o.id !== 'custom_layout').map((option) => {
             const isSelected = optionId === option.id;
             const tid = option.archetypeId
               ? `${testId}-wizard-archetype-${option.archetypeId}`
@@ -380,37 +392,22 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         <p className="text-[11px] text-[var(--ui-text-secondary)] leading-snug">
           {t("אפשר לשנות הכול אחר כך בעורך: גופן, גודל, חלון, ריווח, כותרת עליונה ותחתונה.")}
         </p>
+        </>
+        )}
       </div>
 
-      {/* v0.10.39 — a custom sefer is set up step by step (the user's
-          sixteen categories, each confirmed in order); the box designer
-          is part of the page-layout step. */}
-      {selectedLayout === 'custom_layout' && (
-        <div className="rounded-xl border border-[var(--ui-accent)]/35 bg-[var(--ui-selected-bg)]/50 p-3.5">
-          <CustomSeferWizard
-            baseLayout={customBaseLayout}
-            customLayout={previewCustomLayout}
-            testId={`${testId}-custom-sefer`}
-            onChange={(values, complete) => { setSpecValues(values); setSpecComplete(complete); }}
-            stepExtra={{
-              page_layout: (
-                <CustomLayoutDesigner
-                  boxes={customBoxes}
-                  onBoxesChange={setCustomBoxes}
-                  baseLayout={customBaseLayout}
-                  onBaseLayoutChange={next => {
-                    setCustomBaseLayout(next);
-                    setCustomBoxes(defaultBoxesForBaseLayout(next));
-                  }}
-                  compact
-                />
-              ),
-            }}
-          />
-        </div>
+      {/* v0.10.43 — the custom spread studio (replaces the 16-step wizard) */}
+      {studioMode === 'custom' && (
+        <SpreadLayoutStudio
+          title={title.trim() || t("ספר חדש — כתר")}
+          testId={`${testId}-studio`}
+          onSetupChange={setStudioSetup}
+          onCreate={setup => onCreateProject(title.trim() || t("ספר חדש — כתר"), 'custom_layout', mode, setup)}
+        />
       )}
 
       {/* Initial Content Mode */}
+      {studioMode === 'templates' && (
       <div className="space-y-2.5">
         <label className="block font-semibold text-[var(--ui-text-secondary)]">
           {t("תוכן התחלתי לפרויקט")}
@@ -463,8 +460,11 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         </div>
       </div>
 
-      {/* Footer (hidden when the parent owns the actions — Home's Step 2) */}
-      {footerMode !== 'none' && (
+      )}
+
+      {/* Footer (hidden when the parent owns the actions — Home's Step 2;
+          the custom studio has its own Create button) */}
+      {footerMode !== 'none' && studioMode === 'templates' && (
       <div className="pt-3 border-t border-[var(--ui-border)] flex items-center justify-end gap-2.5">
         {onCancel && (
           <button
@@ -478,8 +478,6 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         <button
           type="submit"
           data-testid={`${testId}-submit`}
-          disabled={selectedLayout === 'custom_layout' && !specComplete}
-          title={selectedLayout === 'custom_layout' && !specComplete ? t("יש לאשר את כל שלבי ההגדרה של הספר המותאם") : undefined}
           className="disabled:opacity-40 disabled:cursor-not-allowed px-5 py-2 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] font-semibold flex items-center gap-2 shadow-xs transition-all"
         >
           <FilePlus2 className="w-4 h-4" />

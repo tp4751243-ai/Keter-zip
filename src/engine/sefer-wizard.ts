@@ -35,7 +35,7 @@
  * over the classifier's guess.
  */
 
-import type { BookLayoutType, ContentRole } from '../types/typesetter';
+import type { BookLayoutType, ContentRole, ContentUnit } from '../types/typesetter';
 import { CORE_START_LAYOUTS, type CoreStartLayoutOption } from './layout-presets';
 import { getRecipeById } from './historical-layouts';
 import type { LayoutRecipe } from './layout-recipes';
@@ -320,6 +320,14 @@ export interface ChosenSetup {
    */
   spec?: Record<string, string | number | boolean>;
   specComplete?: boolean;
+  /**
+   * v0.10.43 — the custom spread studio's text: every box stream's units
+   * (each tagged with its stream) and the files' footnotes. When present the
+   * book is created from them (no second import step).
+   */
+  units?: ContentUnit[];
+  /** v0.10.43 — a font family per role (a stream's typography in the studio). */
+  roleFonts?: Partial<Record<ContentRole, string>>;
 }
 
 /** The chosen setup for one of the 11 start-screen cards. */

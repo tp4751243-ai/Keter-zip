@@ -323,6 +323,10 @@ const custom: CatalogSection = {
     e('pageLayout.customLayout.baseLayout', 'Fallback engine under the boxes', 'מנוע גיבוי מתחת לתיבות'), e('pageLayout.customLayout.boxes', 'The boxes (role, tier, place, size, shape, rotation, cut-outs)', 'התיבות (תפקיד, שכבה, מיקום, גודל, צורה, סיבוב, חורים)'),
     e('pageLayout.customLayout.gridSizePt', 'Snap grid', 'רשת הצמדה'), e('pageLayout.customLayout.activeTemplateId', 'The design it came from', 'העיצוב שממנו נוצרה'),
     e('pageLayout.customLayout.pageOverrides', 'Different boxes on a page', 'תיבות שונות לעמוד מסוים'),
+    e('pageLayout.customLayout.leftPageBoxes', 'The left page\'s own boxes (עמוד ב׳, the spread)', 'התיבות של עמוד שמאל (עמוד ב׳, הכפולה)'),
+    e('pageLayout.customLayout.mirrorMode', 'Sync Spread: both pages mirror each other', 'סנכרון כפולה: שני העמודים משתקפים'),
+    e('pageLayout.customLayout.streams', 'Named text streams and the .docx of each', 'זרמי הטקסט בשמם והקובץ של כל אחד'),
+    e('pageLayout.customLayout.ravText', 'Rav-Text wrap and its gutter', 'גלישת רב-טקסט והמרווח שלה'),
   ],
 };
 

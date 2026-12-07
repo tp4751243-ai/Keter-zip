@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 858 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 862 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -18,7 +18,7 @@ The full list of what the software knows: 858 items in 50 sections. Written from
 12. Header types, running head, page numbers (37)
 13. Rav-text page (Gemara and commentaries) (60)
 14. Footnotes (15)
-15. Custom layout (drawn boxes) (7)
+15. Custom layout (drawn boxes) (11)
 16. Title page and cover (32)
 17. Indent types (chalon) (6)
 18. Alignments and last line (15)
@@ -471,6 +471,10 @@ Every rule as a short string; trained sefer types are lists of these.
 | Snap grid | `pageLayout.customLayout.gridSizePt` |
 | The design it came from | `pageLayout.customLayout.activeTemplateId` |
 | Different boxes on a page | `pageLayout.customLayout.pageOverrides` |
+| The left page's own boxes (עמוד ב׳, the spread) | `pageLayout.customLayout.leftPageBoxes` |
+| Sync Spread: both pages mirror each other | `pageLayout.customLayout.mirrorMode` |
+| Named text streams and the .docx of each | `pageLayout.customLayout.streams` |
+| Rav-Text wrap and its gutter | `pageLayout.customLayout.ravText` |
 
 ## 16. Title page and cover
 

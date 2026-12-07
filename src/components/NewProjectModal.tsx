@@ -44,7 +44,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       dir={dir}
       className="keter-dialog-backdrop select-none" onClick={onClose}
     >
-      <div className="keter-dialog-surface bg-[var(--ui-surface)] border border-[var(--ui-border)] w-full max-w-2xl rounded-2xl shadow-[var(--ui-floating-shadow)] overflow-hidden flex flex-col max-h-[90vh] text-[var(--ui-text-primary)]" onClick={e => e.stopPropagation()}>
+      <div className="keter-dialog-surface bg-[var(--ui-surface)] border border-[var(--ui-border)] w-full max-w-5xl rounded-2xl shadow-[var(--ui-floating-shadow)] overflow-hidden flex flex-col max-h-[90vh] text-[var(--ui-text-primary)]" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="h-14 bg-[var(--ui-surface-subtle)] border-b border-[var(--ui-border)] flex items-center justify-between px-5 shrink-0">
           <div className="flex items-center gap-3">

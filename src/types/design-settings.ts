@@ -426,6 +426,37 @@ export interface CustomLayoutBox {
   rotationDeg?: number;
   skewXDeg?: number;  /** v0.6.0 Part C (§2): cut-outs the text flows around. */
   exclusions?: CustomLayoutExclusion[];
+  /**
+   * v0.10.43 — the text stream this box shows (custom spread studio). Boxes
+   * with the same stream id are one linked stream: text runs from the first
+   * to the next (Main Text [p.1] ➔ Main Text [p.2]). Units imported for a
+   * stream carry the same id (`ContentUnit.customStreamId`). Unset = the box
+   * takes text by its role / tier, as before.
+   */
+  streamId?: string;
+  /**
+   * v0.10.43 — the box's twin on the other page of the spread (a mirrored
+   * copy shares the pair id), so Sync Spread moves / resizes / renames /
+   * deletes both together.
+   */
+  pairId?: string;
+}
+
+/** v0.10.43 — one named text stream of a custom spread (metadata only; the text is the book's units). */
+export interface CustomLayoutStream {
+  id: string;
+  name: string;
+  /** The .docx the stream's text came from. */
+  docxFileName?: string;
+  wordCount?: number;
+  footnoteCount?: number;
+}
+
+/** v0.10.43 — Rav-Text wrap: a longer stream widens around / under a shorter one. */
+export interface CustomLayoutRavTextConfig {
+  enabled: boolean;
+  /** Space kept between the shorter box's last line and the text that wraps under it. */
+  gutterPt: number;
 }
 
 /** A saved, reusable set of boxes (a named custom-layout template). */
@@ -456,6 +487,19 @@ export interface CustomLayoutDesign {
   gridSizePt: number;
   /** Per-page box tweaks, keyed by 0-based page index. */
   pageOverrides: Record<string, CustomLayoutBox[]>;
+  /**
+   * v0.10.43 — the custom spread: `boxes` are the right page (recto, עמוד א׳,
+   * odd folios 1, 3, …) and `leftPageBoxes` the left page (verso, עמוד ב׳,
+   * even folios). Unset / empty = every page uses `boxes`, as before.
+   * A per-page override still wins for its own page.
+   */
+  leftPageBoxes?: CustomLayoutBox[];
+  /** v0.10.43 — 'sync': a change on one page is mirrored on the other. */
+  mirrorMode?: 'none' | 'sync';
+  /** v0.10.43 — named streams (Main Text, Rashi …) and the file each came from. */
+  streams?: CustomLayoutStream[];
+  /** v0.10.43 — Rav-Text wrap. Unset = off (older designs paginate as before). */
+  ravText?: CustomLayoutRavTextConfig;
 }
 
 // --- END Part C Module 3 types ---------------------------------------------

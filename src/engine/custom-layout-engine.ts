@@ -579,6 +579,26 @@ export function defaultCustomLayoutDesign(
   };
 }
 
+/**
+ * v0.10.43 — merges flow intervals that touch or overlap into one measure
+ * (a Rav-Text wrap region joins its box's own interval into one line).
+ */
+export function mergeFlowIntervals(
+  intervals: Array<{ xLeft: number; xRight: number; width: number }>,
+  touchPt = 1
+): Array<{ xLeft: number; xRight: number; width: number }> {
+  const sorted = [...intervals].sort((a, b) => a.xLeft - b.xLeft);
+  const out: Array<{ xLeft: number; xRight: number; width: number }> = [];
+  for (const iv of sorted) {
+    const last = out[out.length - 1];
+    if (last && iv.xLeft <= last.xRight + touchPt) {
+      last.xRight = Math.max(last.xRight, iv.xRight);
+      last.width = last.xRight - last.xLeft;
+    } else out.push({ xLeft: iv.xLeft, xRight: iv.xRight, width: iv.xRight - iv.xLeft });
+  }
+  return out;
+}
+
 /** Snap one % value to the grid (grid in pt, converted via the page size). */
 export function snapPctToGrid(
   valuePct: number,
@@ -648,6 +668,8 @@ export function sanitizeCustomLayoutBox(
 
 export interface CustomLayoutValidation {
   boxes: CustomLayoutBox[];
+  /** v0.10.43 — the left (verso) page's boxes; empty = the left page uses `boxes`. */
+  leftPageBoxes: CustomLayoutBox[];
   pageOverrides: Record<string, CustomLayoutBox[]>;
   warnings: string[];
   overlaps: Array<{ a: string; b: string }>;
@@ -696,8 +718,16 @@ export function sanitizeCustomLayoutDesign(
       sanitizeCustomLayoutBox(b, { gridSizePt: design.gridSizePt, ...opts })
     );
   }
+  const leftSeen = new Set<string>();
+  const leftPageBoxes = (design.leftPageBoxes ?? []).map(raw => {
+    let id = raw.id || newBoxId();
+    if (leftSeen.has(id)) id = newBoxId();
+    leftSeen.add(id);
+    return sanitizeCustomLayoutBox({ ...raw, id }, { gridSizePt: design.gridSizePt, ...opts });
+  });
   return {
     boxes,
+    leftPageBoxes,
     pageOverrides,
     warnings,
     overlaps,

@@ -657,6 +657,12 @@ export interface ContentUnit {
   footnoteAnchorCharOffset?: number;
   /** v0.3.0 (Module E): explicit side-by-side parallel group id (source + translation / versions). */
   parallelGroupId?: string;
+  /**
+   * v0.10.43 — the custom-layout stream this unit belongs to (the box its
+   * .docx was dropped on). A unit with a stream flows only into boxes of
+   * that stream (`CustomLayoutBox.streamId`).
+   */
+  customStreamId?: string;
 }
 
 /**

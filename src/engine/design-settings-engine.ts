@@ -2649,6 +2649,7 @@ export class DesignSettingsEngine {
         ...next.pageLayout.customLayout,
         boxes: validation.boxes,
         pageOverrides: validation.pageOverrides,
+        ...(next.pageLayout.customLayout.leftPageBoxes ? { leftPageBoxes: validation.leftPageBoxes } : {}),
       };
       if (validation.warnings.length > 0) {
         clamped = true;

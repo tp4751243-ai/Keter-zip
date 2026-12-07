@@ -494,7 +494,10 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
             }
           />
 
-          {/* STEP 2: DYNAMIC MULTI-SLOT .DOCX UPLOAD MATRIX + SINGLE PROMINENT CTA */}
+          {/* STEP 2: DYNAMIC MULTI-SLOT .DOCX UPLOAD MATRIX + SINGLE PROMINENT CTA
+              (v0.10.43 — not for a custom layout: each box of the spread
+              studio takes its own .docx, and the studio creates the book) */}
+          {homeSetup.baseLayout !== 'custom_layout' && (
           <div className="pt-6 border-t border-[var(--ui-border)] space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -542,11 +545,6 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
                 )
               }
               onFileCountChange={setStagedFileCount}
-              blockedReason={
-                homeSetup.baseLayout === 'custom_layout' && !homeSetup.specComplete
-                  ? t("ספר מותאם: יש לאשר את כל 16 שלבי ההגדרה למעלה לפני העימוד.")
-                  : undefined
-              }
               onStartEmptyInArchetype={handleStartEmptyInSelectedLayout}
               // v0.9.9 repair (B3a): the hub's quiet fallback label must match the
               // chosen starter mode — "empty document" would lie when sample is on.
@@ -557,6 +555,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
               }
             />
           </div>
+          )}
         </section>
 
         {/* QUIET FOOTER STRIP: Offline note & Help guide */}

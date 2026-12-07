@@ -79,6 +79,7 @@ import {
   defaultCustomLayoutDesign,
   isMainTextBox,
   sanitizeCustomLayoutDesign,
+  mergeFlowIntervals,
 } from './custom-layout-engine';
 import { CustomLayoutBox, SemanticStyleRole } from '../types/design-settings';
 import { detectYiddish } from './yiddish-sefarim';
@@ -1563,10 +1564,24 @@ export class PaginationEngine {
         }
         return max;
       });
+      // v0.10.43 — the page holding the text unit right before the image
+      // (parallel streams on one page — a custom spread's commentaries —
+      // made the page's highest order useless as an anchor).
+      const lastPageOfUnit = new Map<string, number>();
+      doc.pages.forEach((page, i) => {
+        for (const line of [...page.sourceLines, ...page.rashiLines, ...page.tosafotLines, ...(page.column2Lines ?? []), ...(page.sideNoteLines ?? [])]) {
+          if (line.unitId) lastPageOfUnit.set(line.unitId, i);
+        }
+      });
+      const textUnitsByOrder = units
+        .filter(u => u.role !== 'image' && u.role !== 'footnote' && lastPageOfUnit.has(u.id))
+        .sort((a, b) => a.order - b.order);
       const byAnchor = new Map<number, ContentUnit[]>();
       for (const img of sortedImages) {
         let anchor = -1;
-        for (let i = 0; i < doc.pages.length; i++) {
+        const before = [...textUnitsByOrder].reverse().find(u => u.order < img.order && (!img.customStreamId || u.customStreamId === img.customStreamId));
+        if (before) anchor = lastPageOfUnit.get(before.id)!;
+        else for (let i = 0; i < doc.pages.length; i++) {
           if (pageMaxOrder[i] !== -Infinity && pageMaxOrder[i] < img.order) anchor = i;
         }
         const arr = byAnchor.get(anchor) ?? [];
@@ -2147,6 +2162,73 @@ export class PaginationEngine {
   }
 
   /**
+   * v0.10.43 — Rav-Text wrap regions for one page (custom layout).
+   *
+   * After a first fill, a box whose text RAN OUT before its bottom (a short
+   * Rashi beside a long Gemara) frees the rest of its column. Each
+   * neighbouring box that still has text (it ran out of ROOM) may widen
+   * into that freed column, from the short box's last line + `gutterPt`
+   * down to the shorter of the two bottoms — the classic shape of a Vilna
+   * page. With a neighbour on both sides, the freed column is split at its
+   * centre. A third box under the freed column stops the region above it.
+   * Header and footnote boxes neither wrap nor are wrapped.
+   */
+  static ravTextWrapRegions(
+    boxes: CustomLayoutBox[],
+    lines: TypesetLine[],
+    contentWidth: number,
+    contentHeight: number,
+    gutterPt: number,
+    hasMoreText: (box: CustomLayoutBox) => boolean
+  ): Map<string, Array<{ x0: number; x1: number; y0: number; y1: number }>> {
+    const out = new Map<string, Array<{ x0: number; x1: number; y0: number; y1: number }>>();
+    const rect = (b: CustomLayoutBox) => ({
+      x: (b.xPct / 100) * contentWidth,
+      y: (b.yPct / 100) * contentHeight,
+      w: (b.widthPct / 100) * contentWidth,
+      h: (b.heightPct / 100) * contentHeight,
+    });
+    const flows = (b: CustomLayoutBox) => b.role !== 'header' && b.role !== 'footnote' && !b.shape;
+    for (const s of boxes) {
+      if (!flows(s) || hasMoreText(s)) continue;
+      const r = rect(s);
+      const own = lines.filter(l => l.customLayoutBoxId === s.id);
+      const used = own.length ? Math.max(...own.map(l => (l.yTop ?? l.yBaseline - l.ascent) + l.height)) : r.y - gutterPt;
+      const y0 = used + gutterPt;
+      if (y0 > r.y + r.h - 12) continue;
+      const tol = 1;
+      const near = (a: number, b: number) => Math.abs(a - b) <= contentWidth * 0.2;
+      const right = boxes.filter(n => n !== s && flows(n) && hasMoreText(n) && rect(n).x >= r.x + r.w - tol && near(rect(n).x, r.x + r.w));
+      const left = boxes.filter(n => n !== s && flows(n) && hasMoreText(n) && rect(n).x + rect(n).w <= r.x + tol && near(rect(n).x + rect(n).w, r.x));
+      const pickClosest = (list: CustomLayoutBox[], key: (b: CustomLayoutBox) => number) =>
+        list.filter(n => rect(n).y < r.y + r.h && rect(n).y + rect(n).h > y0).sort((a, b) => key(a) - key(b))[0];
+      const R = pickClosest(right, n => rect(n).x);
+      const L = pickClosest(left, n => -(rect(n).x + rect(n).w));
+      const mid = r.x + r.w / 2;
+      const claims: Array<{ n: CustomLayoutBox; x0: number; x1: number }> = [];
+      if (R) claims.push({ n: R, x0: L ? mid + gutterPt / 2 : r.x, x1: rect(R).x });
+      if (L) claims.push({ n: L, x0: rect(L).x + rect(L).w, x1: R ? mid - gutterPt / 2 : r.x + r.w });
+      for (const c of claims) {
+        const nr = rect(c.n);
+        let top = Math.max(y0, nr.y);
+        let bottom = Math.min(r.y + r.h, nr.y + nr.h);
+        for (const o of boxes) {
+          if (o === s || o === c.n) continue;
+          const or = rect(o);
+          if (or.x >= c.x1 || or.x + or.w <= c.x0 || or.y >= bottom || or.y + or.h <= top) continue;
+          if (or.y > top) bottom = Math.min(bottom, or.y - gutterPt);
+          else top = Math.max(top, or.y + or.h + gutterPt);
+        }
+        if (bottom - top < 12 || c.x1 - c.x0 < 12) continue;
+        const list = out.get(c.n.id) ?? [];
+        list.push({ x0: c.x0, x1: c.x1, y0: top, y1: bottom });
+        out.set(c.n.id, list);
+      }
+    }
+    return out;
+  }
+
+  /**
    * v0.6.0 Part C (§2) — Custom Layout pagination.
    *
    * The boxes REALLY drive pagination now (v0.5.0 fell through to the
@@ -2190,6 +2272,11 @@ export class PaginationEngine {
         ? validation.boxes
         : defaultCustomLayoutDesign('rav_text').boxes;
     const autoFixesApplied: string[] = [...validation.warnings];
+    // v0.10.43 — the custom spread: the left (verso) page's own boxes.
+    const leftPageBoxes = validation.leftPageBoxes;
+    // v0.10.43 — Rav-Text wrap (a longer stream widens under a shorter one).
+    const ravText = rawDesign.ravText?.enabled ? rawDesign.ravText : undefined;
+    const ravGutter = Math.max(0, Math.min(72, ravText?.gutterPt ?? 9));
 
     // v0.8.0 Part C (§6): Insert Page (force-break) unit ids for this book.
     const forceBreakIds = TypesettingRulesEngine.forcePageBreakUnitIds(rulesConfig);
@@ -2239,6 +2326,41 @@ export class PaginationEngine {
       return paraCache.get(u.id);
     };
     const hasRemaining = () => queue.some(q => q.next < q.words.length);
+
+    // v0.10.43 — streams: a unit imported for a box's stream flows only
+    // into boxes of that stream (a linked stream runs box to box, page to
+    // page). A box whose stream has no text takes text by its role.
+    const streamsWithUnits = new Set(units.map(u => u.customStreamId).filter((x): x is string => !!x));
+    const streamActive = (box: CustomLayoutBox) => !!box.streamId && streamsWithUnits.has(box.streamId);
+    let currentPageStreams = new Set<string>();
+    // v0.10.43 — footnotes in a footnotes box wait for their anchor: a note
+    // appears on the page where its marker is set, never before it.
+    const cursorById = new Map(queue.map(q => [q.unit.id, q]));
+    const isFootnoteBox = (box: CustomLayoutBox) =>
+      !isMainTextBox(box) && acceptedRolesForBox(box).every(r => r === 'footnote');
+    const footnoteReady = (u: ContentUnit): boolean => {
+      if (u.role !== 'footnote' || !u.footnoteAnchorUnitId) return true;
+      const anchor = cursorById.get(u.footnoteAnchorUnitId);
+      if (!anchor) return true;
+      const at = Math.min(anchor.words.length, Math.max(1, (u.footnoteAnchorWordIndex ?? 0) + 1));
+      return anchor.next >= at;
+    };
+    /** Whether this box takes this unit's text ('blocked': it would, but must wait — stop here). */
+    const boxTakes = (
+      box: CustomLayoutBox,
+      u: ContentUnit,
+      pageRolesCovered: Set<ContentRole>
+    ): boolean | 'blocked' => {
+      let takes: boolean;
+      if (u.role !== 'footnote' && streamActive(box)) takes = u.customStreamId === box.streamId;
+      else if (u.role !== 'footnote' && u.customStreamId && currentPageStreams.has(u.customStreamId)) takes = false;
+      else {
+        // v0.9.2 Part A (A1): the box's tier decides what it accepts.
+        takes = acceptedRolesForBox(box).includes(u.role) || (isMainTextBox(box) && !pageRolesCovered.has(u.role));
+      }
+      if (takes && isFootnoteBox(box) && !footnoteReady(u)) return 'blocked';
+      return takes;
+    };
     const remainingWordCount = () =>
       queue.reduce((acc, q) => acc + (q.words.length - q.next), 0);
 
@@ -2247,12 +2369,11 @@ export class PaginationEngine {
       box: CustomLayoutBox,
       pageRolesCovered: Set<ContentRole>
     ): WordCursor | null => {
-      // v0.9.2 Part A (A1): the box's tier decides what it accepts.
-      const accepted = acceptedRolesForBox(box);
       for (const q of queue) {
         if (q.next >= q.words.length) continue;
-        if (accepted.includes(q.unit.role)) return q;
-        if (isMainTextBox(box) && !pageRolesCovered.has(q.unit.role)) return q;
+        const t = boxTakes(box, q.unit, pageRolesCovered);
+        if (t === 'blocked') return null;
+        if (t) return q;
       }
       return null;
     };
@@ -2269,18 +2390,13 @@ export class PaginationEngine {
       lineHeight: number,
       fontSizePt: number
     ): TypesetLine | null => {
-      // v0.9.2 Part A (A1): the box's tier decides what it accepts.
-      const accepted = acceptedRolesForBox(box);
       const spaceWord = engine.getShaper().shapeWord(' ');
       const words: ShapedWord[] = [];
       let width = 0;
       let spaceCount = 0;
       // The paragraph this line belongs to (the same eligibility rule as
       // the fill loop below), its line number, and so its indent.
-      const lead = queue.find(q =>
-        q.next < q.words.length &&
-        (accepted.includes(q.unit.role) || (isMainTextBox(box) && !pageRolesCovered.has(q.unit.role)))
-      );
+      const lead = queue.find(q => q.next < q.words.length && boxTakes(box, q.unit, pageRolesCovered) === true);
       const leadPara = lead ? paragraphFor(lead.unit) : undefined;
       const lineInUnit = lead ? (linesTakenByUnit.get(lead.unit.id) ?? 0) : 0;
       const ind = leadPara
@@ -2296,10 +2412,9 @@ export class PaginationEngine {
         // v0.8.0 Part C (§6): never let a line absorb a force-break unit —
         // the break unit starts the next page instead.
         if (words.length > 0 && forceBreakIds.has(q.unit.id)) break outer;
-        const roleMatches = accepted.includes(q.unit.role);
-        if (!roleMatches) {
-          if (!isMainTextBox(box) || pageRolesCovered.has(q.unit.role)) continue;
-        }
+        const takes = boxTakes(box, q.unit, pageRolesCovered);
+        if (takes === 'blocked') break outer;
+        if (!takes) continue;
         while (q.next < q.words.length) {
           const w = q.words[q.next];
           // v0.9.2 Part A (A1): clamp each taken word to the box's
@@ -2392,6 +2507,8 @@ export class PaginationEngine {
      * lines), so the caller starts a new page.
      */
     let currentPageBoxes: CustomLayoutBox[] = [];
+    /** v0.10.43 — Rav-Text wrap regions for this pass: box id → extra bands it may widen into. */
+    let currentExtensions = new Map<string, Array<{ x0: number; x1: number; y0: number; y1: number }>>();
     const fillBox = (
       box: CustomLayoutBox,
       pageLines: TypesetLine[],
@@ -2443,6 +2560,14 @@ export class PaginationEngine {
             });
           }
         }
+        // v0.10.43 — Rav-Text wrap: under a shorter neighbour's last line
+        // this box widens into the freed column (one merged measure).
+        if (!ignoreShape) {
+          for (const ext of currentExtensions.get(box.id) ?? []) {
+            if (y < ext.y0 - 0.5 || y + lh > ext.y1 + 0.5) continue;
+            intervals = mergeFlowIntervals([...intervals, { xLeft: ext.x0, xRight: ext.x1, width: ext.x1 - ext.x0 }]);
+          }
+        }
         for (const iv of intervals) {
           if (!hasRemaining()) break;
           const line = breakLineInInterval(box, pageRolesCovered, iv, lh, fs);
@@ -2478,26 +2603,48 @@ export class PaginationEngine {
     while (hasRemaining() && guard < 500) {
       guard++;
       const p = pages.length;
-      const pageBoxes =
+      // v0.10.43 — a spread: folio 1, 3, … (recto, the right page) uses
+      // `boxes`, folio 2, 4, … (verso, the left page) `leftPageBoxes`.
+      const sideBoxes = p % 2 === 1 && leftPageBoxes.length > 0 ? leftPageBoxes : globalBoxes;
+      const pageBoxesRaw =
         validation.pageOverrides[String(p)]?.length > 0
           ? validation.pageOverrides[String(p)]
-          : globalBoxes;
+          : sideBoxes;
+      // v0.10.43 — the footnotes box is filled last, so a note goes only
+      // where its anchor was set on this page.
+      const pageBoxes = [...pageBoxesRaw.filter(b => !isFootnoteBox(b)), ...pageBoxesRaw.filter(b => isFootnoteBox(b))];
       const pageRolesCovered = new Set<ContentRole>(
         // v0.9.2 Part A (A1): tier roles, not role roles.
         pageBoxes.flatMap(b => acceptedRolesForBox(b))
       );
-      const pageLines: TypesetLine[] = [];
+      currentPageStreams = new Set(pageBoxes.filter(streamActive).map(b => b.streamId!));
       currentPageBoxes = pageBoxes;
-      for (const box of pageBoxes) {
-        // v0.8.0 Part C (§6): fillBox reports when the next eligible unit
-        // carries an Insert Page force-break — end the page there.
-        const endPage = fillBox(box, pageLines, pageRolesCovered, false);
-        if (endPage) {
-          autoFixesApplied.push('מעבר עמוד כפוי: דף חדש מתחיל ביחידה הבאה.');
-          break;
+      const runPass = (): { lines: TypesetLine[]; forced: boolean } => {
+        const lines: TypesetLine[] = [];
+        for (const box of pageBoxes) {
+          // v0.8.0 Part C (§6): fillBox reports when the next eligible unit
+          // carries an Insert Page force-break — end the page there.
+          if (fillBox(box, lines, pageRolesCovered, false)) return { lines, forced: true };
+          if (!hasRemaining()) break;
         }
-        if (!hasRemaining()) break;
+        return { lines, forced: false };
+      };
+      currentExtensions = new Map();
+      const snap = ravText ? { next: queue.map(q => q.next), taken: new Map(linesTakenByUnit) } : null;
+      let pass = runPass();
+      if (snap && !pass.forced) {
+        const ext = this.ravTextWrapRegions(pageBoxes, pass.lines, contentWidth, contentHeight, ravGutter, b => peekEligible(b, pageRolesCovered) !== null);
+        if (ext.size > 0) {
+          queue.forEach((q, i) => { q.next = snap.next[i]; });
+          linesTakenByUnit.clear();
+          for (const [k, v] of snap.taken) linesTakenByUnit.set(k, v);
+          currentExtensions = ext;
+          pass = runPass();
+          currentExtensions = new Map();
+        }
       }
+      const pageLines: TypesetLine[] = pass.lines;
+      if (pass.forced) autoFixesApplied.push('מעבר עמוד כפוי: דף חדש מתחיל ביחידה הבאה.');
       if (pageLines.length === 0 && hasRemaining()) {
         // Nothing fit anywhere on this page (intervals narrower than one
         // word): re-fill the widest box with the polygon ignored, so no

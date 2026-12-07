@@ -45,6 +45,7 @@ import {
 import { getRecipeById } from './engine/historical-layouts';
 import { layoutDisplayLabel, startOptionForSetup } from './engine/layout-presets';
 import { applySpecValues } from './engine/book-spec';
+import { applyRoleFonts } from './engine/custom-spread-settings';
 import { wholeBookBalancingPass } from './engine/book-balancing';
 import type { BookBalancingReport } from './engine/book-balancing';
 // v0.9.8 Phase 1 — Developer Mode (default OFF: QA/dev surfaces hidden)
@@ -1711,6 +1712,8 @@ export default function App() {
           : baseSettings;
         // v0.10.39 — the custom sefer's setup values (every step's choices)
         if (chosen?.spec) nextSettings = applySpecValues(nextSettings, chosen.spec).settings;
+        // v0.10.43 — each stream's font (the spread studio's typography)
+        if (chosen?.roleFonts) nextSettings = applyRoleFonts(nextSettings, chosen.roleFonts);
         commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד מותאמת אישית'));
       } else if (pendingArchetype) {
         // A Chumash card with Chumash files: the trained Mikraot Gedolot
@@ -1790,6 +1793,15 @@ export default function App() {
   // Create New Project from NewProjectModal or Home Mode
   const handleCreateNewProject = useCallback(
     (title: string, nextLayoutType: BookLayoutType, mode: 'blank' | 'sample', setup?: ChosenSetup) => {
+      // v0.10.43 — the custom spread studio hands over its text (each box's
+      // .docx, or its sample text): the book is created from it in one step.
+      if (setup?.units && setup.customLayout) {
+        setIsNewProjectModalOpen(false);
+        handleImportUnits(setup.units, title, [], undefined, setup);
+        setEditingUnitId(null);
+        setActiveWorkMode('edit');
+        return;
+      }
       let units: ContentUnit[] = [];
       let links: RavTextLink[] = [];
       // v0.9.9 — the chosen setup arrives as an explicit argument
@@ -1885,7 +1897,7 @@ export default function App() {
       setActiveWorkMode('edit');
       showToast(tf('פרויקט חדש "{title}" נוצר בהצלחה!', { title }), 'success');
     },
-    [loadProjectSnapshotIntoWorkspace, showToast]
+    [loadProjectSnapshotIntoWorkspace, showToast, handleImportUnits]
   );
 
   // Recover Autosaved Work (Takes user into 'edit' on success)
