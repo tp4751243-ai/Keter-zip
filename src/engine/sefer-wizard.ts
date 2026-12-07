@@ -35,7 +35,7 @@
  * over the classifier's guess.
  */
 
-import type { BookLayoutType, ContentRole, ContentUnit } from '../types/typesetter';
+import type { BookLayoutType, ContentRole, ContentUnit, RavTextLink } from '../types/typesetter';
 import { CORE_START_LAYOUTS, type CoreStartLayoutOption } from './layout-presets';
 import { getRecipeById } from './historical-layouts';
 import type { LayoutRecipe } from './layout-recipes';
@@ -328,6 +328,16 @@ export interface ChosenSetup {
   units?: ContentUnit[];
   /** v0.10.43 — a font family per role (a stream's typography in the studio). */
   roleFonts?: Partial<Record<ContentRole, string>>;
+  /**
+   * v0.10.44 — the studio's auto layout: the book is set by the trained
+   * engine for the boxes' arrangement (no exact boxes). The arrangement is
+   * the user's choice, so the "files win" re-classification never replaces it.
+   */
+  autoLayout?: boolean;
+  /** v0.10.44 — commentary → source links found in the studio's files. */
+  links?: RavTextLink[];
+  /** v0.10.44 — what the auto layout laid the book out as (the toast). */
+  autoLabel?: { lineHe: string; lineEn: string };
 }
 
 /** The chosen setup for one of the 11 start-screen cards. */

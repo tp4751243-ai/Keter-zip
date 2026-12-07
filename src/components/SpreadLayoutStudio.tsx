@@ -27,6 +27,7 @@ import { buildSpreadSettings, roleFontsForSpread } from '../engine/custom-spread
 import { SpreadPageCanvas } from './SpreadPageCanvas';
 import { SpreadPreview } from './SpreadPreview';
 import { SpreadAdvancedOptions } from './SpreadAdvancedOptions';
+import { autoLayoutPlan, autoPlanSettings, type AutoLayoutPlan } from '../engine/custom-spread-auto';
 import { useLanguage } from '../i18n/LanguageContext';
 
 /**
@@ -81,6 +82,19 @@ export const SpreadLayoutStudio: React.FC<{
 
   const settings = useMemo(() => buildSpreadSettings(spread, spec).settings, [spread, spec]);
   const previewUnits = useMemo(() => sampleStreamUnits(spread), [spread]);
+  // v0.10.44 — auto layout (default): the boxes give the arrangement, the
+  // trained engine sets the pages with all its rules. Off = exact boxes.
+  const [auto, setAuto] = useState(true);
+  const [autoPlan, setAutoPlan] = useState<AutoLayoutPlan | null>(null);
+  useEffect(() => {
+    if (!auto) return;
+    // re-planned shortly after the last change (a drag does not re-plan every frame)
+    const t = setTimeout(() => {
+      try { setAutoPlan(autoLayoutPlan(spread, { sample: true, title })); } catch { setAutoPlan(null); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [auto, spread, title]);
+  const autoSettings = useMemo(() => (autoPlan ? autoPlanSettings(autoPlan) : null), [autoPlan]);
   const g = settings.pageLayout.geometry;
   const contentW = g.pageWidth - g.marginInside - g.marginOutside;
   const contentH = g.pageHeight - g.marginTop - g.marginBottom;
@@ -93,6 +107,19 @@ export const SpreadLayoutStudio: React.FC<{
   const gridPct = {
     x: spread.gridSizePt > 0 ? (spread.gridSizePt / contentW) * 100 : 0,
     y: spread.gridSizePt > 0 ? (spread.gridSizePt / contentH) * 100 : 0,
+  };
+
+  /** v0.10.44 — the trained setup: the arrangement's engine, the files' units with their roles, the links. */
+  const buildAutoSetup = (): ChosenSetup => {
+    const plan = autoLayoutPlan(spread, { title });
+    return {
+      baseLayout: plan.baseLayout,
+      ...(plan.recipeId ? { recipeId: plan.recipeId } : {}),
+      units: plan.units,
+      links: plan.links,
+      autoLayout: true,
+      autoLabel: { lineHe: plan.labelHe, lineEn: plan.labelEn },
+    };
   };
 
   const buildSetup = (): ChosenSetup => {
@@ -239,6 +266,26 @@ export const SpreadLayoutStudio: React.FC<{
         </span>
       </div>
 
+      {/* v0.10.44 — auto layout with the trained Hebrew typesetting rules */}
+      <div className={`rounded-xl border p-3 flex flex-wrap items-start gap-3 ${auto ? 'border-[var(--ui-selected-border)] bg-[var(--ui-selected-bg)]' : 'border-[var(--ui-border)]'}`} data-testid={`${testId}-auto`}>
+        <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+          <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} data-testid={`${testId}-auto-toggle`} className="accent-[var(--ui-accent)] w-4 h-4" />
+          {he ? 'עימוד אוטומטי — כל כללי העימוד העברי המאומנים' : 'Auto layout — all the trained Hebrew typesetting rules'}
+        </label>
+        <p className="flex-1 min-w-[16rem] text-[11px] leading-relaxed text-[var(--ui-text-secondary)]">
+          {auto
+            ? (he
+                ? 'התיבות קובעות מה יש בספר ואיפה בערך: מפרשים לצד המקור ← רב-טקסט (צורת הדף, ברך, המפרשים עוטפים, כל עמוד מלא, כל דיבור המתחיל באותו עמוד עם המקור שלו); מפרשים מתחת ← מקור למעלה ופירוש למטה; טקסט ראשי בלבד ← סוג הספר מזוהה ומקבל את העיצוב המאומן שלו.'
+                : 'The boxes say what the book holds and roughly where: commentaries beside the source → Rav-Text (the Vilna page, the knee, commentaries wrapping the source, every page full, each dibbur hamatchil on its source\'s page); commentaries below → source on top, commentary below; main text only → the book type is recognised and gets its trained design.')
+            : (he ? 'תיבות מדויקות: הטקסט זורם בדיוק בתוך התיבות שציירתם.' : 'Exact boxes: the text flows exactly inside the boxes you drew.')}
+          {auto && autoPlan && (
+            <span className="block mt-1 font-semibold text-[var(--ui-text-primary)]" data-testid={`${testId}-auto-plan`} data-layout={autoPlan.baseLayout}>
+              {he ? `ייבנה כ: ${autoPlan.labelHe}` : `Will be set as: ${autoPlan.labelEn}`}
+            </span>
+          )}
+        </p>
+      </div>
+
       {/* The spread: right page on the right, left page on the left */}
       <div className="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3">
         <div dir="rtl" className="flex flex-wrap items-start justify-center gap-3" data-testid={`${testId}-spread`}>
@@ -273,7 +320,11 @@ export const SpreadLayoutStudio: React.FC<{
         />
         {/* the preview stays in view while the options scroll */}
         <div className="lg:sticky lg:top-2 self-start">
-          <SpreadPreview settings={settings} units={previewUnits} title={title} pageWidth={210} he={he} testId={`${testId}-preview`} />
+          {auto && autoPlan && autoSettings ? (
+            <SpreadPreview settings={autoSettings} units={autoPlan.units} links={autoPlan.links} layoutType={autoPlan.baseLayout} title={title} pageWidth={210} he={he} testId={`${testId}-preview`} />
+          ) : (
+            <SpreadPreview settings={settings} units={previewUnits} title={title} pageWidth={210} he={he} testId={`${testId}-preview`} />
+          )}
         </div>
       </div>
 
@@ -287,7 +338,7 @@ export const SpreadLayoutStudio: React.FC<{
           type="button"
           data-testid={`${testId}-create`}
           disabled={busy.size > 0}
-          onClick={() => onCreate(buildSetup())}
+          onClick={() => onCreate(auto ? buildAutoSetup() : buildSetup())}
           className="disabled:opacity-40 px-5 py-2 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] text-xs font-semibold flex items-center gap-2 shadow-xs"
         >
           <FilePlus2 className="w-4 h-4" />

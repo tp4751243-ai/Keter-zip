@@ -204,5 +204,59 @@ const allLines = (pg: any): TypesetLine[] => [
   check('the wrap fits more on the first page', gemara(on.doc).reduce((n, l) => n + l.words.length, 0) > gemara(off.doc).reduce((n, l) => n + l.words.length, 0));
 }
 
+// v0.10.44 — the same book in every box (the user's Kedushat Levi in the
+// Gemara, Rashi and Tosafot boxes): headings, short and long paragraphs in
+// each stream. No line may ever print over another — the Rav-Text wrap
+// once let a "finished" box find more text on the second pass and print
+// into the column its neighbour had widened into.
+{
+  let s = defaultSpread('rav_text');
+  const book = (tag: string, role: ContentUnit['role']): ContentUnit[] => {
+    const out: ContentUnit[] = [];
+    let n = 0;
+    for (let k = 0; k < 14; k++) {
+      out.push({ id: `${tag}h${k}`, role: 'heading', rawText: `הסכמה ${k}`, styleName: 'Heading 2', order: n++, hierarchyLevel: 1 });
+      const lens = [12, 140, 35, 4, 260, 60, 9];
+      for (const L of lens.slice(0, 2 + (k % 5))) out.push({ id: `${tag}p${n}`, role, rawText: word(L + k, tag), styleName: 'Normal', order: n++, hierarchyLevel: 2 });
+    }
+    return out;
+  };
+  const streams = [...new Set(s.rightPageBoxes.filter(b => b.streamId && b.role !== 'footnote').map(b => b.streamId!))];
+  for (const id of streams) s = assignDocxToStream(s, id, `${id}.docx`, book(id === 'main' ? 'ג' : 'פ', id === 'main' ? 'regular_paragraph' : 'primary_comment'));
+  const doc = paginate(spreadToDesign(s, 'rav_text'), spreadUnits(s));
+  let clashes = 0;
+  let example = '';
+  for (const pg of doc.pages) {
+    const ls = allLines(pg).filter(l => l.words.some(w => !w.isSpace));
+    for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
+      const a = ls[i], b = ls[j];
+      const ay = a.yTop ?? a.yBaseline - a.ascent, by = b.yTop ?? b.yBaseline - b.ascent;
+      const vy = Math.min(ay + a.height, by + b.height) - Math.max(ay, by);
+      const vx = Math.min(a.xRight ?? 0, b.xRight ?? 0) - Math.max(a.xLeft ?? 0, b.xLeft ?? 0);
+      if (vy > 1.5 && vx > 1.5) { clashes++; if (!example) example = `page ${pg.pageNumber}: ${a.customLayoutBoxId} / ${b.customLayoutBoxId}`; }
+    }
+  }
+  check('a full book in every box: no line prints over another', clashes === 0, `${clashes} overlapping line pairs (${example})`);
+}
+
+// v0.10.44 — every line list on a page has unique line indices: the editor
+// keys each line's element by them, and repeats (single-column numbered
+// lines per paragraph) left the previous page's lines on screen while
+// scrolling, printed over the new page.
+{
+  const units: ContentUnit[] = Array.from({ length: 40 }, (_, i) => ({ id: `u${i}`, role: i % 6 === 0 ? 'heading' as const : 'regular_paragraph' as const, rawText: word(i % 6 === 0 ? 3 : 25 + (i * 7) % 60, 'שורה'), styleName: 'Normal', order: i, hierarchyLevel: 2 }));
+  for (const layoutType of ['single_column', 'two_column', 'rav_text', 'source_top_commentary_bottom'] as const) {
+    const settings = DesignSettingsEngine.createDefaultSettings({ layoutType });
+    const doc = PaginationEngine.paginateDocument({ title: 'בדיקה', layoutType, units, geometry: settings.pageLayout.geometry, designSettings: settings });
+    let dups = 0;
+    for (const pg of doc.pages) for (const [k, v] of Object.entries(pg)) {
+      if (!k.endsWith('Lines') || !Array.isArray(v)) continue;
+      const idx = (v as TypesetLine[]).map(l => l.lineIndex);
+      dups += idx.length - new Set(idx).size;
+    }
+    check(`${layoutType}: no two lines on a page share a line index (editor keys)`, dups === 0, `${dups} repeats`);
+  }
+}
+
 console.log(fails ? `\nCustom spread: ${fails} failing` : '\nCustom spread: all pass');
 process.exit(fails ? 1 : 0);

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
-import type { ContentUnit, PageTypesetResult } from '../types/typesetter';
+import type { BookLayoutType, ContentUnit, PageTypesetResult, RavTextLink } from '../types/typesetter';
 import { PaginationEngine } from '../engine/pagination-engine';
 import { PageCanvas } from './PageCanvas';
 
@@ -13,25 +13,29 @@ import { PageCanvas } from './PageCanvas';
 export const SpreadPreview: React.FC<{
   settings: ProfessionalDesignSettings;
   units: ContentUnit[];
+  /** v0.10.44 — the auto layout's trained engine (default: the exact boxes). */
+  layoutType?: BookLayoutType;
+  links?: RavTextLink[];
   title: string;
   /** Width of one page on screen, px. */
   pageWidth: number;
   he: boolean;
   testId: string;
-}> = ({ settings: liveSettings, units: liveUnits, title, pageWidth, he, testId }) => {
+}> = ({ settings: liveSettings, units: liveUnits, layoutType = 'custom_layout', links, title, pageWidth, he, testId }) => {
   // re-lay shortly after the last change (a drag does not lay out every frame)
-  const [input, setInput] = useState({ settings: liveSettings, units: liveUnits });
+  const [input, setInput] = useState({ settings: liveSettings, units: liveUnits, layoutType, links });
   useEffect(() => {
-    const t = setTimeout(() => setInput({ settings: liveSettings, units: liveUnits }), 220);
+    const t = setTimeout(() => setInput({ settings: liveSettings, units: liveUnits, layoutType, links }), 220);
     return () => clearTimeout(t);
-  }, [liveSettings, liveUnits]);
+  }, [liveSettings, liveUnits, layoutType, links]);
 
   const result = useMemo<{ pages: PageTypesetResult[]; total: number; error?: string }>(() => {
     try {
       const doc = PaginationEngine.paginateDocument({
         title,
-        layoutType: 'custom_layout',
+        layoutType: input.layoutType,
         units: input.units,
+        ...(input.links ? { links: input.links } : {}),
         geometry: input.settings.pageLayout.geometry,
         designSettings: input.settings,
       });

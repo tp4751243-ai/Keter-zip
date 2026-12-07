@@ -100,7 +100,7 @@ import {
   writeTitlePageTemplateState,
 } from './engine/title-page-templates';
 // v0.9.0 Part C — automatic layout on import + historical recipes.
-import { upgradeLegacyTwoColumnSefer, twoColumnRecipeFor } from './engine/auto-layout';
+import { upgradeLegacyTwoColumnSefer, twoColumnRecipeFor, classifyForImport } from './engine/auto-layout';
 import {
   applyRecipeToSettingsById,
   constrainDecisionToSeferType,
@@ -1669,7 +1669,7 @@ export default function App() {
       // The files are unmistakably another kind of book than the card
       // (a whole tractate imported with the Chumash card): the files win,
       // the card's layout is not used either.
-      if (bookType && decision && seferTypeForRecipe(decision.recipeId, decision.layoutType) !== bookType && !pendingCustom) {
+      if (bookType && decision && seferTypeForRecipe(decision.recipeId, decision.layoutType) !== bookType && !pendingCustom && !chosen?.autoLayout) {
         pendingArchetype = null;
         pendingRecipeId = null;
         pendingExplicitLayout = null;
@@ -1752,12 +1752,12 @@ export default function App() {
         const useTwoCol = !!twoColRecipe && (twoColRecipe === 'chassidic-drush' || twoColRecipe === 'mussar');
         let nextSettings = useTwoCol
           ? applyRecipeToSettingsById(twoColRecipe!, baseSettings)
-          : decision && decision.layoutType === pendingExplicitLayout
+          : decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout
             ? applyRecipeToSettingsById(decision.recipeId, baseSettings)
             : baseSettings;
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
         commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
-        if (decision && decision.layoutType === pendingExplicitLayout) {
+        if (decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout) {
           laidOutAs = decision;
         }
       } else if (decision) {
@@ -1767,6 +1767,8 @@ export default function App() {
         laidOutAs = decision;
       }
 
+      // v0.10.44 — the studio's auto layout says what it laid the book out as
+      if (chosen?.autoLabel) laidOutAs = chosen.autoLabel;
       setEditingUnitId(null);
       setActiveWorkMode('edit');
       const imported: { lineHe: string; lineEn: string } | null = laidOutAs;
@@ -1795,9 +1797,14 @@ export default function App() {
     (title: string, nextLayoutType: BookLayoutType, mode: 'blank' | 'sample', setup?: ChosenSetup) => {
       // v0.10.43 — the custom spread studio hands over its text (each box's
       // .docx, or its sample text): the book is created from it in one step.
-      if (setup?.units && setup.customLayout) {
+      if (setup?.units && (setup.customLayout || setup.autoLayout)) {
         setIsNewProjectModalOpen(false);
-        handleImportUnits(setup.units, title, [], undefined, setup);
+        // v0.10.44 — auto layout: the trained engine for the boxes'
+        // arrangement, with the commentaries linked to the source.
+        const info = setup.autoLayout
+          ? classifyForImport(setup.units, setup.links ?? [], { fileName: title, hasFootnotes: setup.units.some(u => u.role === 'footnote') })
+          : undefined;
+        handleImportUnits(setup.units, title, setup.links ?? [], info, setup);
         setEditingUnitId(null);
         setActiveWorkMode('edit');
         return;

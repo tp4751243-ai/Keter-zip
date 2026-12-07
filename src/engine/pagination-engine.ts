@@ -326,10 +326,37 @@ export class PaginationEngine {
     // Settings are read-only during layout: memoize style lookups (T13).
     DesignSettingsEngine.beginLayoutStyleCache();
     try {
-      return this.paginateDocumentInner(input);
+      return this.uniqueLineIndices(this.paginateDocumentInner(input));
     } finally {
       DesignSettingsEngine.endLayoutStyleCache();
     }
+  }
+
+  /**
+   * v0.10.44 — every line list on a page numbers its lines 0, 1, 2, … with
+   * no repeats. The editor keys each line's element by `stream-lineIndex`
+   * (and page-split / in-place edit find lines the same way); the
+   * single-column flow numbered lines per paragraph, so a page had seven
+   * line 0s — React reused the wrong elements and lines of the previous
+   * page stayed on screen under the new ones while scrolling.
+   */
+  private static uniqueLineIndices(doc: BookTypesetDocument): BookTypesetDocument {
+    const fix = (lines: unknown) => {
+      if (!Array.isArray(lines) || lines.length < 2) return;
+      const seen = new Set<number>();
+      let dup = false;
+      for (const l of lines as TypesetLine[]) {
+        if (typeof l?.lineIndex !== 'number') return;
+        if (seen.has(l.lineIndex)) { dup = true; break; }
+        seen.add(l.lineIndex);
+      }
+      if (dup) (lines as TypesetLine[]).forEach((l, i) => { l.lineIndex = i; });
+    };
+    for (const page of doc.pages ?? []) {
+      for (const [k, v] of Object.entries(page)) if (k.endsWith('Lines')) fix(v);
+      for (const block of page.peripheralStreams ?? []) fix(block.lines);
+    }
+    return doc;
   }
 
   private static paginateDocumentInner(input: PaginationInput): BookTypesetDocument {
@@ -2560,6 +2587,27 @@ export class PaginationEngine {
             });
           }
         }
+        // v0.10.44 — a region another box widened into (Rav-Text wrap)
+        // belongs to that box alone: this box never prints there, even if
+        // it finds more text on the second pass (that overlapped two
+        // streams line over line).
+        if (!ignoreShape) {
+          for (const [owner, regions] of currentExtensions) {
+            if (owner === box.id) continue;
+            for (const ext of regions) {
+              if (ext.y0 >= y + lh || ext.y1 <= y) continue;
+              const cutL = ext.x0 - 1;
+              const cutR = ext.x1 + 1;
+              intervals = intervals.flatMap(iv => {
+                if (cutR <= iv.xLeft || cutL >= iv.xRight) return [iv];
+                const parts: Array<{ xLeft: number; xRight: number; width: number }> = [];
+                if (cutL > iv.xLeft) parts.push({ xLeft: iv.xLeft, xRight: cutL, width: cutL - iv.xLeft });
+                if (cutR < iv.xRight) parts.push({ xLeft: cutR, xRight: iv.xRight, width: iv.xRight - cutR });
+                return parts.filter(pt => pt.width >= 10);
+              });
+            }
+          }
+        }
         // v0.10.43 — Rav-Text wrap: under a shorter neighbour's last line
         // this box widens into the freed column (one merged measure).
         if (!ignoreShape) {
@@ -2600,7 +2648,7 @@ export class PaginationEngine {
     const pages: PageTypesetResult[] = [];
     const placedOnPrevPage = new Set<string>();
     let guard = 0;
-    while (hasRemaining() && guard < 500) {
+    while (hasRemaining() && guard < 5000) {
       guard++;
       const p = pages.length;
       // v0.10.43 — a spread: folio 1, 3, … (recto, the right page) uses
