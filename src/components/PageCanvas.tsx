@@ -1747,6 +1747,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     return [Math.max(0, right - span), right];
   };
 
+  // v0.10.45 — React keys of this render's lines. Pagination numbers every
+  // page's lines uniquely, but a repeated key (an older saved book, a line a
+  // page-break moved here) made React keep the previous page's lines on
+  // screen under the new ones while scrolling — so a repeat gets its own key.
+  const renderedLineKeys = new Map<string, number>();
   // Helper to render a typeset line
   const renderLine = (line: TypesetLine, keyPrefix: string) => {
     const isComment =
@@ -1858,9 +1863,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         ? '#222120'
         : '#121214');
 
+    const keyRepeat = renderedLineKeys.get(lineKey) ?? 0;
+    renderedLineKeys.set(lineKey, keyRepeat + 1);
     return (
       <div
-        key={lineKey}
+        key={keyRepeat ? `${lineKey}#${keyRepeat}` : lineKey}
         // v0.5.0 Part B (Module 4): hover targets the whole SECTION.
         // Entering any line of a section highlights the section's single
         // bounding box (see `blockOverlays`); the word spans below no
