@@ -146,6 +146,12 @@ export class InPlaceEditEngine {
       { prefix: 'col2', lines: page.column2Lines || [] },
       { prefix: 'rashi', lines: page.rashiLines || [] },
       { prefix: 'tosafot', lines: page.tosafotLines || [] },
+      { prefix: 'margin', lines: page.marginLines || [] },
+      { prefix: 'tertiary', lines: page.tertiaryLines || [] },
+      ...(page.peripheralStreams || []).map(ps => ({
+        prefix: `periph-${ps.stream}`,
+        lines: ps.lines || [],
+      })),
       { prefix: 'fn', lines: page.footnoteLines || [] },
     ];
 
@@ -176,20 +182,25 @@ export class InPlaceEditEngine {
 
     for (let lIdx = 0; lIdx < matchedLines.length; lIdx++) {
       const { lineKey, line } = matchedLines[lIdx];
-      const realWords = line.words.filter(
-        w => !w.isSpace && w.text.trim().length > 0 && (w.unitId ?? line.unitId) === unitId
-      );
+      const nonSpaceWords = line.words.filter(w => !w.isSpace);
+      const realWords: Array<{ word: ShapedWord; domWordIdx: number }> = [];
+      for (let nwIdx = 0; nwIdx < nonSpaceWords.length; nwIdx++) {
+        const w = nonSpaceWords[nwIdx];
+        if (w.text.trim().length > 0 && (w.unitId ?? line.unitId) === unitId) {
+          realWords.push({ word: w, domWordIdx: nwIdx });
+        }
+      }
       if (realWords.length === 0) continue;
 
       const lineCharStart = currentOffset;
       const lineWords: WordCharSpan[] = [];
 
-      for (let wIdx = 0; wIdx < realWords.length; wIdx++) {
+      for (let rIdx = 0; rIdx < realWords.length; rIdx++) {
         if (wordCounter > 0) {
           textParts.push(' ');
           currentOffset += 1;
         }
-        const w = realWords[wIdx];
+        const { word: w, domWordIdx } = realWords[rIdx];
         const wText = w.text;
         const wStart = currentOffset;
         const wEnd = wStart + wText.length;
@@ -199,7 +210,7 @@ export class InPlaceEditEngine {
           lineKey,
           lineIndexInUnit: lineSpans.length,
           lineObj: line,
-          wordIndexInLine: wIdx,
+          wordIndexInLine: domWordIdx,
           wordIndexInUnitSlice: wordCounter,
           word: w,
           text: wText,
@@ -239,14 +250,16 @@ export class InPlaceEditEngine {
     let pageWordEndIndexExclusive = totalUnitWords;
 
     if (wordSpans.length > 0 && wordSpans.length < totalUnitWords) {
-      // Find the sub-sequence of `fullUnitWords` matching `wordSpans`
-      const firstPageWord = wordSpans[0].text;
-      const secondPageWord = wordSpans.length > 1 ? wordSpans[1].text : null;
+      const checkLen = Math.min(wordSpans.length, 6);
       for (let s = 0; s <= totalUnitWords - wordSpans.length; s++) {
-        if (
-          fullUnitWords[s] === firstPageWord &&
-          (secondPageWord === null || fullUnitWords[s + 1] === secondPageWord)
-        ) {
+        let matched = true;
+        for (let k = 0; k < checkLen; k++) {
+          if (fullUnitWords[s + k] !== wordSpans[k].text) {
+            matched = false;
+            break;
+          }
+        }
+        if (matched) {
           pageWordStartIndex = s;
           pageWordEndIndexExclusive = s + wordSpans.length;
           break;

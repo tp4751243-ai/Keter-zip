@@ -111,22 +111,13 @@ function lineFitsAtStreamEnd(
   const lines = page[key] ?? [];
   const bottom = streamBottom(lines);
   const lineHeight = (line.ascent ?? 0) + (line.descent ?? 0) || line.height || 12;
-  return bottom + lineHeight + 2 <= contentHeightPt(page);
+  return bottom + lineHeight + 4 <= contentHeightPt(page);
 }
 
-
-/**
- * Can `line` (moved WITHOUT re-positioning — this pass never re-lays a
- * page out) sit on `page` at the head / end of its column? Only when it
- * would neither overlap another line on that page nor break the reading
- * order of its column. Pages laid out by a real engine (two columns, the
- * Vilna knee …) place every line exactly, so a moved line almost never
- * fits — and must not be moved: it landed ON another line (the user's
- * Kedushat Levi PDF export failed on that overlap).
- */
 function fitsUnmoved(page: PageTypesetResult, line: TypesetLine, atHead: boolean): boolean {
   const top = line.yTop ?? line.yBaseline - (line.ascent ?? 0);
   const bot = line.yBottom ?? line.yBaseline + (line.descent ?? 0);
+  if (top < -0.25 || bot > contentHeightPt(page) + 0.25) return false;
   const xl = line.xLeft;
   const xr = line.xRight;
   const all = allLinesOf(page).filter(l => l !== line);
@@ -317,6 +308,17 @@ export function wholeBookBalancingPass(
         report.notes.push(
           `Page ${page.pageNumber}: columns end ${gap.toFixed(0)}pt apart; no whole line could be pulled forward within the page (needs repagination).`
         );
+      }
+    }
+  }
+
+  for (const idx of adjustedPages) {
+    const pg = working[idx];
+    if (!pg) continue;
+    for (const key of LINE_STREAMS) {
+      const ls = pg[key];
+      if (ls && ls.length > 0) {
+        (pg as unknown as Record<string, unknown>)[key] = ls.map((l, li) => ({ ...l, lineIndex: li }));
       }
     }
   }

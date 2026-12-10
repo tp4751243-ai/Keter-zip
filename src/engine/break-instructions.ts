@@ -353,6 +353,19 @@ function createBlankPageAfter(lastPage: PageTypesetResult): PageTypesetResult {
  * them to the next page. A single line that alone exceeds the page is kept
  * (a line is never split).
  */
+function streamLimitPt(page: PageTypesetResult, stream: (typeof LINE_STREAMS)[number]): number {
+  const ch = contentHeightPt(page);
+  if (stream !== 'footnoteLines' && (page.footnoteLines?.length ?? 0) > 0) {
+    let minFnTop = ch;
+    for (const fl of page.footnoteLines ?? []) {
+      const t = fl.yTop ?? fl.yBaseline - (fl.ascent ?? 0);
+      if (t < minFnTop) minFnTop = t;
+    }
+    return Math.min(ch, Math.max(40, minFnTop - 10));
+  }
+  return ch;
+}
+
 function restackStream(
   pages: PageTypesetResult[],
   pageIdx: number,
@@ -364,23 +377,164 @@ function restackStream(
   if (rawLines.length === 0) return [];
   // Clone: the post-pass must never rewrite yBaseline on the line objects
   // shared with the raw paginated pages.
-  let lines = rawLines.map(l => ({ ...l }));
+  const lines = rawLines.map(l => ({ ...l }));
   (page as unknown as Record<string, unknown>)[stream] = lines;
 
+  const limit = streamLimitPt(page, stream);
+  const lineStep = (line: TypesetLine): number => {
+    const ascent = line.ascent ?? 0;
+    const descent = line.descent ?? 0;
+    return Math.max(line.height ?? 0, line.leadingPt ?? 0, ascent + descent);
+  };
+
+  // Two-column pages store spanning headings + right column + left column inside sourceLines;
+  // stack each column horizontally in its own lane rather than flattening column 2 beneath column 1.
+  const cw = Math.max(40, page.geometry.pageWidth - page.geometry.marginInside - page.geometry.marginOutside);
+  const isTwoColSource =
+    page.layoutType === 'two_column' &&
+    stream === 'sourceLines' &&
+    lines.some(l => l.xLeft !== undefined && l.xRight !== undefined && l.xRight - l.xLeft < cw * 0.75);
+
+  if (isTwoColSource) {
+    const gutter = Math.max(0, page.knee?.gutterWidth ?? 16);
+    const colWidth = (cw - gutter) / 2;
+    const placed: TypesetLine[] = [];
+    const overflow: TypesetLine[] = [];
+    let yCursor = Math.max(0, anchorTopPt);
+    let idx = 0;
+    let overflowed = false;
+
+    const isSpanLine = (ln: TypesetLine): boolean =>
+      ln.xLeft === undefined || ln.xRight === undefined || ln.xRight - ln.xLeft >= cw * 0.75;
+
+    const fitsAt = (ln: TypesetLine, yStart: number): { yBottom: number; nextY: number } => {
+      const y = yStart + (ln.spaceBeforePt ?? 0);
+      const ascent = ln.ascent ?? 0;
+      const descent = ln.descent ?? 0;
+      const step = lineStep(ln);
+      return {
+        yBottom: Math.max(y + ascent + descent, y + step),
+        nextY: y + step + (ln.spaceAfterPt ?? 0),
+      };
+    };
+
+    const placeLineAt = (ln: TypesetLine, yStart: number, xLeft: number, xRight: number, colNum: number): number => {
+      const y = yStart + (ln.spaceBeforePt ?? 0);
+      const ascent = ln.ascent ?? 0;
+      const descent = ln.descent ?? 0;
+      ln.xLeft = xLeft;
+      ln.xRight = xRight;
+      ln.xStart = colNum === 2 ? cw - colWidth : 0;
+      ln.columnNumber = colNum;
+      ln.yTop = y;
+      ln.yBaseline = y + ascent;
+      ln.yBottom = ln.yBaseline + descent;
+      return y + lineStep(ln) + (ln.spaceAfterPt ?? 0);
+    };
+
+    while (idx < lines.length) {
+      if (overflowed) {
+        overflow.push(lines[idx++]);
+        continue;
+      }
+      if (isSpanLine(lines[idx])) {
+        const ln = lines[idx];
+        const m = fitsAt(ln, yCursor);
+        if (placed.length > 0 && m.yBottom > limit) {
+          overflowed = true;
+          overflow.push(ln);
+          idx++;
+          continue;
+        }
+        yCursor = placeLineAt(ln, yCursor, 0, cw, 1);
+        placed.push(ln);
+        idx++;
+        continue;
+      }
+
+      // Collect contiguous non-spanning run
+      const segStart = idx;
+      while (idx < lines.length && !isSpanLine(lines[idx])) idx++;
+      const seg = lines.slice(segStart, idx);
+
+      // Compute maximum lines that fit in one column starting at yCursor
+      const rightFitCount = (() => {
+        let y = yCursor;
+        let count = 0;
+        for (const ln of seg) {
+          const m = fitsAt(ln, y);
+          if (m.yBottom > limit && (placed.length > 0 || count > 0)) break;
+          y = m.nextY;
+          count++;
+        }
+        return count;
+      })();
+
+      if (rightFitCount === 0 && placed.length > 0) {
+        overflowed = true;
+        overflow.push(...seg);
+        continue;
+      }
+
+      const maxTwoCol = rightFitCount * 2;
+      const takeTotal = Math.min(seg.length, maxTwoCol);
+      const hasMoreAfter = idx < lines.length || seg.length > takeTotal;
+      const splitRight = hasMoreAfter
+        ? rightFitCount
+        : Math.min(rightFitCount, Math.ceil(takeTotal / 2));
+
+      let yr = yCursor;
+      let yl = yCursor;
+      for (let j = 0; j < takeTotal; j++) {
+        const ln = seg[j];
+        if (j < splitRight) {
+          const m = fitsAt(ln, yr);
+          if (m.yBottom > limit && placed.length > 0) {
+            overflowed = true;
+            overflow.push(...seg.slice(j));
+            break;
+          }
+          yr = placeLineAt(ln, yr, cw - colWidth, cw, 1);
+          placed.push(ln);
+        } else {
+          const m = fitsAt(ln, yl);
+          if (m.yBottom > limit && placed.length > 0) {
+            overflowed = true;
+            overflow.push(...seg.slice(j));
+            break;
+          }
+          yl = placeLineAt(ln, yl, 0, colWidth, 2);
+          placed.push(ln);
+        }
+      }
+      if (!overflowed && takeTotal < seg.length) {
+        overflowed = true;
+        overflow.push(...seg.slice(takeTotal));
+      }
+      yCursor = Math.max(yr, yl);
+    }
+
+    (page as unknown as Record<string, unknown>)[stream] = placed;
+    return overflow;
+  }
+
   const stack = (ls: TypesetLine[]): number => {
-    let cursor = anchorTopPt;
+    let cursor = Math.max(0, anchorTopPt);
+    let maxBottom = cursor;
     for (const line of ls) {
       cursor += line.spaceBeforePt ?? 0;
       const ascent = line.ascent ?? 0;
+      const descent = line.descent ?? 0;
+      line.yTop = cursor;
       line.yBaseline = cursor + ascent;
-      line.yBottom = line.yBaseline + (line.descent ?? 0);
-      cursor += (line.height ?? 0) + (line.spaceAfterPt ?? 0);
+      line.yBottom = line.yBaseline + descent;
+      if (line.yBottom > maxBottom) maxBottom = line.yBottom;
+      cursor += lineStep(line) + (line.spaceAfterPt ?? 0);
     }
-    return cursor;
+    return Math.max(cursor, maxBottom);
   };
 
   let bottom = stack(lines);
-  const limit = contentHeightPt(page);
   const overflow: TypesetLine[] = [];
   while (lines.length > 1 && bottom > limit) {
     const popped = lines.pop() as TypesetLine;
@@ -753,6 +907,18 @@ export function applyBreakInstructions(
   // Re-stack every stream that received moved lines (with overflow cascade),
   // so the moved text renders cleanly on the receiving pages.
   reflowAffectedStreams(working, affected, rawTops, report);
+
+  // Ensure sequential unique lineIndex values per stream and valid page metadata across all pages.
+  for (let i = 0; i < working.length; i++) {
+    const pg = working[i];
+    pg.pageIndex = i;
+    for (const key of LINE_STREAMS) {
+      const ls = pg[key];
+      if (ls && ls.length > 0) {
+        pg[key] = ls.map((l, li) => ({ ...l, lineIndex: li }));
+      }
+    }
+  }
 
   return { pages: working, report };
 }

@@ -517,6 +517,28 @@ export function clearGeminiKey(): void {
 export async function askGemini(prompt: string, context?: string): Promise<string> {
   const apiKey = getGeminiKey();
   if (!apiKey) {
+    if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
+      try {
+        const res = await fetch('/api/gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, context }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { text?: string };
+          if (data.text?.trim()) return data.text.trim();
+        } else if (res.status !== 503) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          if (errBody.error) {
+            const info = describeGeminiError(new Error(errBody.error));
+            throw new GeminiRequestError(info.kind, errBody.error);
+          }
+        }
+      } catch (err) {
+        if (err instanceof GeminiRequestError) throw err;
+        // fall through to GeminiKeyMissingError if server proxy unavailable
+      }
+    }
     throw new GeminiKeyMissingError();
   }
   const ai = new GoogleGenAI({ apiKey });

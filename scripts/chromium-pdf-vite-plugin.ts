@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import type { Browser } from 'playwright';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Plugin } from 'vite';
@@ -26,8 +26,9 @@ export function chromiumPdfPlugin(): Plugin {
           return;
         }
 
-        let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+        let browser: Browser | undefined;
         try {
+          const { chromium } = await import('playwright');
           const chunks: Buffer[] = [];
           for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
           const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));

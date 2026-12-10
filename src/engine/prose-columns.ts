@@ -409,27 +409,46 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         takeTotal = rest.length;
       } else {
         // Fill right column then left column to the foot of the page.
-        const fill = (from: number, room: () => number) => {
+        const fill = (from: number, maxLimitFor: (nextK: number) => number) => {
           let h = 0;
           let k = from;
-          while (k < rest.length && h + hs[k] <= room() + 0.01) {
-            h += hs[k];
+          while (k < rest.length) {
+            const nextBottom = h + hs[k];
+            const ascDesc = (rest[k].ascent || (rest[k].fontSizePt ?? input.fontSize) * 0.8) + (rest[k].descent || (rest[k].fontSizePt ?? input.fontSize) * 0.25);
+            const effBottom = Math.max(nextBottom, h + ascDesc);
+            if (effBottom > maxLimitFor(k + 1) + 0.01) break;
+            h = nextBottom;
             k++;
           }
           return k;
         };
-        let kR = fill(0, () => roomFor(1));
+        let kR = fill(0, nk => roomFor(nk));
         // a heading never ends a column: it moves with its text
         while (kR > 1 && kR < rest.length && isHeadLine(rest[kR - 1])) kR--;
         // orphan at the right column foot → move it over
         if (kR > 1 && kR < rest.length && startUnit(kR - 1) && !startUnit(kR)) kR--;
         // widow at the left column head → pull one more line back
         if (kR > 2 && kR < rest.length && !startUnit(kR) && (kR + 1 === rest.length || startUnit(kR + 1))) kR--;
+        const rightSpanH = (upTo: number) => {
+          let sum = 0;
+          for (let ri = 0; ri < upTo; ri++) sum += hs[ri];
+          return sum;
+        };
+        let rightH = rightSpanH(kR);
+        while (kR > 1 && rightH > roomFor(kR) + 0.01) {
+          kR--;
+          rightH = rightSpanH(kR);
+        }
         let kL = kR;
         {
           let h = 0;
-          while (kL < rest.length && h + hs[kL] <= roomFor(kL + 1) + 0.01) {
-            h += hs[kL];
+          while (kL < rest.length) {
+            const nextBottom = h + hs[kL];
+            const ascDesc = (rest[kL].ascent || (rest[kL].fontSizePt ?? input.fontSize) * 0.8) + (rest[kL].descent || (rest[kL].fontSizePt ?? input.fontSize) * 0.25);
+            const effBottom = Math.max(nextBottom, h + ascDesc);
+            const rLim = roomFor(kL + 1);
+            if (effBottom > rLim + 0.01 || rightH > rLim + 0.01) break;
+            h = nextBottom;
             kL++;
           }
         }
@@ -467,8 +486,9 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
       }
     }
 
-    // Footnotes at the page foot, full width.
-    let fy = contentH - fnH;
+    // Footnotes at the page foot, full width (never overlapping placed body lines).
+    const maxPlacedBot = placed.reduce((m, l) => Math.max(m, l.yBottom ?? l.yBaseline + l.descent), 0);
+    let fy = Math.max(maxPlacedBot > 0 ? maxPlacedBot + 8 : 0, contentH - fnH);
     const fnPlaced = fnLines.map((l, i) => {
       const out = place(l, 0, contentW, fy);
       fy += l.leadingPt || fnLeading;

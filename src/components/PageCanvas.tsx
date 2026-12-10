@@ -167,6 +167,7 @@ interface PageCanvasProps {
   // the box / text unit and reverts to the select tool. Without these
   // props the canvas behaves exactly as before (toolbar button only).
   activeFrameTool?: FrameToolId;
+  onFrameToolChange?: (tool: FrameToolId) => void;
   onDrawFrame?: (
     rect: { xPct: number; yPct: number; widthPct: number; heightPct: number },
     tool: Exclude<FrameToolId, 'select' | 'type'>
@@ -179,6 +180,12 @@ interface PageCanvasProps {
   }) => void;
   /** The running-header title (book title) is editable on the page. */
   onHeaderTitleChange?: (text: string) => void;
+  /** Edit semantic parts of the Vilna running header (masechet, perek number, perek title). */
+  onRunningHeaderPartChange?: (patch: {
+    masechetName?: string;
+    perekNumberText?: string;
+    perekTitleText?: string;
+  }) => void;
 
   // --- v0.3.0 Module E: pro typesetter tools + extras (all optional) ---
   /**
@@ -332,6 +339,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   showThreading = true,
   onCustomLayoutBoxesChange,
   onHeaderTitleChange,
+  onRunningHeaderPartChange,
   onPageSplitRequest,
   onAddBreakInstruction,
   pageBackground,
@@ -340,6 +348,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onHoverBlock,
   currentPageIndex,
   activeFrameTool = 'select',
+  onFrameToolChange,
   onDrawFrame,
   onDrawTextFrame,
   // v0.9.8 Phase 5: anchor-link overlay + click-to-re-anchor.
@@ -425,9 +434,19 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 
   // Stage 17I: Direct In-Place Caret & Selection State (No Floating Textarea!)
   const [inPlaceSelection, setInPlaceSelection] = useState<InPlaceSelectionState | null>(null);
+  const [pendingSpaceEdit, setPendingSpaceEdit] = useState<{
+    unitId: string;
+    text: string;
+    caretOffset: number;
+  } | null>(null);
   const [isDraggingTextSelection, setIsDraggingTextSelection] = useState(false);
   const isComposingImeRef = useRef(false);
   const initialUnitBaselineTextRef = useRef<{ unitId: string; rawText: string } | null>(null);
+  const editStateBeforeClickRef = useRef<{ unitId: string | null; tool: FrameToolId }>({
+    unitId: null,
+    tool: 'select',
+  });
+  const enteredViaDoubleClickRef = useRef(false);
 
   const activeEditUnitId = inPlaceSelection?.unitId || editingUnitId || null;
 
@@ -485,7 +504,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     );
   }, [typesetResult, activeEditUnitId, activeEditUnit]);
 
-  // Synchronize external `editingUnitId` trigger (e.g. from toolbar button) into in-place caret mode
+  // Synchronize external `editingUnitId` trigger (e.g. from T shortcut or toolbar) into in-place caret mode
   useEffect(() => {
     if (editingUnitId && (!inPlaceSelection || inPlaceSelection.unitId !== editingUnitId)) {
       const map = InPlaceEditEngine.buildUnitPageTextMap(
@@ -498,25 +517,31 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         if (u && (!initialUnitBaselineTextRef.current || initialUnitBaselineTextRef.current.unitId !== editingUnitId)) {
           initialUnitBaselineTextRef.current = { unitId: editingUnitId, rawText: u.rawText };
         }
+        setPendingSpaceEdit(null);
         setInPlaceSelection({
           unitId: editingUnitId,
           anchorOffset: map.unitPageText.length,
           focusOffset: map.unitPageText.length,
         });
-        // v0.9.2 Part C: only focus the hidden input when the
-        // contenteditable overlay is NOT the editor — otherwise this
-        // steals focus from the overlay and its onBlur commits +
-        // closes it before the user can type.
         setTimeout(() => {
           if (!enableContentEditableEditingRef.current) {
             hiddenInputRef.current?.focus({ preventScroll: true });
           }
         }, 10);
+      } else {
+        setPendingSpaceEdit(null);
+        setInPlaceSelection(null);
       }
     } else if (!editingUnitId && inPlaceSelection) {
+      setPendingSpaceEdit(null);
       setInPlaceSelection(null);
     }
   }, [editingUnitId, typesetResult, units]);
+
+  useEffect(() => {
+    setEditingHeaderSlot(null);
+    setPendingSpaceEdit(null);
+  }, [typesetResult.pageNumber]);
 
   // Listen for Spacebar for hand-panning ONLY when not actively editing text on the page
   useEffect(() => {
@@ -650,7 +675,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       column2Lines ?? [],
       rashiLines,
       tosafotLines,
+      typesetResult.marginLines ?? [],
       tertiaryLines ?? [],
+      ...(peripheralStreams ?? []).map(ps => ps.lines ?? []),
       footnoteLines,
     ];
     for (const lines of streams) {
@@ -663,7 +690,16 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     }
     for (const arr of map.values()) arr.sort((a, b) => a.yBaseline - b.yBaseline);
     return map;
-  }, [sourceLines, column2Lines, rashiLines, tosafotLines, tertiaryLines, footnoteLines]);
+  }, [
+    sourceLines,
+    column2Lines,
+    rashiLines,
+    tosafotLines,
+    typesetResult.marginLines,
+    tertiaryLines,
+    peripheralStreams,
+    footnoteLines,
+  ]);
 
   // ── v0.6.0 Part C (§2/§6): movable custom-layout boxes in the main ───
   // preview. Off by default (the "הזז תיבות" toggle in the bottom pill):
@@ -689,7 +725,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     startBox: CustomLayoutBox;
     vertexIndex?: number;
   } | null>(null);
-  const [editingHeaderTitle, setEditingHeaderTitle] = useState(false);
+  const [editingHeaderSlot, setEditingHeaderSlot] = useState<'header' | 'vilna' | 'footer' | null>(null);
+  const [editingVilnaTarget, setEditingVilnaTarget] = useState<{
+    part: 'perekTitle' | 'perekNumber' | 'masechet' | 'title';
+    initialText: string;
+  } | null>(null);
   const effectiveBoxes = boxDragPreview ?? customLayoutBoxes ?? [];
   const bodyPageIndexForOverride =
     (typesetResult.designSettings?.titlePage?.enabled ? 1 : 0) === 1
@@ -792,7 +832,8 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   // accidental clicks creating sliver frames.
   const DRAW_MIN_WIDTH_PCT = 5;
   const DRAW_MIN_HEIGHT_PCT = 3;
-  const isDrawTool = activeFrameTool !== 'select';
+  const isDrawTool =
+    activeFrameTool !== 'select' && (activeFrameTool !== 'type' || isCustomLayoutPage);
   const [drawPreview, setDrawPreview] = useState<{
     xPct: number;
     yPct: number;
@@ -1045,7 +1086,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     rashiLines.length > 0 ||
     tosafotLines.length > 0 ||
     footnoteLines.length > 0 ||
+    (typesetResult.marginLines?.length ?? 0) > 0 ||
     (tertiaryLines?.length ?? 0) > 0 ||
+    (peripheralStreams?.some(ps => (ps.lines?.length ?? 0) > 0) ?? false) ||
     (column2Lines?.length ?? 0) > 0;
   const isImageOnlyPage = !hasTextLines && imageUnits.length > 0;
 
@@ -1260,12 +1303,49 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           ? 'flex-end'
           : 'flex-start';
 
-  const exitInPlaceEditing = useCallback(() => {
-    setInPlaceSelection(null);
-    setIsDraggingTextSelection(false);
-    initialUnitBaselineTextRef.current = null;
-    onCancelEditUnit?.();
-  }, [onCancelEditUnit]);
+  const exitInPlaceEditing = useCallback(
+    (returnToSelectTool: boolean = false) => {
+      const shouldReturn = returnToSelectTool || enteredViaDoubleClickRef.current;
+      enteredViaDoubleClickRef.current = false;
+      setInPlaceSelection(null);
+      setPendingSpaceEdit(null);
+      setIsDraggingTextSelection(false);
+      initialUnitBaselineTextRef.current = null;
+      hiddenInputRef.current?.blur();
+      onCancelEditUnit?.();
+      if (shouldReturn) {
+        onFrameToolChange?.('select');
+      }
+    },
+    [onCancelEditUnit, onFrameToolChange]
+  );
+
+  const mapOffsetThroughTrimCollapse = useCallback((rawStr: string, offset: number): number => {
+    const trimmedLeading = rawStr.length - rawStr.trimStart().length;
+    let collapsed = 0;
+    let inSpace = false;
+    const target = Math.max(0, Math.min(rawStr.length, offset));
+    for (let i = trimmedLeading; i < target; i++) {
+      if (/\s/.test(rawStr[i])) {
+        if (!inSpace) {
+          collapsed++;
+          inSpace = true;
+        }
+      } else {
+        collapsed++;
+        inSpace = false;
+      }
+    }
+    return collapsed;
+  }, []);
+
+  const getActiveEditSourceText = useCallback((): string => {
+    if (!activeUnitMap) return '';
+    if (pendingSpaceEdit && pendingSpaceEdit.unitId === activeUnitMap.unitId) {
+      return pendingSpaceEdit.text;
+    }
+    return activeUnitMap.unitPageText;
+  }, [activeUnitMap, pendingSpaceEdit]);
 
   const commitUnitEdit = useCallback(
     (
@@ -1277,13 +1357,28 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       const normalized = nextPageSliceText.replace(/\s+/g, ' ').trim();
       if (!normalized || !onCommitEditUnit) return;
 
-      // v0.9.2 Part C: a commit for a unit that is no longer the active
-      // edit (the user clicked another paragraph mid-edit and the
-      // overlay committed the previous unit's pending text on the unit
-      // switch) saves the text but must not move the caret / selection
-      // back to that unit.
-      if (editingUnitIdRef.current === unitId) {
+      const currentNormalized = (map?.unitPageText ?? '').replace(/\s+/g, ' ').trim();
+      if (normalized === currentNormalized) {
+        // User typed whitespace (e.g. trailing space or inter-word space before typing the next word):
+        // keep the pending draft buffer so typing the next character inserts after the space.
+        setPendingSpaceEdit({
+          unitId,
+          text: nextPageSliceText,
+          caretOffset: nextSelection.focusOffset,
+        });
         setInPlaceSelection(nextSelection);
+        return;
+      }
+
+      setPendingSpaceEdit(null);
+      const adjustedSelection: InPlaceSelectionState = {
+        unitId: nextSelection.unitId,
+        anchorOffset: mapOffsetThroughTrimCollapse(nextPageSliceText, nextSelection.anchorOffset),
+        focusOffset: mapOffsetThroughTrimCollapse(nextPageSliceText, nextSelection.focusOffset),
+      };
+
+      if (editingUnitIdRef.current === unitId || inPlaceSelection?.unitId === unitId) {
+        setInPlaceSelection(adjustedSelection);
       }
       onCommitEditUnit(unitId, nextPageSliceText, {
         pageWordStartIndex: map?.pageWordStartIndex ?? 0,
@@ -1292,7 +1387,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         silent: true,
       });
     },
-    [onCommitEditUnit]
+    [onCommitEditUnit, inPlaceSelection?.unitId, mapOffsetThroughTrimCollapse]
   );
 
   /**
@@ -1307,14 +1402,21 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       wordEl: HTMLSpanElement | null,
       clientX: number
     ): number => {
+      void unitId;
       if (!wordEl) {
         return wordSpan.charEnd;
       }
+      const isRtlWord =
+        /[\u0590-\u05FF]/.test(wordSpan.text) ||
+        (wordSpan.lineObj.direction !== 'ltr' && !/^[A-Za-z0-9]/.test(wordSpan.text));
       const textNode = wordEl.firstChild;
       if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
         const rect = wordEl.getBoundingClientRect();
         const midX = (rect.left + rect.right) / 2;
-        return clientX >= midX ? wordSpan.charStart : wordSpan.charEnd;
+        if (isRtlWord) {
+          return clientX >= midX ? wordSpan.charStart : wordSpan.charEnd;
+        }
+        return clientX <= midX ? wordSpan.charStart : wordSpan.charEnd;
       }
 
       const rawText = textNode.textContent || '';
@@ -1336,14 +1438,14 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           const rect = range.getBoundingClientRect();
           if (rect.width === 0 && rect.height === 0) continue;
 
-          // In RTL Hebrew, the start of the grapheme (`gStart`) is its RIGHT edge (`rect.right`),
-          // and the end of the grapheme (`gEnd`) is its LEFT edge (`rect.left`).
-          const distToStart = Math.abs(clientX - rect.right);
+          const startEdge = isRtlWord ? rect.right : rect.left;
+          const endEdge = isRtlWord ? rect.left : rect.right;
+          const distToStart = Math.abs(clientX - startEdge);
           if (distToStart < bestDist) {
             bestDist = distToStart;
             bestLocalOffset = gStart;
           }
-          const distToEnd = Math.abs(clientX - rect.left);
+          const distToEnd = Math.abs(clientX - endEdge);
           if (distToEnd < bestDist) {
             bestDist = distToEnd;
             bestLocalOffset = gEnd;
@@ -1378,12 +1480,18 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     }
 
     const containerRect = contentAreaRef.current.getBoundingClientRect();
+    const hasPendingSpace =
+      pendingSpaceEdit && pendingSpaceEdit.unitId === activeUnitMap.unitId;
+    const isTrailingPendingSpace =
+      Boolean(hasPendingSpace) &&
+      inPlaceSelection.focusOffset > activeUnitMap.unitPageText.length;
     const { start, end, isCollapsed } = InPlaceEditEngine.getNormalizedRange(inPlaceSelection);
     const focus = Math.max(0, Math.min(activeUnitMap.unitPageText.length, inPlaceSelection.focusOffset));
 
     // Helper to measure exact X coordinate (relative to contentAreaRef left) for any UTF-16 offset in activeUnitMap
     const measureOffsetPosition = (
-      targetOffset: number
+      targetOffset: number,
+      forceTrailingSpaceAfterEnd: boolean = false
     ): { xPx: number; topPx: number; heightPx: number; lineKey: string } | null => {
       if (activeUnitMap.words.length === 0) return null;
 
@@ -1392,10 +1500,10 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         activeUnitMap.words.find(
           w => targetOffset >= w.charStart && targetOffset <= w.charEnd
         ) || null;
-      let isInSpaceAfterWord = false;
+      let isInSpaceAfterWord = forceTrailingSpaceAfterEnd;
 
       if (!targetWord) {
-        // Offset is on a space between words: attach to the preceding word's left edge
+        // Offset is on a space between words: attach to the preceding word's left/right edge
         const prevWords = activeUnitMap.words.filter(w => w.charEnd <= targetOffset);
         if (prevWords.length > 0) {
           targetWord = prevWords[prevWords.length - 1];
@@ -1423,10 +1531,13 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         };
       }
 
+      const isRtlWord =
+        /[\u0590-\u05FF]/.test(targetWord.text) ||
+        (lineObj.direction !== 'ltr' && !/^[A-Za-z0-9]/.test(targetWord.text));
       const wordRect = wordEl.getBoundingClientRect();
       if (isInSpaceAfterWord) {
         return {
-          xPx: wordRect.left - 3 - containerRect.left,
+          xPx: (isRtlWord ? wordRect.left - 4 : wordRect.right + 4) - containerRect.left,
           topPx: lineTopPx,
           heightPx: lineHeightPx,
           lineKey: targetWord.lineKey,
@@ -1439,7 +1550,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       );
       if (localOffset <= 0) {
         return {
-          xPx: wordRect.right - containerRect.left,
+          xPx: (isRtlWord ? wordRect.right : wordRect.left) - containerRect.left,
           topPx: lineTopPx,
           heightPx: lineHeightPx,
           lineKey: targetWord.lineKey,
@@ -1447,7 +1558,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       }
       if (localOffset >= targetWord.text.length) {
         return {
-          xPx: wordRect.left - containerRect.left,
+          xPx: (isRtlWord ? wordRect.left : wordRect.right) - containerRect.left,
           topPx: lineTopPx,
           heightPx: lineHeightPx,
           lineKey: targetWord.lineKey,
@@ -1463,7 +1574,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           const prefixRect = range.getBoundingClientRect();
           if (prefixRect.width > 0 || prefixRect.height > 0) {
             return {
-              xPx: prefixRect.left - containerRect.left,
+              xPx: (isRtlWord ? prefixRect.left : prefixRect.right) - containerRect.left,
               topPx: lineTopPx,
               heightPx: lineHeightPx,
               lineKey: targetWord.lineKey,
@@ -1476,14 +1587,17 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 
       const ratio = localOffset / Math.max(1, targetWord.text.length);
       return {
-        xPx: wordRect.right - wordRect.width * ratio - containerRect.left,
+        xPx:
+          (isRtlWord
+            ? wordRect.right - wordRect.width * ratio
+            : wordRect.left + wordRect.width * ratio) - containerRect.left,
         topPx: lineTopPx,
         heightPx: lineHeightPx,
         lineKey: targetWord.lineKey,
       };
     };
 
-    const caretPos = measureOffsetPosition(focus);
+    const caretPos = measureOffsetPosition(focus, isTrailingPendingSpace);
     if (caretPos) {
       setCaretVisualPos({
         leftPx: caretPos.xPx,
@@ -1497,11 +1611,13 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     if (isCollapsed) {
       setSelectionRectsPx([]);
     } else {
+      const clampedStart = Math.max(0, Math.min(activeUnitMap.unitPageText.length, start));
+      const clampedEnd = Math.max(clampedStart, Math.min(activeUnitMap.unitPageText.length, end));
       // Build per-line selection highlight rectangles across [start .. end]
       const rects: Array<{ leftPx: number; topPx: number; widthPx: number; heightPx: number }> = [];
       for (const lineSpan of activeUnitMap.lines) {
-        const lineSelStart = Math.max(start, lineSpan.charStart);
-        const lineSelEnd = Math.min(end, lineSpan.charEnd);
+        const lineSelStart = Math.max(clampedStart, lineSpan.charStart);
+        const lineSelEnd = Math.min(clampedEnd, lineSpan.charEnd);
         if (lineSelEnd <= lineSelStart) continue;
 
         const pStart = measureOffsetPosition(lineSelStart);
@@ -1519,7 +1635,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       }
       setSelectionRectsPx(rects);
     }
-  }, [inPlaceSelection, activeUnitMap, scale, contentW, typesetResult]);
+  }, [inPlaceSelection, activeUnitMap, pendingSpaceEdit, scale, contentW, typesetResult]);
 
   // Global mouseup listener to finish drag text selection
   useEffect(() => {
@@ -1574,11 +1690,12 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     if (!inPlaceSelection || !activeUnitMap) return;
 
     const isCtrlOrMeta = e.ctrlKey || e.metaKey;
+    const currentText = getActiveEditSourceText();
 
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      exitInPlaceEditing();
+      exitInPlaceEditing(true);
       return;
     }
 
@@ -1586,11 +1703,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       e.preventDefault();
       e.stopPropagation();
       if (isCtrlOrMeta) {
-        exitInPlaceEditing();
+        exitInPlaceEditing(true);
       } else {
         // Insert a space inside the paragraph flow (paragraphs in ContentUnit are single units)
         const { nextText, nextSelection } = InPlaceEditEngine.applyInsertText(
-          activeUnitMap.unitPageText,
+          currentText,
           inPlaceSelection,
           ' '
         );
@@ -1606,7 +1723,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       setInPlaceSelection({
         unitId: inPlaceSelection.unitId,
         anchorOffset: 0,
-        focusOffset: activeUnitMap.unitPageText.length,
+        focusOffset: currentText.length,
       });
       return;
     }
@@ -1626,9 +1743,15 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     ) {
       e.preventDefault();
       e.stopPropagation();
+      setPendingSpaceEdit(null);
+      const clampedSel: InPlaceSelectionState = {
+        unitId: inPlaceSelection.unitId,
+        anchorOffset: Math.min(inPlaceSelection.anchorOffset, activeUnitMap.unitPageText.length),
+        focusOffset: Math.min(inPlaceSelection.focusOffset, activeUnitMap.unitPageText.length),
+      };
       const nextSel = InPlaceEditEngine.moveCaretByKey(
         activeUnitMap,
-        inPlaceSelection,
+        clampedSel,
         e.key,
         e.shiftKey,
         isCtrlOrMeta
@@ -1641,11 +1764,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       e.preventDefault();
       e.stopPropagation();
       const { nextText, nextSelection } = InPlaceEditEngine.applyBackspace(
-        activeUnitMap.unitPageText,
+        currentText,
         inPlaceSelection,
         true
       );
-      if (nextText !== activeUnitMap.unitPageText) {
+      if (nextText !== currentText) {
         commitUnitEdit(inPlaceSelection.unitId, nextText, activeUnitMap, nextSelection);
       } else {
         setInPlaceSelection(nextSelection);
@@ -1657,10 +1780,10 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       e.preventDefault();
       e.stopPropagation();
       const { nextText, nextSelection } = InPlaceEditEngine.applyDeleteForward(
-        activeUnitMap.unitPageText,
+        currentText,
         inPlaceSelection
       );
-      if (nextText !== activeUnitMap.unitPageText) {
+      if (nextText !== currentText) {
         commitUnitEdit(inPlaceSelection.unitId, nextText, activeUnitMap, nextSelection);
       } else {
         setInPlaceSelection(nextSelection);
@@ -1675,8 +1798,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     e.target.value = '';
     if (!val || !inPlaceSelection || !activeUnitMap) return;
 
+    const currentText = getActiveEditSourceText();
     const { nextText, nextSelection } = InPlaceEditEngine.applyInsertText(
-      activeUnitMap.unitPageText,
+      currentText,
       inPlaceSelection,
       val
     );
@@ -1688,7 +1812,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     const { start, end, isCollapsed } = InPlaceEditEngine.getNormalizedRange(inPlaceSelection);
     if (isCollapsed) return;
     e.preventDefault();
-    const selectedStr = activeUnitMap.unitPageText.slice(start, end);
+    const selectedStr = getActiveEditSourceText().slice(start, end);
     e.clipboardData.setData('text/plain', selectedStr);
   };
 
@@ -1697,10 +1821,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     const { start, end, isCollapsed } = InPlaceEditEngine.getNormalizedRange(inPlaceSelection);
     if (isCollapsed) return;
     e.preventDefault();
-    const selectedStr = activeUnitMap.unitPageText.slice(start, end);
+    const currentText = getActiveEditSourceText();
+    const selectedStr = currentText.slice(start, end);
     e.clipboardData.setData('text/plain', selectedStr);
     const { nextText, nextSelection } = InPlaceEditEngine.applyBackspace(
-      activeUnitMap.unitPageText,
+      currentText,
       inPlaceSelection,
       true
     );
@@ -1712,8 +1837,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     const pasted = e.clipboardData.getData('text/plain');
     if (!pasted) return;
     e.preventDefault();
+    const currentText = getActiveEditSourceText();
     const { nextText, nextSelection } = InPlaceEditEngine.applyInsertText(
-      activeUnitMap.unitPageText,
+      currentText,
       inPlaceSelection,
       pasted
     );
@@ -1884,19 +2010,28 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         }}
         onMouseDown={e => {
           if (isPanMode || e.button !== 0 || line.role === 'continuation') return;
-          // If clicking in empty space of the line (not directly on a word span), place caret at start or end of this line
+          // If clicking in empty space of the line (not directly on a word span)
           if (e.target === e.currentTarget || (e.target as HTMLElement).parentElement === e.currentTarget) {
             e.stopPropagation();
-            // v0.9.2 Part C: keep the editor focused (a mousedown
-            // default action would blur an open contenteditable and
-            // commit+close it) and mark this pointerdown as "on text"
-            // so the click that follows it is never treated as
-            // "clicked empty space" (see pointerDownOnTextRef).
             e.preventDefault();
             pointerDownOnTextRef.current = true;
             const targetUnitId = line.unitId;
             if (!targetUnitId) return;
+            if (e.detail === 1) {
+              editStateBeforeClickRef.current = {
+                unitId: inPlaceSelection?.unitId ?? null,
+                tool: activeFrameTool,
+              };
+            }
             onSelectUnit?.(targetUnitId);
+            const canEnterOnClick =
+              activeFrameTool === 'type' || inPlaceSelection?.unitId === targetUnitId;
+            if (!canEnterOnClick) {
+              if (inPlaceSelection && inPlaceSelection.unitId !== targetUnitId) {
+                exitInPlaceEditing(false);
+              }
+              return;
+            }
             onStartEditUnit?.(targetUnitId);
             const map = InPlaceEditEngine.buildUnitPageTextMap(
               typesetResult,
@@ -1907,7 +2042,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             if (map && lineSpan) {
               const rect = e.currentTarget.getBoundingClientRect();
               const midX = (rect.left + rect.right) / 2;
-              const offset = e.clientX >= midX ? lineSpan.charStart : lineSpan.charEnd;
+              const isRtlLine = line.direction !== 'ltr';
+              const offset = isRtlLine
+                ? e.clientX >= midX ? lineSpan.charStart : lineSpan.charEnd
+                : e.clientX <= midX ? lineSpan.charStart : lineSpan.charEnd;
+              setPendingSpaceEdit(null);
               setInPlaceSelection({
                 unitId: targetUnitId,
                 anchorOffset: offset,
@@ -1915,9 +2054,45 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               });
               setIsDraggingTextSelection(true);
               setTimeout(() => {
-                // v0.9.2 Part C: never steal focus from the
-                // contenteditable overlay (see
-                // enableContentEditableEditingRef).
+                if (!enableContentEditableEditingRef.current) {
+                  hiddenInputRef.current?.focus({ preventScroll: true });
+                }
+              }, 0);
+            }
+          }
+        }}
+        onDoubleClick={e => {
+          if (isPanMode || line.role === 'continuation') return;
+          if (e.target === e.currentTarget || (e.target as HTMLElement).parentElement === e.currentTarget) {
+            e.stopPropagation();
+            e.preventDefault();
+            const targetUnitId = line.unitId;
+            if (!targetUnitId) return;
+            enteredViaDoubleClickRef.current = activeFrameTool === 'select';
+            onSelectUnit?.(targetUnitId);
+            onFrameToolChange?.('type');
+            onStartEditUnit?.(targetUnitId);
+            const map = InPlaceEditEngine.buildUnitPageTextMap(
+              typesetResult,
+              targetUnitId,
+              units.find(u => u.id === targetUnitId)
+            );
+            const lineSpan = map?.lines.find(l => l.lineKey === lineKey);
+            if (map && lineSpan) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const midX = (rect.left + rect.right) / 2;
+              const isRtlLine = line.direction !== 'ltr';
+              const offset = isRtlLine
+                ? e.clientX >= midX ? lineSpan.charStart : lineSpan.charEnd
+                : e.clientX <= midX ? lineSpan.charStart : lineSpan.charEnd;
+              setPendingSpaceEdit(null);
+              setInPlaceSelection({
+                unitId: targetUnitId,
+                anchorOffset: offset,
+                focusOffset: offset,
+              });
+              setIsDraggingTextSelection(false);
+              setTimeout(() => {
                 if (!enableContentEditableEditingRef.current) {
                   hiddenInputRef.current?.focus({ preventScroll: true });
                 }
@@ -1926,7 +2101,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           }
         }}
         className={`absolute transition-colors pointer-events-auto ${
-          isContinuation ? 'select-none' : 'cursor-text'
+          isContinuation
+            ? 'select-none cursor-default'
+            : activeFrameTool === 'type' || (line.unitId && inPlaceSelection?.unitId === line.unitId)
+            ? 'cursor-text'
+            : 'cursor-default'
         }`}
         style={{
           top: `${topPx - lineBaselineShiftPx}px`,
@@ -2178,10 +2357,21 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                       word.role || line.role
                     );
                   }
-                  // v0.5.0 Part A — Module 2: clicking a word no longer opens
-                  // the removed HarfBuzz glyph analyzer. Word/unit selection
-                  // (design panel targeting + in-place edit) is unchanged.
+                  if (e.detail === 1) {
+                    editStateBeforeClickRef.current = {
+                      unitId: inPlaceSelection?.unitId ?? null,
+                      tool: activeFrameTool,
+                    };
+                  }
+                  const canEnterOnClick =
+                    activeFrameTool === 'type' || inPlaceSelection?.unitId === targetUnitId;
                   if (targetUnitId && line.role !== 'continuation') {
+                    if (!canEnterOnClick) {
+                      if (inPlaceSelection && inPlaceSelection.unitId !== targetUnitId) {
+                        exitInPlaceEditing(false);
+                      }
+                      return;
+                    }
                     onStartEditUnit?.(targetUnitId);
                     const map = InPlaceEditEngine.buildUnitPageTextMap(
                       typesetResult,
@@ -2192,12 +2382,31 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                       ws => ws.lineKey === lineKey && ws.wordIndexInLine === wIdx
                     );
                     if (map && wSpan) {
+                      if (e.detail >= 3) {
+                        const lineSpan = map.lines.find(l => l.lineKey === lineKey);
+                        if (lineSpan) {
+                          setPendingSpaceEdit(null);
+                          setInPlaceSelection({
+                            unitId: targetUnitId,
+                            anchorOffset: lineSpan.charStart,
+                            focusOffset: lineSpan.charEnd,
+                          });
+                          setIsDraggingTextSelection(false);
+                          setTimeout(() => {
+                            if (!enableContentEditableEditingRef.current) {
+                              hiddenInputRef.current?.focus({ preventScroll: true });
+                            }
+                          }, 0);
+                          return;
+                        }
+                      }
                       const hitOffset = resolvePointerToUnitCharOffset(
                         targetUnitId,
                         wSpan,
                         e.currentTarget,
                         e.clientX
                       );
+                      setPendingSpaceEdit(null);
                       setInPlaceSelection(prev => ({
                         unitId: targetUnitId,
                         anchorOffset:
@@ -2208,9 +2417,6 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                       }));
                       setIsDraggingTextSelection(true);
                       setTimeout(() => {
-                        // v0.9.2 Part C: never steal focus from the
-                        // contenteditable overlay (see
-                        // enableContentEditableEditingRef).
                         if (!enableContentEditableEditingRef.current) {
                           hiddenInputRef.current?.focus({ preventScroll: true });
                         }
@@ -2222,7 +2428,12 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   if (isPanMode || !targetUnitId || line.role === 'continuation') return;
                   e.stopPropagation();
                   e.preventDefault();
+                  const prevEditState = editStateBeforeClickRef.current;
+                  if (prevEditState.tool === 'select' && prevEditState.unitId !== targetUnitId) {
+                    enteredViaDoubleClickRef.current = true;
+                  }
                   onSelectUnit?.(targetUnitId);
+                  onFrameToolChange?.('type');
                   onStartEditUnit?.(targetUnitId);
                   const map = InPlaceEditEngine.buildUnitPageTextMap(
                     typesetResult,
@@ -2233,16 +2444,30 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     ws => ws.lineKey === lineKey && ws.wordIndexInLine === wIdx
                   );
                   if (map && wSpan) {
-                    setInPlaceSelection({
-                      unitId: targetUnitId,
-                      anchorOffset: wSpan.charStart,
-                      focusOffset: wSpan.charEnd,
-                    });
+                    const alreadyEditing =
+                      prevEditState.tool === 'type' || prevEditState.unitId === targetUnitId;
+                    setPendingSpaceEdit(null);
+                    if (alreadyEditing) {
+                      setInPlaceSelection({
+                        unitId: targetUnitId,
+                        anchorOffset: wSpan.charStart,
+                        focusOffset: wSpan.charEnd,
+                      });
+                    } else {
+                      const hitOffset = resolvePointerToUnitCharOffset(
+                        targetUnitId,
+                        wSpan,
+                        e.currentTarget,
+                        e.clientX
+                      );
+                      setInPlaceSelection({
+                        unitId: targetUnitId,
+                        anchorOffset: hitOffset,
+                        focusOffset: hitOffset,
+                      });
+                    }
                     setIsDraggingTextSelection(false);
                     setTimeout(() => {
-                      // v0.9.2 Part C: never steal focus from the
-                      // contenteditable overlay (see
-                      // enableContentEditableEditingRef).
                       if (!enableContentEditableEditingRef.current) {
                         hiddenInputRef.current?.focus({ preventScroll: true });
                       }
@@ -2259,7 +2484,12 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   color: word.textColor || undefined,
                 }}
                 className={`relative rounded-xs transition-colors whitespace-nowrap ${
-                  line.role === 'continuation' ? 'cursor-default' : 'cursor-text'
+                  line.role === 'continuation'
+                    ? 'cursor-default'
+                    : activeFrameTool === 'type' ||
+                      (targetUnitId && inPlaceSelection?.unitId === targetUnitId)
+                    ? 'cursor-text'
+                    : 'cursor-default'
                 } ${
                   isBoldWord ? 'font-bold text-[#121214]' : ''
                 } ${
@@ -2422,6 +2652,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         >
           {prevPage && (
             <NeighbourPage
+              key={`prev-${prevPage.pageNumber}`}
               ref={prevSheetRef}
               page={prevPage}
               scale={scale}
@@ -2455,6 +2686,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           )}
           {/* THE HOLY BOOK PAGE SHEET — Warm Ivory Editorial Sheet with Real Scaled Layout Dimensions */}
           <div
+            key={`sheet-${typesetResult.pageNumber}`}
             ref={sheetRef}
             data-testid="active-page-sheet"
             data-page-number={typesetResult.pageNumber}
@@ -2517,49 +2749,167 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 marginInPx={marginIn}
                 marginOutPx={marginOut}
                 fontFamilyDefault={selectedFont ?? 'Frank Ruhl Libre'}
+                activeFrameTool={activeFrameTool}
                 onFieldChange={onTitlePageFieldChange}
                 onFieldPositionChange={onTitlePageFieldPositionChange}
               />
             )}
 
             {/* Traditional Running Header (כותרת רצה ומספר דף) */}
-            {/* v0.6.0 Part A (§5): the three slots are editable (right =
-                folio, centre = book title, left = chapter/edition label),
-                globally and per folio, each with its own toggle, plus
-                alignment / font / size. DOM order is right-to-left: in
-                this RTL band the first child sits on the visual right.
-                The band collapses entirely when the header line is off and
-                no folio needs the top band; the content reflows because
-                pagination reserves (or releases) the band height above the
-                text — the band itself stays inside the top margin, so it
-                never overlaps the text. v0.5.0 (Title Page): never on a
-                title page. */}
-            {/* Layout training T2.1 — Vilna running head. The engine laid
-                out every word in physical page pt, so x maps straight to
-                screen px. Replaces the generic band, folio and footer. */}
-            {vilnaHeader && !isTitlePage &&
-              vilnaHeader.items.flatMap((it, ii) =>
-                it.words.map((w, wi) => (
-                  <span
-                    key={`vh-${ii}-${wi}`}
-                    data-testid={it.kind === 'folio' ? 'vilna-header-folio' : 'vilna-header-title'}
-                    className="absolute pointer-events-none text-[#1E1C1A] whitespace-nowrap"
-                    style={{
-                      left: `${w.xLeft * scale}px`,
-                      width: `${(w.xRight - w.xLeft) * scale}px`,
-                      top: `${(it.yBaseline - it.fontSizePt * 0.82) * scale}px`,
-                      fontSize: `${it.fontSizePt * scale}px`,
-                      lineHeight: 1,
-                      fontWeight: it.fontWeight,
-                      fontFamily: `"${it.fontFamily}", "Frank Ruhl Libre", serif`,
-                      direction: 'rtl',
-                      textAlign: 'right',
+            {vilnaHeader && !isTitlePage && (
+              <>
+                {vilnaHeader.items.flatMap((it, ii) =>
+                  it.words.map((w, wi) => {
+                    const isEditableVilnaTitle = Boolean(
+                      (onHeaderTitleChange || onRunningHeaderPartChange) && it.kind !== 'folio'
+                    );
+                    const startEditingVilnaWord = () => {
+                      let part: 'perekTitle' | 'perekNumber' | 'masechet' | 'title' = 'title';
+                      let initialText = headerTitle;
+                      const isTalmudHead =
+                        isTalmudFolio(typesetResult.designSettings, layoutType) &&
+                        Boolean(onRunningHeaderPartChange) &&
+                        Boolean(vilnaHeader.perekName || vilnaHeader.masechet);
+                      if (isTalmudHead) {
+                        const pNameWords = (vilnaHeader.perekName ?? '')
+                          .trim()
+                          .split(/\s+/)
+                          .filter(Boolean).length;
+                        const masWords = (vilnaHeader.masechet ?? '')
+                          .trim()
+                          .split(/\s+/)
+                          .filter(Boolean).length;
+                        if (pNameWords > 0 && wi < pNameWords) {
+                          part = 'perekTitle';
+                          initialText = vilnaHeader.perekName ?? w.text;
+                        } else if (masWords > 0 && wi >= it.words.length - masWords) {
+                          part = 'masechet';
+                          initialText = vilnaHeader.masechet ?? w.text;
+                        } else {
+                          part = 'perekNumber';
+                          const rawNum = it.words
+                            .slice(pNameWords, it.words.length - masWords)
+                            .map(x => x.text)
+                            .join(' ')
+                            .replace(/^פרק\s+/, '');
+                          initialText =
+                            (
+                              typesetResult.designSettings?.pageElements?.runningHeader
+                                ?.perekNumberText ?? ''
+                            ).trim() || rawNum;
+                        }
+                      }
+                      setEditingVilnaTarget({ part, initialText });
+                      setEditingHeaderSlot('vilna');
+                    };
+                    return (
+                      <span
+                        key={`vh-${ii}-${wi}`}
+                        data-testid={it.kind === 'folio' ? 'vilna-header-folio' : 'vilna-header-title'}
+                        className={`absolute text-[#1E1C1A] whitespace-nowrap ${
+                          isEditableVilnaTitle
+                            ? `pointer-events-auto ${activeFrameTool === 'type' ? 'cursor-text' : 'cursor-default'}`
+                            : 'pointer-events-none'
+                        }`}
+                        style={{
+                          left: `${w.xLeft * scale}px`,
+                          width: `${(w.xRight - w.xLeft) * scale}px`,
+                          top: `${(it.yBaseline - it.fontSizePt * 0.82) * scale}px`,
+                          fontSize: `${it.fontSizePt * scale}px`,
+                          lineHeight: 1,
+                          fontWeight: it.fontWeight,
+                          fontFamily: `"${it.fontFamily}", "Frank Ruhl Libre", serif`,
+                          direction: 'rtl',
+                          textAlign: 'right',
+                        }}
+                        onClick={e => {
+                          if (!isEditableVilnaTitle) return;
+                          e.stopPropagation();
+                          if (activeFrameTool === 'type') {
+                            exitInPlaceEditing(false);
+                            startEditingVilnaWord();
+                          }
+                        }}
+                        onDoubleClick={e => {
+                          if (!isEditableVilnaTitle) return;
+                          e.stopPropagation();
+                          exitInPlaceEditing(false);
+                          onFrameToolChange?.('type');
+                          startEditingVilnaWord();
+                        }}
+                      >
+                        {w.text}
+                      </span>
+                    );
+                  })
+                )}
+                {editingHeaderSlot === 'vilna' && (onHeaderTitleChange || onRunningHeaderPartChange) && (
+                  <div
+                    contentEditable
+                    suppressContentEditableWarning
+                    dir="rtl"
+                    ref={el => {
+                      if (el && document.activeElement !== el) {
+                        el.textContent = editingVilnaTarget?.initialText ?? headerTitle;
+                        el.focus();
+                        const r = document.createRange();
+                        r.selectNodeContents(el);
+                        r.collapse(false);
+                        const sel = window.getSelection();
+                        sel?.removeAllRanges();
+                        sel?.addRange(r);
+                      }
                     }}
-                  >
-                    {w.text}
-                  </span>
-                ))
-              )}
+                    onClick={e => e.stopPropagation()}
+                    onMouseDown={e => e.stopPropagation()}
+                    onKeyDown={e => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter' || e.key === 'Escape') {
+                        e.preventDefault();
+                        const text = (e.currentTarget.textContent ?? '').trim();
+                        const target = editingVilnaTarget;
+                        setEditingHeaderSlot(null);
+                        setEditingVilnaTarget(null);
+                        if (e.key === 'Enter' && text) {
+                          if (target?.part === 'perekTitle') {
+                            onRunningHeaderPartChange?.({ perekTitleText: text });
+                          } else if (target?.part === 'perekNumber') {
+                            onRunningHeaderPartChange?.({ perekNumberText: text });
+                          } else if (target?.part === 'masechet') {
+                            onRunningHeaderPartChange?.({ masechetName: text });
+                          } else {
+                            onHeaderTitleChange?.(text);
+                          }
+                        }
+                      }
+                    }}
+                    onBlur={e => {
+                      const text = (e.currentTarget.textContent ?? '').trim();
+                      const target = editingVilnaTarget;
+                      setEditingHeaderSlot(null);
+                      setEditingVilnaTarget(null);
+                      if (text && text !== (target?.initialText ?? headerTitle)) {
+                        if (target?.part === 'perekTitle') {
+                          onRunningHeaderPartChange?.({ perekTitleText: text });
+                        } else if (target?.part === 'perekNumber') {
+                          onRunningHeaderPartChange?.({ perekNumberText: text });
+                        } else if (target?.part === 'masechet') {
+                          onRunningHeaderPartChange?.({ masechetName: text });
+                        } else {
+                          onHeaderTitleChange?.(text);
+                        }
+                      }
+                    }}
+                    className="absolute z-40 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#FCFAF5] text-[#1E1C1A] font-bold outline-1 outline-dashed outline-[#344A67]/60 rounded whitespace-nowrap"
+                    style={{
+                      top: `${marginT * 0.34}px`,
+                      fontSize: `${headerFontSizePt * scale}px`,
+                      fontFamily: `"${headerFontFamily}", "Frank Ruhl Libre", serif`,
+                    }}
+                  />
+                )}
+              </>
+            )}
 
             {showHeaderBand && !isTitlePage && !vilnaHeader && (
               <div
@@ -2584,22 +2934,70 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   </span>
                 )}
                 {showTopHeaderLine && resolvedHeader.center.visible && (
-                  <span
-                    className={`font-extrabold tracking-wider ${
-                      onHeaderTitleChange ? 'cursor-text hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#b0a58e] rounded px-1' : ''
-                    }`}
-                    style={{
-                      fontSize: `${headerFontSizePt * scale}px`,
-                    }}
-                    onClick={e => {
-                      if (!onHeaderTitleChange) return;
-                      e.stopPropagation();
-                      setEditingHeaderTitle(true);
-                    }}
-                    title={onHeaderTitleChange ? t('לחץ כדי לערוך את כותרת הדף') : undefined}
-                  >
-                    {resolvedHeader.center.text}
-                  </span>
+                  editingHeaderSlot === 'header' && onHeaderTitleChange ? (
+                    <span
+                      contentEditable
+                      suppressContentEditableWarning
+                      dir="rtl"
+                      ref={el => {
+                        if (el && document.activeElement !== el) {
+                          el.textContent = headerTitle || resolvedHeader.center.text;
+                          el.focus();
+                          const r = document.createRange();
+                          r.selectNodeContents(el);
+                          r.collapse(false);
+                          const sel = window.getSelection();
+                          sel?.removeAllRanges();
+                          sel?.addRange(r);
+                        }
+                      }}
+                      onClick={e => e.stopPropagation()}
+                      onMouseDown={e => e.stopPropagation()}
+                      onKeyDown={e => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter' || e.key === 'Escape') {
+                          e.preventDefault();
+                          const text = (e.currentTarget.textContent ?? '').trim();
+                          setEditingHeaderSlot(null);
+                          if (e.key === 'Enter' && text) onHeaderTitleChange(text);
+                        }
+                      }}
+                      onBlur={e => {
+                        const text = (e.currentTarget.textContent ?? '').trim();
+                        setEditingHeaderSlot(null);
+                        if (text && text !== headerTitle) onHeaderTitleChange(text);
+                      }}
+                      className="font-extrabold tracking-wider outline-1 outline-dashed outline-[#344A67]/60 rounded px-1 min-w-[24px]"
+                      style={{ fontSize: `${headerFontSizePt * scale}px` }}
+                    />
+                  ) : (
+                    <span
+                      className={`font-extrabold tracking-wider rounded px-1 ${
+                        onHeaderTitleChange
+                          ? `${activeFrameTool === 'type' ? 'cursor-text' : 'cursor-default'} hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#b0a58e]`
+                          : ''
+                      }`}
+                      style={{
+                        fontSize: `${headerFontSizePt * scale}px`,
+                      }}
+                      onClick={e => {
+                        if (!onHeaderTitleChange || activeFrameTool !== 'type') return;
+                        e.stopPropagation();
+                        exitInPlaceEditing(false);
+                        setEditingHeaderSlot('header');
+                      }}
+                      onDoubleClick={e => {
+                        if (!onHeaderTitleChange) return;
+                        e.stopPropagation();
+                        exitInPlaceEditing(false);
+                        onFrameToolChange?.('type');
+                        setEditingHeaderSlot('header');
+                      }}
+                      title={onHeaderTitleChange ? t('לחיצה כפולה או T לעריכת הכותרת במקום') : undefined}
+                    >
+                      {resolvedHeader.center.text}
+                    </span>
+                  )
                 )}
                 {showTopHeaderLine && resolvedHeader.left.visible && (
                   <span
@@ -2609,36 +3007,6 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     {resolvedHeader.left.text}
                   </span>
                 )}
-              </div>
-            )}
-
-            {/* v0.6.0 Part C (§6): the running-header title edits in place
-                (same contenteditable editor as the body text); the commit
-                renames the book, so the header, title page fallback and
-                folio all follow. The folio number itself is derived from
-                the page number and is not editable text. */}
-            {editingHeaderTitle && onHeaderTitleChange && !isTitlePage && (
-              <div
-                className="absolute z-40"
-                style={{
-                  top: `${marginT * 0.36}px`,
-                  right: `${marginIn}px`,
-                  left: `${marginOut}px`,
-                }}
-                onClick={e => e.stopPropagation()}
-                onMouseDown={e => e.stopPropagation()}
-              >
-                <InlineTextEditor
-                  unitId="running-header-title"
-                  initialText={headerTitle}
-                  dir="rtl"
-                  fontSizePt={14.5}
-                  onCommit={text => {
-                    setEditingHeaderTitle(false);
-                    if (text.trim()) onHeaderTitleChange(text.trim());
-                  }}
-                  onCancel={() => setEditingHeaderTitle(false)}
-                />
               </div>
             )}
 
@@ -2724,7 +3092,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   e.currentTarget.value = '';
                   if (val && inPlaceSelection && activeUnitMap) {
                     const { nextText, nextSelection } = InPlaceEditEngine.applyInsertText(
-                      activeUnitMap.unitPageText,
+                      getActiveEditSourceText(),
                       inPlaceSelection,
                       val
                     );
@@ -2754,6 +3122,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               {selectionRectsPx.map((rect, rIdx) => (
                 <div
                   key={`sel-rect-${rIdx}`}
+                  data-testid="in-place-selection-rect"
                   className="absolute bg-[#344A67]/22 pointer-events-none z-20 rounded-[1px]"
                   style={{
                     left: `${rect.leftPx}px`,
@@ -3333,29 +3702,78 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     width={contentW}
                     height={contentH}
                   >
-                    {/* v0.10.37 — the frame from the ONE ornament generator
-                        (engine/ornament-frames.ts) the PDF uses too. */}
-                    <rect x={bx} y={by} width={bw} height={bh} rx={openingWordBox.styleId === 'chumash_cartouche' ? 6 * scale : 0} fill="#FCFAF5" stroke="none" />
-                    <g transform={`scale(${scale})`}>
-                      {openingBoxCommands(openingWordBox.styleId, bx / scale, by / scale, bw / scale, bh / scale, frameStroke / scale).map((c, i) =>
-                        c.filled
-                          ? <path key={i} d={c.d} fill="#1E1B18" stroke="none" />
-                          : <path key={i} d={c.d} fill="none" stroke="#1E1B18" strokeWidth={(frameStroke / scale) * c.weight} strokeLinecap="round" strokeLinejoin="round" />
-                      )}
-                    </g>
-                    <text
-                      x={bMidX}
-                      y={bMidY}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fill="#121214"
-                      fontFamily='"Frank Ruhl Libre", "Noto Serif Hebrew", serif'
-                      fontWeight="700"
-                      fontSize={wordFontPx}
-                      direction="rtl"
+                    <g
+                      className={
+                        openingWordBox.unitId
+                          ? `pointer-events-auto ${activeFrameTool === 'type' ? 'cursor-text' : 'cursor-default'}`
+                          : 'pointer-events-none'
+                      }
+                      onMouseDown={e => {
+                        if (!openingWordBox.unitId || isPanMode || e.button !== 0) return;
+                        e.stopPropagation();
+                        e.preventDefault();
+                        pointerDownOnTextRef.current = true;
+                        onSelectUnit?.(openingWordBox.unitId);
+                        if (activeFrameTool === 'type') {
+                          onStartEditUnit?.(openingWordBox.unitId);
+                          setPendingSpaceEdit(null);
+                          setInPlaceSelection({
+                            unitId: openingWordBox.unitId,
+                            anchorOffset: 0,
+                            focusOffset: 0,
+                          });
+                          setTimeout(() => {
+                            if (!enableContentEditableEditingRef.current) {
+                              hiddenInputRef.current?.focus({ preventScroll: true });
+                            }
+                          }, 0);
+                        }
+                      }}
+                      onDoubleClick={e => {
+                        if (!openingWordBox.unitId || isPanMode) return;
+                        e.stopPropagation();
+                        e.preventDefault();
+                        enteredViaDoubleClickRef.current = activeFrameTool === 'select';
+                        onSelectUnit?.(openingWordBox.unitId);
+                        onFrameToolChange?.('type');
+                        onStartEditUnit?.(openingWordBox.unitId);
+                        setPendingSpaceEdit(null);
+                        setInPlaceSelection({
+                          unitId: openingWordBox.unitId,
+                          anchorOffset: 0,
+                          focusOffset: 0,
+                        });
+                        setTimeout(() => {
+                          if (!enableContentEditableEditingRef.current) {
+                            hiddenInputRef.current?.focus({ preventScroll: true });
+                          }
+                        }, 0);
+                      }}
                     >
-                      {openingWordBox.text}
-                    </text>
+                      {/* v0.10.37 — the frame from the ONE ornament generator
+                          (engine/ornament-frames.ts) the PDF uses too. */}
+                      <rect x={bx} y={by} width={bw} height={bh} rx={openingWordBox.styleId === 'chumash_cartouche' ? 6 * scale : 0} fill="#FCFAF5" stroke="none" />
+                      <g transform={`scale(${scale})`}>
+                        {openingBoxCommands(openingWordBox.styleId, bx / scale, by / scale, bw / scale, bh / scale, frameStroke / scale).map((c, i) =>
+                          c.filled
+                            ? <path key={i} d={c.d} fill="#1E1B18" stroke="none" />
+                            : <path key={i} d={c.d} fill="none" stroke="#1E1B18" strokeWidth={(frameStroke / scale) * c.weight} strokeLinecap="round" strokeLinejoin="round" />
+                        )}
+                      </g>
+                      <text
+                        x={bMidX}
+                        y={bMidY}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill="#121214"
+                        fontFamily='"Frank Ruhl Libre", "Noto Serif Hebrew", serif'
+                        fontWeight="700"
+                        fontSize={wordFontPx}
+                        direction="rtl"
+                      >
+                        {openingWordBox.text}
+                      </text>
+                    </g>
                   </svg>
                 );
               })()}
@@ -3590,12 +4008,71 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 }}
               >
                 <span>{showTopFolioNumber ? folioLabel : ''}</span>
-                <span>{headerTitle}</span>
+                {editingHeaderSlot === 'footer' && onHeaderTitleChange ? (
+                  <span
+                    contentEditable
+                    suppressContentEditableWarning
+                    dir="rtl"
+                    ref={el => {
+                      if (el && document.activeElement !== el) {
+                        el.textContent = headerTitle;
+                        el.focus();
+                        const r = document.createRange();
+                        r.selectNodeContents(el);
+                        r.collapse(false);
+                        const sel = window.getSelection();
+                        sel?.removeAllRanges();
+                        sel?.addRange(r);
+                      }
+                    }}
+                    onClick={e => e.stopPropagation()}
+                    onMouseDown={e => e.stopPropagation()}
+                    onKeyDown={e => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter' || e.key === 'Escape') {
+                        e.preventDefault();
+                        const text = (e.currentTarget.textContent ?? '').trim();
+                        setEditingHeaderSlot(null);
+                        if (e.key === 'Enter' && text) onHeaderTitleChange(text);
+                      }
+                    }}
+                    onBlur={e => {
+                      const text = (e.currentTarget.textContent ?? '').trim();
+                      setEditingHeaderSlot(null);
+                      if (text && text !== headerTitle) onHeaderTitleChange(text);
+                    }}
+                    className="outline-1 outline-dashed outline-[#344A67]/60 rounded px-1 min-w-[24px]"
+                  />
+                ) : (
+                  <span
+                    className={
+                      onHeaderTitleChange
+                        ? `${activeFrameTool === 'type' ? 'cursor-text' : 'cursor-default'} hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#b0a58e] rounded px-0.5`
+                        : ''
+                    }
+                    onClick={e => {
+                      if (!onHeaderTitleChange || activeFrameTool !== 'type') return;
+                      e.stopPropagation();
+                      exitInPlaceEditing(false);
+                      setEditingHeaderSlot('footer');
+                    }}
+                    onDoubleClick={e => {
+                      if (!onHeaderTitleChange) return;
+                      e.stopPropagation();
+                      exitInPlaceEditing(false);
+                      onFrameToolChange?.('type');
+                      setEditingHeaderSlot('footer');
+                    }}
+                  >
+                    {headerTitle}
+                  </span>
+                )}
               </div>
             )}
           </div>
           {nextPage && (
             <NeighbourPage
+              key={`next-${nextPage.pageNumber}`}
               ref={nextSheetRef}
               page={nextPage}
               scale={scale}

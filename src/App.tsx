@@ -389,6 +389,12 @@ export default function App() {
   const workspaceMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   // v0.7.0 Part 2 (M3/M4) — frame tools, story view, context menu, display performance.
   const [activeTool, setActiveTool] = useState<FrameToolId>('select');
+  const handleFrameToolChange = useCallback((tool: FrameToolId) => {
+    setActiveTool(tool);
+    if (tool === 'select') {
+      setEditingUnitId(null);
+    }
+  }, []);
   const [polygonVariant, setPolygonVariant] = useState<PolygonVariant>('l_shape');
   const [storyView, setStoryView] = useState(false);
   // v0.8.0 Part E (#14): the unit a Type-tool drag just created — the
@@ -1013,6 +1019,19 @@ export default function App() {
   const handleHeaderTitleChange = useCallback((text: string) => {
     setDocumentTitle(text);
   }, []);
+
+  const handleRunningHeaderPartChange = useCallback(
+    (patch: { masechetName?: string; perekNumberText?: string; perekTitleText?: string }) => {
+      if (!designSettings) return;
+      const next = DesignSettingsEngine.updatePageElementsSettings(
+        designSettings,
+        { runningHeader: patch },
+        'user'
+      );
+      handleUpdateDesignSettings(next, t('עריכת כותרת רצה'));
+    },
+    [designSettings, handleUpdateDesignSettings, t]
+  );
 
   // v0.6.0 Part C (§8): drag a title-page field to a new position on the
   // title page (PageCanvas overlay). The offsets persist in the project
@@ -2050,11 +2069,14 @@ export default function App() {
       // drag on empty page space draws a text frame via Part E's
       // handleDrawTextFrame flow; if a unit is selected, T also starts
       // editing it, as before.
-      if (e.key === 'v' || e.key === 'V') {
+      if (e.key === 'v' || e.key === 'V' || (!e.shiftKey && !e.altKey && e.code === 'KeyV')) {
+        e.preventDefault();
         setActiveTool('select');
+        setEditingUnitId(null);
         return;
       }
-      if (e.key === 't' || e.key === 'T') {
+      if (e.key === 't' || e.key === 'T' || (!e.shiftKey && !e.altKey && e.code === 'KeyT')) {
+        e.preventDefault();
         setActiveTool('type');
         if (selectedUnitId) setEditingUnitId(selectedUnitId);
         return;
@@ -3848,7 +3870,7 @@ export default function App() {
             {/* v0.7.0 Part 2 (M3) — frame tools toolbar. */}
             <FrameToolsToolbar
               activeTool={activeTool}
-              onToolChange={setActiveTool}
+              onToolChange={handleFrameToolChange}
               polygonVariant={polygonVariant}
               onPolygonVariantChange={setPolygonVariant}
               onAddFrame={handleAddFrame}
@@ -4095,18 +4117,12 @@ export default function App() {
               onCommitEditUnit={handleCommitInPlaceUnitEdit}
               onPageSplitRequest={handlePageSplitRequest}
               onAddBreakInstruction={instr => setBreakInstructions(prev => [...prev, instr])}
-              // v0.8.0 Part E (#14): drag-to-draw frame tools.
               activeFrameTool={activeTool}
+              onFrameToolChange={handleFrameToolChange}
               onDrawFrame={handleDrawFrame}
               onDrawTextFrame={handleDrawTextFrame}
-              // v0.5.0 Part B (Module 4): the hovered SECTION (block) —
-              // identity + bounding box — handed to the state manager.
               onHoverBlock={setHoveredBlock}
-              // v0.5.0 Part C (Module 8): direct on-page editing. Commits go
-              // through the same handleCommitInPlaceUnitEdit path (existing
-              // undo history); the mini-toolbar's format changes persist as
-              // local overrides on the edited block.
-              enableContentEditableEditing
+              // Direct on-page caret & selection editing without floating overlay boxes
               // v0.5.0 (Title Page): direct on-page editing of title-page
               // fields (overlay); commits go through handleUpdateDesignSettings.
               onTitlePageFieldChange={handleTitlePageFieldChange}
@@ -4116,6 +4132,7 @@ export default function App() {
               customLayoutBoxes={customLayoutBoxesForPage}
               onCustomLayoutBoxesChange={handleCustomLayoutBoxesChange}
               onHeaderTitleChange={handleHeaderTitleChange}
+              onRunningHeaderPartChange={handleRunningHeaderPartChange}
               onInlineFormatChange={(unitId, patch) => {
                 const character: {
                   fontSizePt?: number;

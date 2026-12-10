@@ -187,41 +187,14 @@ export function layoutHeaderParts(
   // edge than one line of the head itself.
   const yBaseline = Math.max(size * 1.05, g.marginTop - Math.max(5, size * 0.45));
   const shaper = new HarfBuzzShaperEngine(size, fontFamily, 400);
-  const space = size * 0.3;
-  const partGap = size * 1.1;
   const parts = rawParts.filter(p => p && p.trim());
   const items: VilnaHeaderItem[] = [];
-  if (parts.length > 0) {
-    const measured = parts.map(p =>
-      p.split(/\s+/).filter(Boolean).map(w => ({ text: w, width: measure(shaper, w, false) }))
-    );
-    const total =
-      measured.reduce((s, ws) => s + ws.reduce((a, w) => a + w.width, 0) + space * Math.max(0, ws.length - 1), 0) +
-      partGap * Math.max(0, measured.length - 1);
-    let x = (left + right) / 2 + total / 2;
-    const words: VilnaHeaderItem['words'] = [];
-    measured.forEach((ws, pi) => {
-      ws.forEach((w, wi) => {
-        words.push({ text: w.text, xLeft: x - w.width, xRight: x });
-        x -= w.width + (wi < ws.length - 1 ? space : 0);
-      });
-      if (pi < measured.length - 1) x -= partGap;
-    });
-    items.push({
-      kind: 'title',
-      words,
-      xLeft: Math.min(...words.map(w => w.xLeft)),
-      xRight: Math.max(...words.map(w => w.xRight)),
-      yBaseline,
-      fontSizePt: size,
-      fontWeight: 400,
-      fontFamily,
-    });
-  }
+
+  let folioItem: VilnaHeaderItem | null = null;
   if (folioText.trim()) {
     const w = measure(shaper, folioText, true);
     const xLeft = pageSide === 'left' ? left : right - w;
-    items.push({
+    folioItem = {
       kind: 'folio',
       words: [{ text: folioText, xLeft, xRight: xLeft + w }],
       xLeft,
@@ -230,8 +203,82 @@ export function layoutHeaderParts(
       fontSizePt: size,
       fontWeight: 700,
       fontFamily,
-    });
+    };
   }
+
+  if (parts.length > 0) {
+    const folioGap = Math.max(10, size * 0.75);
+    const safeLeft = pageSide === 'left' && folioItem ? folioItem.xRight + folioGap : left;
+    const safeRight = pageSide === 'right' && folioItem ? folioItem.xLeft - folioGap : right;
+    const maxTitleWidth = Math.max(40, safeRight - safeLeft);
+
+    const buildWords = (scaleF: number, activeParts: string[]) => {
+      const fSize = Math.round(size * scaleF * 10) / 10;
+      const sh = fSize === size ? shaper : new HarfBuzzShaperEngine(fSize, fontFamily, 400);
+      const sp = fSize * 0.3;
+      const pGap = fSize * 1.1;
+      const meas = activeParts.map(p =>
+        p.split(/\s+/).filter(Boolean).map(w => ({ text: w, width: measure(sh, w, false) }))
+      );
+      const tot =
+        meas.reduce((s, ws) => s + ws.reduce((a, w) => a + w.width, 0) + sp * Math.max(0, ws.length - 1), 0) +
+        pGap * Math.max(0, meas.length - 1);
+      return { fSize, sp, pGap, meas, tot };
+    };
+
+    let layout = buildWords(1, parts);
+    if (layout.tot > maxTitleWidth) {
+      const shrink = Math.max(0.55, (maxTitleWidth / layout.tot) * 0.96);
+      layout = buildWords(shrink, parts);
+    }
+    if (layout.tot > maxTitleWidth) {
+      const flat = layout.meas.flatMap((ws, pi) =>
+        ws.map((w, wi) => ({ ...w, gapAfter: wi < ws.length - 1 ? layout.sp : pi < layout.meas.length - 1 ? layout.pGap : 0 }))
+      );
+      const sh = layout.fSize === size ? shaper : new HarfBuzzShaperEngine(layout.fSize, fontFamily, 400);
+      const ellW = measure(sh, '…', false);
+      const kept: Array<{ text: string; width: number; gapAfter: number }> = [];
+      let acc = 0;
+      for (const item of flat) {
+        if (kept.length > 0 && acc + item.width + ellW > maxTitleWidth) break;
+        acc += item.width + (kept.length > 0 ? kept[kept.length - 1].gapAfter : 0);
+        kept.push(item);
+      }
+      if (kept.length < flat.length && kept.length > 0) {
+        kept[kept.length - 1] = { text: `${kept[kept.length - 1].text}…`, width: measure(sh, `${kept[kept.length - 1].text}…`, false), gapAfter: 0 };
+      }
+      layout = {
+        ...layout,
+        meas: [kept.map(({ text, width }) => ({ text, width }))],
+        tot: kept.reduce((s, w, idx) => s + w.width + (idx < kept.length - 1 ? w.gapAfter : 0), 0),
+        pGap: 0,
+      };
+    }
+
+    const centeredRight = (left + right) / 2 + layout.tot / 2;
+    let x = Math.min(safeRight, Math.max(safeLeft + layout.tot, centeredRight));
+    const words: VilnaHeaderItem['words'] = [];
+    layout.meas.forEach((ws, pi) => {
+      ws.forEach((w, wi) => {
+        words.push({ text: w.text, xLeft: x - w.width, xRight: x });
+        x -= w.width + (wi < ws.length - 1 ? layout.sp : 0);
+      });
+      if (pi < layout.meas.length - 1) x -= layout.pGap;
+    });
+    if (words.length > 0) {
+      items.push({
+        kind: 'title',
+        words,
+        xLeft: Math.min(...words.map(w => w.xLeft)),
+        xRight: Math.max(...words.map(w => w.xRight)),
+        yBaseline,
+        fontSizePt: layout.fSize,
+        fontWeight: 400,
+        fontFamily,
+      });
+    }
+  }
+  if (folioItem) items.push(folioItem);
   return { items, perekName: parts[0] ?? '', masechet: parts[parts.length - 1] ?? '', folio: folioText };
 }
 
@@ -245,6 +292,7 @@ export function resolveMasechetName(
   title: string,
   units: ContentUnit[] = []
 ): string {
+  const safeTitle = title ?? '';
   const explicit = (rh?.masechetName ?? '').trim();
   if (explicit) return explicit;
   const strip = (t: string) => t.replace(/[\u0591-\u05C7]/g, '');
@@ -253,9 +301,9 @@ export function resolveMasechetName(
     const m = /מסכת\s+([^\s:—–\-,.]+(?:\s+(?:קמא|מציעא|בתרא|שני|ראשון))?)/.exec(strip(u.rawText));
     if (m) return m[1];
   }
-  const t = /מסכת\s+(.+)/.exec(strip(title));
+  const t = /מסכת\s+(.+)/.exec(strip(safeTitle));
   if (t) return t[1].trim();
-  return title.trim();
+  return safeTitle.trim();
 }
 
 /** Default head size: a little larger than the Gemara (Vilna ≈ 1.3×). */

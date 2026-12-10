@@ -52,20 +52,39 @@ export const FrameToolsToolbar: React.FC<FrameToolsToolbarProps> = ({
     <div className="flex items-center gap-1 px-2 py-1 shrink-0 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] overflow-x-auto" data-testid="frame-tools-toolbar">
       <span className="text-[11px] font-semibold text-[var(--ui-muted)] whitespace-nowrap">{t('כלי מסגרת')}</span>
       {TOOLS.map(tool => (
-        <button
-          key={tool.id}
-          type="button"
-          onClick={() => onToolChange(tool.id)}
-          title={`${t(tool.labelHe)}${tool.hint ? ` (${tool.hint})` : ''}${tool.drawHint ? ` — ${t(tool.drawHint)}` : ''}`}
-          className={`px-2 py-1 rounded border text-xs whitespace-nowrap ${
-            activeTool === tool.id
-              ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]'
-              : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'
-          }`}
-        >
-          <span aria-hidden>{tool.icon}</span> {t(tool.labelHe)}
-          {tool.hint && <span className="text-[10px] text-[var(--ui-muted)]"> {tool.hint}</span>}
-        </button>
+        <React.Fragment key={tool.id}>
+          <button
+            type="button"
+            aria-pressed={activeTool === tool.id}
+            onClick={() => onToolChange(tool.id)}
+            title={`${t(tool.labelHe)}${tool.hint ? ` (${tool.hint})` : ''}${tool.drawHint ? ` — ${t(tool.drawHint)}` : ''}`}
+            className={`px-2 py-1 rounded border text-xs whitespace-nowrap ${
+              activeTool === tool.id
+                ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]'
+                : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'
+            }`}
+          >
+            <span aria-hidden>{tool.icon}</span> {t(tool.labelHe)}
+            {tool.hint && <span className="text-[10px] text-[var(--ui-muted)]"> {tool.hint}</span>}
+          </button>
+          {tool.id === 'select' && (
+            <button
+              type="button"
+              data-testid="type-tool-button"
+              aria-pressed={activeTool === 'type'}
+              onClick={() => onToolChange('type')}
+              title={t('כלי עריכת טקסט (T) — לחיצה על טקסט בדף עורכת ישירות במקום')}
+              className={`px-2 py-1 rounded border text-xs whitespace-nowrap ${
+                activeTool === 'type'
+                  ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)] font-semibold'
+                  : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'
+              }`}
+            >
+              <span aria-hidden className="font-serif font-bold">T</span> {t('טקסט')}
+              <span className="text-[10px] text-[var(--ui-muted)]"> T</span>
+            </button>
+          )}
+        </React.Fragment>
       ))}
       {showVariants && (
         <select

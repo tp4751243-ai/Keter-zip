@@ -54,6 +54,7 @@ import {
 } from '../engine/title-page-templates';
 import { OrnamentLibraryEngine } from '../engine/ornament-library';
 import type { TitlePageSettings } from '../types/design-settings';
+import type { FrameToolId } from '../engine/frame-tools';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface TitlePageOverlayProps {
@@ -65,6 +66,7 @@ interface TitlePageOverlayProps {
   marginInPx: number;
   marginOutPx: number;
   fontFamilyDefault: string;
+  activeFrameTool?: FrameToolId;
   onFieldChange?: (fieldId: string, text: string) => void;
   /** v0.6.0 Part C (§8): drag a field to a new position on the page. */
   onFieldPositionChange?: (fieldId: string, xOffsetPt: number, yOffsetPt: number) => void;
@@ -96,6 +98,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
   marginInPx,
   marginOutPx,
   fontFamilyDefault,
+  activeFrameTool = 'select',
   onFieldChange,
   onFieldPositionChange,
 }) => {
@@ -330,8 +333,9 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
       letterSpacingPt?: number;
     }
   ) => {
+    const isTypeTool = activeFrameTool === 'type';
     const isEditing = editingKey === key;
-    const draggable = opts?.draggable ?? true;
+    const draggable = !isTypeTool && (opts?.draggable ?? true);
     const drag = draggable && dragState?.key === key ? dragState : null;
     const topPx = Math.max(0, (row.yBaselinePt - row.fontSizePt) * scale + (drag ? drag.dyPt * scale : 0));
     const xShiftPx = (row.xOffsetPt + (drag ? drag.dxPt : 0)) * scale;
@@ -349,7 +353,11 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
         onPointerUp={onFieldPointerUp}
         onClick={e => {
           e.stopPropagation();
-          if (!draggable && !isEditing) setEditingKey(key);
+          if (isTypeTool && !isEditing) setEditingKey(key);
+        }}
+        onDoubleClick={e => {
+          e.stopPropagation();
+          if (!isEditing) setEditingKey(key);
         }}
         onBlur={e => {
           if (!isEditing) return;

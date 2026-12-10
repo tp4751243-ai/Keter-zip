@@ -1,7 +1,7 @@
 {
   "build": {
     "appId": "com.keter.typesetter",
-    "copyright": "Copyright \u00a9 Keter Typesetter",
+    "copyright": "Copyright © Keter Typesetter",
     "directories": {
       "output": "release"
     },
@@ -39,17 +39,25 @@
     "electronLanguages": [
       "en-US",
       "he"
-    ]
+    ],
+    "extraMetadata": {
+      "main": "electron/main.cjs"
+    }
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
     "harfbuzzjs": "^1.6.3",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",
-    "react-dom": "^19.0.1"
+    "react-dom": "^19.0.1",
+    "vite": "^8.3.0"
   },
   "devDependencies": {
     "@expo-google-fonts/frank-ruhl-libre": "0.4.1",
@@ -65,17 +73,11 @@
     "electron": "^45.0.0",
     "electron-builder": "^26.0.0",
     "esbuild": "^0.28.0",
+    "playwright": "1.55.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "@tailwindcss/vite": "^4.3.3",
-    "playwright": "1.55.0",
-    "express": "^4.21.2",
-    "dotenv": "^17.2.3"
+    "typescript": "^7.0.2"
   },
-  "main": "electron/main.cjs",
   "name": "react-example",
   "private": true,
   "scripts": {
@@ -84,7 +86,7 @@
     "desktop:build": "vite build && electron-builder --win nsis --x64 --publish never",
     "desktop:dev": "vite --port=3000 --host=127.0.0.1",
     "desktop:pack": "electron-builder --win nsis --x64 --publish never",
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts --dev",
     "install:chromium": "playwright install chromium",
     "lint": "tsc --noEmit",
     "smoke:pdf": "tsx scripts/stage13a3-smoke.ts",
@@ -96,8 +98,10 @@
     "smoke:v090c": "tsx scripts/v090-partC-smoke.ts",
     "smoke:v090": "tsx scripts/v090-smoke.ts",
     "smoke:v091": "tsx scripts/v091-smoke.ts",
-    "preview": "vite preview"
+    "preview": "vite preview --port=3000 --host=0.0.0.0",
+    "start": "node server.ts"
   },
   "type": "module",
-  "version": "0.10.45"
+  "version": "0.10.46",
+  "main": "electron/main.cjs"
 }

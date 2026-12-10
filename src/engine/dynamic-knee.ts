@@ -558,7 +558,7 @@ export class DynamicKneeEngine {
     const hasTosafot = structuredTosafotWords.length > 0;
     const activeFlankCount = (hasRashi ? 1 : 0) + (hasTosafot ? 1 : 0);
 
-    let maxSourceEndY = contentHeight + 2.0;
+    let maxSourceEndY = contentHeight - 0.25;
 
     // Stage 3 Jointly-Solved Top-Wrapping Knee & Flanking Geometry:
     // Calculate initial flanking widths from candidate ratios while guaranteeing >= minCommentW
@@ -903,10 +903,13 @@ export class DynamicKneeEngine {
           countTrailingLinesForUnit(rashiLines, structuredRashiWords[rIdx]?.unitId)
         );
         if (rRes) {
+          if (rRes.line.yBaseline - rRes.line.ascent < 0) {
+            rRes.line.yBaseline = rRes.line.ascent;
+          }
           spatial.registerLine(rRes.line, rLeft, rRight, 'rashi');
           rashiLines.push(rRes.line);
           rIdx = rRes.nextWordIndex;
-          curRashiY += commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
+          curRashiY = rRes.line.yBaseline + commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
         } else {
           curRashiY += commentLineHeight;
         }
@@ -927,10 +930,13 @@ export class DynamicKneeEngine {
           countTrailingLinesForUnit(tosafotLines, structuredTosafotWords[tIdx]?.unitId)
         );
         if (tRes) {
+          if (tRes.line.yBaseline - tRes.line.ascent < 0) {
+            tRes.line.yBaseline = tRes.line.ascent;
+          }
           spatial.registerLine(tRes.line, tLeft, tRight, 'tosafot');
           tosafotLines.push(tRes.line);
           tIdx = tRes.nextWordIndex;
-          curTosafotY += commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
+          curTosafotY = tRes.line.yBaseline + commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
         } else {
           curTosafotY += commentLineHeight;
         }
@@ -951,10 +957,13 @@ export class DynamicKneeEngine {
           countTrailingLinesForUnit(rashiLines, structuredRashiWords[rIdx]?.unitId)
         );
         if (rRes) {
+          if (rRes.line.yBaseline - rRes.line.ascent < 0) {
+            rRes.line.yBaseline = rRes.line.ascent;
+          }
           spatial.registerLine(rRes.line, 0, contentWidth, 'rashi');
           rashiLines.push(rRes.line);
           rIdx = rRes.nextWordIndex;
-          curRashiY += commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
+          curRashiY = rRes.line.yBaseline + commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
         } else {
           curRashiY += commentLineHeight;
         }
@@ -975,10 +984,13 @@ export class DynamicKneeEngine {
           countTrailingLinesForUnit(tosafotLines, structuredTosafotWords[tIdx]?.unitId)
         );
         if (tRes) {
+          if (tRes.line.yBaseline - tRes.line.ascent < 0) {
+            tRes.line.yBaseline = tRes.line.ascent;
+          }
           spatial.registerLine(tRes.line, 0, contentWidth, 'tosafot');
           tosafotLines.push(tRes.line);
           tIdx = tRes.nextWordIndex;
-          curTosafotY += commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
+          curTosafotY = tRes.line.yBaseline + commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
         } else {
           curTosafotY += commentLineHeight;
         }
@@ -1090,7 +1102,7 @@ export class DynamicKneeEngine {
     maxSourceEndY =
       requiredCommentClearancePt > 0
         ? Math.max(gemaraStartY + 2 * sourceLineHeight, contentHeight - requiredCommentClearancePt - 4.0)
-        : contentHeight + 2.0;
+        : contentHeight - 0.25;
 
     if (actualUpperKneeLines > 0) {
       editorialDecisions.push(
@@ -1156,7 +1168,7 @@ export class DynamicKneeEngine {
       while (
         rIdx < structuredRashiWords.length &&
         curRashiY - commentAscent + (commentAscent + commentDescent) * 0.5 < sBandTop &&
-        curRashiY + commentDescent <= contentHeight + 2.0
+        curRashiY + commentDescent <= contentHeight - 0.25
       ) {
         const cTop = curRashiY - commentAscent;
         const cBottom = curRashiY + commentDescent;
@@ -1185,12 +1197,23 @@ export class DynamicKneeEngine {
             countTrailingLinesForUnit(rashiLines, structuredRashiWords[rIdx]?.unitId)
           );
           if (rRes) {
-            spatial.registerLine(rRes.line, rightIv.xLeft, rightIv.xRight, 'rashi');
-            rashiLines.push(rRes.line);
-            rIdx = rRes.nextWordIndex;
-            curRashiY += commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
-            lineCounter++;
-            continue;
+            if (rRes.line.yBaseline - rRes.line.ascent < 0) {
+              rRes.line.yBaseline = rRes.line.ascent;
+            }
+            if (rRes.line.yBaseline + rRes.line.descent <= contentHeight - 0.25) {
+              const rTop = rRes.line.yBaseline - rRes.line.ascent;
+              const rBot = rRes.line.yBaseline + rRes.line.descent;
+              const rIvs = spatial.queryAvailableIntervals(rTop, rBot, gutter, commentClear);
+              const rFree = rIvs.some(iv => iv.xLeft <= rightIv.xLeft + 0.5 && iv.xRight >= rightIv.xRight - 0.5);
+              if (rFree) {
+                spatial.registerLine(rRes.line, rightIv.xLeft, rightIv.xRight, 'rashi');
+                rashiLines.push(rRes.line);
+                rIdx = rRes.nextWordIndex;
+                curRashiY = rRes.line.yBaseline + commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
+                lineCounter++;
+                continue;
+              }
+            }
           }
         }
         curRashiY += commentLineHeight;
@@ -1200,7 +1223,7 @@ export class DynamicKneeEngine {
       while (
         tIdx < structuredTosafotWords.length &&
         curTosafotY - commentAscent + (commentAscent + commentDescent) * 0.5 < sBandTop &&
-        curTosafotY + commentDescent <= contentHeight + 2.0
+        curTosafotY + commentDescent <= contentHeight - 0.25
       ) {
         const cTop = curTosafotY - commentAscent;
         const cBottom = curTosafotY + commentDescent;
@@ -1229,12 +1252,23 @@ export class DynamicKneeEngine {
             countTrailingLinesForUnit(tosafotLines, structuredTosafotWords[tIdx]?.unitId)
           );
           if (tRes) {
-            spatial.registerLine(tRes.line, leftIv.xLeft, leftIv.xRight, 'tosafot');
-            tosafotLines.push(tRes.line);
-            tIdx = tRes.nextWordIndex;
-            curTosafotY += commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
-            lineCounter++;
-            continue;
+            if (tRes.line.yBaseline - tRes.line.ascent < 0) {
+              tRes.line.yBaseline = tRes.line.ascent;
+            }
+            if (tRes.line.yBaseline + tRes.line.descent <= contentHeight - 0.25) {
+              const tTop = tRes.line.yBaseline - tRes.line.ascent;
+              const tBot = tRes.line.yBaseline + tRes.line.descent;
+              const tIvs = spatial.queryAvailableIntervals(tTop, tBot, gutter, commentClear);
+              const tFree = tIvs.some(iv => iv.xLeft <= leftIv.xLeft + 0.5 && iv.xRight >= leftIv.xRight - 0.5);
+              if (tFree) {
+                spatial.registerLine(tRes.line, leftIv.xLeft, leftIv.xRight, 'tosafot');
+                tosafotLines.push(tRes.line);
+                tIdx = tRes.nextWordIndex;
+                curTosafotY = tRes.line.yBaseline + commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
+                lineCounter++;
+                continue;
+              }
+            }
           }
         }
         curTosafotY += commentLineHeight;
@@ -1597,6 +1631,27 @@ export class DynamicKneeEngine {
       );
       if (!sRes) break;
 
+      if (sourceLines.length === 0 && sRes.line.yBaseline - sRes.line.ascent < gemaraStartY) {
+        sRes.line.yBaseline = gemaraStartY + sRes.line.ascent;
+      }
+      if (sRes.line.yBaseline - sRes.line.ascent < 0) {
+        sRes.line.yBaseline = sRes.line.ascent;
+      }
+      const actualSrcTop = sRes.line.yBaseline - sRes.line.ascent;
+      const actualSrcBot = sRes.line.yBaseline + sRes.line.descent;
+      if (actualSrcBot > maxSourceEndY) {
+        break;
+      }
+      if (sRes.line.ascent > sourceAscent + 0.1 || sRes.line.descent > sourceDescent + 0.1) {
+        const realAvail = spatial.queryAvailableIntervals(actualSrcTop, actualSrcBot, gutter, sourceClear);
+        const fitsReal = realAvail.some(iv => iv.xLeft <= sLeft + 0.5 && iv.xRight >= sRight - 0.5);
+        if (!fitsReal) {
+          curSourceY += Math.max(2.0, sRes.line.ascent - sourceAscent + 1.0);
+          continue;
+        }
+      }
+      curSourceY = sRes.line.yBaseline;
+
       sRes.line.keepPriority =
         sourceLineCounter === 0 ? KeepPriority.HEADING_PARAGRAPH : KeepPriority.PARAGRAPH;
       sRes.line.xStart = Math.max(0, contentWidth - defaultRashiWidth - gutter - sRight);
@@ -1625,7 +1680,7 @@ export class DynamicKneeEngine {
       while (
         rIdx < structuredRashiWords.length &&
         curRashiY - commentAscent < sBandBottom - 1.5 &&
-        curRashiY + commentDescent <= contentHeight + 2.0
+        curRashiY + commentDescent <= contentHeight - 0.25
       ) {
         const cTop = curRashiY - commentAscent;
         const cBottom = curRashiY + commentDescent;
@@ -1655,12 +1710,23 @@ export class DynamicKneeEngine {
             countTrailingLinesForUnit(rashiLines, structuredRashiWords[rIdx]?.unitId)
           );
           if (rRes) {
-            spatial.registerLine(rRes.line, rightIv.xLeft, rightIv.xRight, 'rashi');
-            rashiLines.push(rRes.line);
-            rIdx = rRes.nextWordIndex;
-            curRashiY += commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
-            lineCounter++;
-            continue;
+            if (rRes.line.yBaseline - rRes.line.ascent < 0) {
+              rRes.line.yBaseline = rRes.line.ascent;
+            }
+            if (rRes.line.yBaseline + rRes.line.descent <= contentHeight - 0.25) {
+              const rTop = rRes.line.yBaseline - rRes.line.ascent;
+              const rBot = rRes.line.yBaseline + rRes.line.descent;
+              const rIvs = spatial.queryAvailableIntervals(rTop, rBot, gutter, commentClear);
+              const rFree = rIvs.some(iv => iv.xLeft <= rightIv.xLeft + 0.5 && iv.xRight >= rightIv.xRight - 0.5);
+              if (rFree) {
+                spatial.registerLine(rRes.line, rightIv.xLeft, rightIv.xRight, 'rashi');
+                rashiLines.push(rRes.line);
+                rIdx = rRes.nextWordIndex;
+                curRashiY = rRes.line.yBaseline + commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
+                lineCounter++;
+                continue;
+              }
+            }
           }
         }
         curRashiY += commentLineHeight;
@@ -1670,7 +1736,7 @@ export class DynamicKneeEngine {
       while (
         tIdx < structuredTosafotWords.length &&
         curTosafotY - commentAscent < sBandBottom - 1.5 &&
-        curTosafotY + commentDescent <= contentHeight + 2.0
+        curTosafotY + commentDescent <= contentHeight - 0.25
       ) {
         const cTop = curTosafotY - commentAscent;
         const cBottom = curTosafotY + commentDescent;
@@ -1700,12 +1766,23 @@ export class DynamicKneeEngine {
             countTrailingLinesForUnit(tosafotLines, structuredTosafotWords[tIdx]?.unitId)
           );
           if (tRes) {
-            spatial.registerLine(tRes.line, leftIv.xLeft, leftIv.xRight, 'tosafot');
-            tosafotLines.push(tRes.line);
-            tIdx = tRes.nextWordIndex;
-            curTosafotY += commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
-            lineCounter++;
-            continue;
+            if (tRes.line.yBaseline - tRes.line.ascent < 0) {
+              tRes.line.yBaseline = tRes.line.ascent;
+            }
+            if (tRes.line.yBaseline + tRes.line.descent <= contentHeight - 0.25) {
+              const tTop = tRes.line.yBaseline - tRes.line.ascent;
+              const tBot = tRes.line.yBaseline + tRes.line.descent;
+              const tIvs = spatial.queryAvailableIntervals(tTop, tBot, gutter, commentClear);
+              const tFree = tIvs.some(iv => iv.xLeft <= leftIv.xLeft + 0.5 && iv.xRight >= leftIv.xRight - 0.5);
+              if (tFree) {
+                spatial.registerLine(tRes.line, leftIv.xLeft, leftIv.xRight, 'tosafot');
+                tosafotLines.push(tRes.line);
+                tIdx = tRes.nextWordIndex;
+                curTosafotY = tRes.line.yBaseline + commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
+                lineCounter++;
+                continue;
+              }
+            }
           }
         }
         curTosafotY += commentLineHeight;
@@ -1734,11 +1811,11 @@ export class DynamicKneeEngine {
     let hasLowerSplitZone = false;
 
     while (
-      (rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight + 2.0) ||
-      (tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight + 2.0)
+      (rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight - 0.25) ||
+      (tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight - 0.25)
     ) {
-      const rCanRun = rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight + 2.0;
-      const tCanRun = tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight + 2.0;
+      const rCanRun = rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight - 0.25;
+      const tCanRun = tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight - 0.25;
       const minActiveY = rCanRun && tCanRun
         ? Math.min(curRashiY, curTosafotY)
         : rCanRun
@@ -2416,6 +2493,11 @@ export class DynamicKneeEngine {
       extraSpace = probe.extraSpacePerWord;
     }
 
+    const baseFontSz = Math.max(1, shaper.getFontSize());
+    const fontScale = lineFontSizePt && Math.abs(lineFontSizePt - baseFontSz) > 0.01 ? lineFontSizePt / baseFontSz : 1;
+    const lineAscent = shaper.getAscent() * fontScale;
+    const lineDescent = shaper.getDescent() * fontScale;
+
     return {
       line: {
         lineIndex,
@@ -2425,8 +2507,8 @@ export class DynamicKneeEngine {
         xStart: 0,
         yBaseline,
         height: lineHeight,
-        ascent: shaper.getAscent(),
-        descent: shaper.getDescent(),
+        ascent: lineAscent,
+        descent: lineDescent,
         isLastLine,
         unitBoundaryAfter: isBoundaryAfter,
         isJustified,

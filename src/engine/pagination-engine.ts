@@ -340,17 +340,23 @@ export class PaginationEngine {
    * line 0s — React reused the wrong elements and lines of the previous
    * page stayed on screen under the new ones while scrolling.
    */
-  private static uniqueLineIndices(doc: BookTypesetDocument): BookTypesetDocument {
+  public static uniqueLineIndices(doc: BookTypesetDocument): BookTypesetDocument {
     const fix = (lines: unknown) => {
-      if (!Array.isArray(lines) || lines.length < 2) return;
+      if (!Array.isArray(lines) || lines.length === 0) return;
       const seen = new Set<number>();
-      let dup = false;
+      let needsFix = false;
       for (const l of lines as TypesetLine[]) {
-        if (typeof l?.lineIndex !== 'number') return;
-        if (seen.has(l.lineIndex)) { dup = true; break; }
+        if (typeof l?.lineIndex !== 'number' || seen.has(l.lineIndex)) {
+          needsFix = true;
+          break;
+        }
         seen.add(l.lineIndex);
       }
-      if (dup) (lines as TypesetLine[]).forEach((l, i) => { l.lineIndex = i; });
+      if (needsFix) {
+        (lines as TypesetLine[]).forEach((l, i) => {
+          l.lineIndex = i;
+        });
+      }
     };
     for (const page of doc.pages ?? []) {
       for (const [k, v] of Object.entries(page)) if (k.endsWith('Lines')) fix(v);
@@ -1183,7 +1189,7 @@ export class PaginationEngine {
             };
           }
         }
-        if (talmudFolio && ((pg.amudKey ? pg.amudKey === firstAmudKey && (pg.amudPageIdx ?? 0) === 0 : bIdx === 0) || isChapterStartPage) && openCfg.enabled && openCfg.styleId !== 'none' && !pg.openingWordBox && pg.sourceLines.length > 0) {
+        if (pg.layoutType !== 'custom_layout' && talmudFolio && ((pg.amudKey ? pg.amudKey === firstAmudKey && (pg.amudPageIdx ?? 0) === 0 : bIdx === 0) || isChapterStartPage) && openCfg.enabled && openCfg.styleId !== 'none' && !pg.openingWordBox && pg.sourceLines.length > 0) {
           if (isChapterStartPage && firstSourceUnitId) emittedChapterStartUnitIds.add(firstSourceUnitId);
           const anchorLine =
             (isChapterStartPage
@@ -1211,9 +1217,8 @@ export class PaginationEngine {
             (openCfg.customWordText ?? '').trim() ||
             anchorWords.slice(0, wCount).map(w => w.text).join(' ');
           if (displayText) {
-            anchorLine.isOpeningBoxAnchor = true;
-            anchorLine.openingBoxWordsCount = wCount;
             const pgContentW = pg.geometry.pageWidth - pg.geometry.marginInside - pg.geometry.marginOutside;
+            const pgContentH = pg.geometry.pageHeight - pg.geometry.marginTop - pg.geometry.marginBottom;
             const colLeft = anchorLine.xLeft ?? 0;
             const colRight = anchorLine.xRight ?? pgContentW;
             const colW = Math.max(40, colRight - colLeft);
@@ -1225,71 +1230,75 @@ export class PaginationEngine {
             const boxLeft = Math.max(colLeft, Math.min(colRight - boxW, anchorCenter - boxW / 2));
             const boxRight = boxLeft + boxW;
             const baseTop = Math.max(0, (anchorLine.yTop ?? anchorLine.yBaseline - anchorLine.ascent) - 2);
-            // Push body & overlapping lower lines cleanly beneath the opening box; never touch upper collar or side flanks
-            const shiftDy = pg.michtavBox ? 0 : boxH + 8;
-            if (shiftDy > 0) {
-              const shiftLine = (ln: TypesetLine) => {
-                ln.yBaseline += shiftDy;
-                if (ln.yTop !== undefined) ln.yTop += shiftDy;
-                if (ln.yBottom !== undefined) ln.yBottom += shiftDy;
-              };
-              for (const ln of [...pg.sourceLines, ...(pg.column2Lines ?? [])]) {
-                const lnTop = ln.yTop ?? ln.yBaseline - ln.ascent;
-                if (lnTop >= baseTop - 1) {
-                  shiftLine(ln);
-                }
-              }
-              for (const ln of [...pg.rashiLines, ...pg.tosafotLines]) {
-                const lnTop = ln.yTop ?? ln.yBaseline - ln.ascent;
-                const lx = ln.xLeft ?? 0;
-                const rx = ln.xRight ?? pgContentW;
-                const overlapsBoxX = rx > boxLeft - 2 && lx < boxRight + 2;
-                if (lnTop >= baseTop - 1 && overlapsBoxX) {
-                  shiftLine(ln);
-                }
-              }
-              // Footnotes / bands that share the column below the frame move
-              // with it (a custom-box design flows footnotes in the Gemara
-              // box: pushing only the Gemara laid it over its footnotes and
-              // the export hard rules blocked the PDF).
-              for (const ln of [...pg.footnoteLines, ...(pg.tertiaryLines ?? []), ...(pg.sideNoteLines ?? [])]) {
-                const lnTop = ln.yTop ?? ln.yBaseline - ln.ascent;
-                const lx = ln.xLeft ?? 0;
-                const rx = ln.xRight ?? pgContentW;
-                if (lnTop >= baseTop - 1 && rx > boxLeft - 2 && lx < boxRight + 2) shiftLine(ln);
-              }
-              if (pg.transitionMarkers) {
-                for (const tm of pg.transitionMarkers) {
-                  if (tm.yTop >= baseTop - 1) {
-                    tm.yBaseline += shiftDy;
-                    tm.yTop += shiftDy;
-                    tm.yBottom += shiftDy;
-                  }
-                }
-              }
-              if (pg.occupiedRegions) {
-                for (const reg of pg.occupiedRegions) {
-                  const overlapsX = reg.xRight > boxLeft - 2 && reg.xLeft < boxRight + 2;
-                  if (reg.yTop >= baseTop - 1 && overlapsX) {
-                    reg.yTop += shiftDy;
-                    reg.yBottom += shiftDy;
-                  }
-                }
-              }
-              if (pg.knee && pg.knee.kneeJunctionY >= baseTop) {
-                pg.knee.kneeJunctionY += shiftDy;
-              }
-            }
-            pg.openingWordBox = {
-              xLeft: boxLeft,
-              xRight: boxRight,
-              yTop: baseTop,
-              yBottom: baseTop + boxH,
-              text: displayText,
-              styleId: openCfg.styleId,
-              unitId: anchorLine.unitId,
-              isCentered: true,
+            // Only shift if every line that must move stays strictly within pgContentH!
+            const rawShiftDy = pg.michtavBox ? 0 : boxH + 8;
+            const willMove = (ln: TypesetLine, checkX: boolean) => {
+              const lnTop = ln.yTop ?? ln.yBaseline - ln.ascent;
+              if (lnTop < baseTop - 1) return false;
+              if (!checkX) return true;
+              const lx = ln.xLeft ?? 0;
+              const rx = ln.xRight ?? pgContentW;
+              return rx > boxLeft - 2 && lx < boxRight + 2;
             };
+            const affectedMaxBottom = Math.max(
+              0,
+              ...[...pg.sourceLines, ...(pg.column2Lines ?? [])]
+                .filter(ln => willMove(ln, false))
+                .map(ln => ln.yBottom ?? ln.yBaseline + ln.descent),
+              ...[...pg.rashiLines, ...pg.tosafotLines, ...pg.footnoteLines, ...(pg.tertiaryLines ?? []), ...(pg.sideNoteLines ?? [])]
+                .filter(ln => willMove(ln, true))
+                .map(ln => ln.yBottom ?? ln.yBaseline + ln.descent)
+            );
+            const availableSlack = Math.max(0, pgContentH - affectedMaxBottom);
+            const shiftDy = rawShiftDy > 0 && availableSlack >= rawShiftDy ? rawShiftDy : 0;
+            if (shiftDy > 0 || pg.michtavBox) {
+              anchorLine.isOpeningBoxAnchor = true;
+              anchorLine.openingBoxWordsCount = wCount;
+              if (shiftDy > 0) {
+                const shiftLine = (ln: TypesetLine) => {
+                  ln.yBaseline += shiftDy;
+                  if (ln.yTop !== undefined) ln.yTop += shiftDy;
+                  if (ln.yBottom !== undefined) ln.yBottom += shiftDy;
+                };
+                for (const ln of [...pg.sourceLines, ...(pg.column2Lines ?? [])]) {
+                  if (willMove(ln, false)) shiftLine(ln);
+                }
+                for (const ln of [...pg.rashiLines, ...pg.tosafotLines, ...pg.footnoteLines, ...(pg.tertiaryLines ?? []), ...(pg.sideNoteLines ?? [])]) {
+                  if (willMove(ln, true)) shiftLine(ln);
+                }
+                if (pg.transitionMarkers) {
+                  for (const tm of pg.transitionMarkers) {
+                    if (tm.yTop >= baseTop - 1) {
+                      tm.yBaseline += shiftDy;
+                      tm.yTop += shiftDy;
+                      tm.yBottom += shiftDy;
+                    }
+                  }
+                }
+                if (pg.occupiedRegions) {
+                  for (const reg of pg.occupiedRegions) {
+                    const overlapsX = reg.xRight > boxLeft - 2 && reg.xLeft < boxRight + 2;
+                    if (reg.yTop >= baseTop - 1 && overlapsX) {
+                      reg.yTop += shiftDy;
+                      reg.yBottom += shiftDy;
+                    }
+                  }
+                }
+                if (pg.knee && pg.knee.kneeJunctionY >= baseTop) {
+                  pg.knee.kneeJunctionY += shiftDy;
+                }
+              }
+              pg.openingWordBox = {
+                xLeft: boxLeft,
+                xRight: boxRight,
+                yTop: baseTop,
+                yBottom: baseTop + boxH,
+                text: displayText,
+                styleId: openCfg.styleId,
+                unitId: anchorLine.unitId,
+                isCentered: true,
+              };
+            }
           }
         }
 
@@ -1843,14 +1852,21 @@ export class PaginationEngine {
               0
             );
           const fnLinesToPlaceOnPage = Math.min(maxFnLinesWithMain, totalQueuedFnLines);
+          const fnAscent = footnoteEngine.getShaper().getAscent();
+          const fnDescent = footnoteEngine.getShaper().getDescent();
           const fnHeightNeeded =
-            fnLinesToPlaceOnPage > 0 ? fnLinesToPlaceOnPage * fnLeading + 18 : 0;
-          const mainHeightNeeded = candidateLines.reduce(
-            (acc, l) => acc + l.height + (l.spaceBeforePt ?? 0) + (l.spaceAfterPt ?? 0),
-            0
-          );
+            fnLinesToPlaceOnPage > 0
+              ? fnAscent + (fnLinesToPlaceOnPage - 1) * fnLeading + fnDescent + 16
+              : 0;
+          let simY = Math.max(engine.getShaper().getAscent(), candidateLines[0]?.ascent ?? 0);
+          let mainBottom = 0;
+          for (const l of candidateLines) {
+            if (l.spaceBeforePt && l.spaceBeforePt > 0) simY += l.spaceBeforePt;
+            mainBottom = Math.max(mainBottom, simY + l.descent);
+            simY += l.height + (l.spaceAfterPt ?? 0);
+          }
 
-          if (mainHeightNeeded + fnHeightNeeded <= contentHeight - 8 || take === 1) {
+          if (mainBottom + fnHeightNeeded <= contentHeight - 2 || take === 1) {
             break;
           }
           take--;
@@ -2001,14 +2017,23 @@ export class PaginationEngine {
       }
 
       // Now determine how many footnote lines from `pendingFnLineQueue` can physically fit below `candidateLines` on this page
-      const mainHeightUsed = candidateLines.reduce(
-        (acc, l) => acc + l.height + (l.spaceBeforePt ?? 0) + (l.spaceAfterPt ?? 0),
-        0
-      );
-      const availableHeightForFn = contentHeight - mainHeightUsed - 18;
+      let simMainY = Math.max(engine.getShaper().getAscent(), candidateLines[0]?.ascent ?? 0);
+      let mainBottomUsed = 0;
+      for (const l of candidateLines) {
+        if (l.spaceBeforePt && l.spaceBeforePt > 0) simMainY += l.spaceBeforePt;
+        mainBottomUsed = Math.max(mainBottomUsed, simMainY + l.descent);
+        simMainY += l.height + (l.spaceAfterPt ?? 0);
+      }
+      const fnAscent = footnoteEngine.getShaper().getAscent();
+      const fnDescent = footnoteEngine.getShaper().getDescent();
+      const availableHeightForFn = contentHeight - mainBottomUsed - 16;
+      const fittingFnLines =
+        availableHeightForFn >= fnAscent + fnDescent
+          ? 1 + Math.floor((availableHeightForFn - fnAscent - fnDescent) / fnLeading)
+          : 0;
       const maxFnLinesThisPage =
         candidateLines.length > 0
-          ? Math.max(1, Math.min(maxFnLinesWithMain, Math.floor(availableHeightForFn / fnLeading)))
+          ? Math.max(0, Math.min(maxFnLinesWithMain, fittingFnLines))
           : maxFnLinesOnly;
 
       const fnTake = Math.min(pendingFnLineQueue.length, maxFnLinesThisPage);
@@ -2035,16 +2060,54 @@ export class PaginationEngine {
       cursor += take;
     }
 
-    // Conservation guarantee: if any unanchored footnotes were never triggered, typeset & place them
+    // Conservation guarantee: if any unanchored footnotes were never triggered, queue and paginate them without overflowing
     if (activatedFootnoteIds.size < footnoteUnits.length && pageDataList.length > 0) {
-      const lastPageData = pageDataList[pageDataList.length - 1];
+      const unanchoredQueue: Array<{ unit: ContentUnit; line: TypesetLine }> = [];
       for (const fn of footnoteUnits) {
         if (!activatedFootnoteIds.has(fn.id)) {
           activatedFootnoteIds.add(fn.id);
-          lastPageData.placedFnUnits.push(fn);
-          lastPageData.fnLines.push(
-            ...(fnLinesByUnitId.get(fn.id) ?? []).map(l => ({ ...l }))
-          );
+          for (const l of fnLinesByUnitId.get(fn.id) ?? []) {
+            unanchoredQueue.push({ unit: fn, line: { ...l, words: l.words.map(w => ({ ...w })) } });
+          }
+        }
+      }
+      if (unanchoredQueue.length > 0) {
+        const lastPageData = pageDataList[pageDataList.length - 1];
+        let simLastMainY = Math.max(engine.getShaper().getAscent(), lastPageData.mainLines[0]?.ascent ?? 0);
+        let lastMainBot = 0;
+        for (const l of lastPageData.mainLines) {
+          if (l.spaceBeforePt && l.spaceBeforePt > 0) simLastMainY += l.spaceBeforePt;
+          lastMainBot = Math.max(lastMainBot, simLastMainY + l.descent);
+          simLastMainY += l.height + (l.spaceAfterPt ?? 0);
+        }
+        const fnAscent = footnoteEngine.getShaper().getAscent();
+        const fnDescent = footnoteEngine.getShaper().getDescent();
+        const availOnLast =
+          lastPageData.mainLines.length > 0
+            ? contentHeight - lastMainBot - 16
+            : contentHeight - 8;
+        const maxOnLast =
+          availOnLast >= fnAscent + fnDescent
+            ? 1 + Math.floor((availOnLast - fnAscent - fnDescent) / fnLeading)
+            : 0;
+        const freeSlotsOnLast = Math.max(0, maxOnLast - lastPageData.fnLines.length);
+        if (freeSlotsOnLast > 0) {
+          const takeHere = unanchoredQueue.splice(0, freeSlotsOnLast);
+          for (const item of takeHere) {
+            if (!lastPageData.placedFnUnits.includes(item.unit)) lastPageData.placedFnUnits.push(item.unit);
+            lastPageData.fnLines.push(item.line);
+          }
+          if (unanchoredQueue.length > 0) lastPageData.fnContinuedToNext = true;
+        }
+        while (unanchoredQueue.length > 0) {
+          const takeNext = unanchoredQueue.splice(0, Math.max(1, maxFnLinesOnly));
+          pageDataList.push({
+            mainLines: [],
+            fnLines: takeNext.map(it => it.line),
+            placedFnUnits: Array.from(new Set(takeNext.map(it => it.unit))),
+            fnContinuedFromPrev: true,
+            fnContinuedToNext: unanchoredQueue.length > 0,
+          });
         }
       }
     }
@@ -2081,7 +2144,8 @@ export class PaginationEngine {
       } = pageDataList[p];
       const spatial = new SpatialExclusionEngine(contentWidth, contentHeight);
 
-      let y = engine.getShaper().getAscent();
+      let y = Math.max(engine.getShaper().getAscent(), pageLines[0]?.ascent ?? 0);
+      let mainMaxBottom = 0;
       for (const line of pageLines) {
         if (line.spaceBeforePt && line.spaceBeforePt > 0) {
           y += line.spaceBeforePt;
@@ -2089,6 +2153,7 @@ export class PaginationEngine {
         line.yBaseline = y;
         line.xStart = 0;
         spatial.registerLine(line, 0, contentWidth, `sc-p${p}`);
+        mainMaxBottom = Math.max(mainMaxBottom, y + line.descent);
         y += line.height + (line.spaceAfterPt ?? 0);
       }
 
@@ -2096,7 +2161,11 @@ export class PaginationEngine {
       const usableMainHeight = Math.max(120, contentHeight - reservedFnH - 20);
 
       if (fnForPage.length > 0) {
-        let fnY = contentHeight - fnForPage.length * fnLeading + 10;
+        const firstFnAscent = fnForPage[0].ascent ?? footnoteEngine.getShaper().getAscent();
+        const lastFnDescent = fnForPage[fnForPage.length - 1].descent ?? footnoteEngine.getShaper().getDescent();
+        const fnBlockH = firstFnAscent + (fnForPage.length - 1) * fnLeading + lastFnDescent;
+        const fnTop = Math.max(mainMaxBottom + 14, contentHeight - fnBlockH);
+        let fnY = fnTop + firstFnAscent;
         for (let fi = 0; fi < fnForPage.length; fi++) {
           const fl = fnForPage[fi];
           fl.yBaseline = fnY;
@@ -2560,7 +2629,8 @@ export class PaginationEngine {
         // size, matching the clamp applied when words are taken.
         const fs = clampFontSizeForBox(firstWord.fontSizePt ?? sizeForRole(peek.unit.role), box);
         const lh = lineHeightFor(peek.unit.role, fs, box);
-        if (y + lh > boxBottom + 0.5) return false;
+        const actualBoxBottom = Math.min(contentHeight, boxBottom);
+        if (y + Math.max(lh, fs * 1.25) > actualBoxBottom + 0.5) return false;
         let intervals = ignoreShape
           ? [{ xLeft: boxX, xRight: boxX + boxW, width: boxW }]
           : boxFlowIntervals(box, y, y + lh, contentWidth, contentHeight);
@@ -3048,18 +3118,36 @@ export class PaginationEngine {
         // its language — there is no left column to fill.
         const isHe = !isFacing || blk.kind === 'he';
         const colEndY = isHe ? heY : yiY;
-        const budget = Math.max(0, Math.floor((usableHeight - colEndY) / baseLineH));
-        if (budget <= 0) break; // Column full — synchronised page break.
         const remaining = blk.lines.slice(bOff);
-        const take = Math.min(remaining.length, budget);
-        if (take <= 0) break;
-        let colY = colEndY;
         const ascent = (isHe ? mainEngine : commentEngine).getShaper().getAscent();
+        const descent = (isHe ? mainEngine : commentEngine).getShaper().getDescent();
+        let colY = colEndY;
+        let take = 0;
+        for (const cand of remaining) {
+          const candLh = lineHeightOf(cand);
+          const pre = cand.spaceBeforePt ?? 0;
+          const post = cand.spaceAfterPt ?? 0;
+          const lineAsc = cand.ascent ?? ascent;
+          const lineDesc = cand.descent ?? descent;
+          const lineBottom = colY + pre + lineAsc + lineDesc;
+          if (lineBottom > usableHeight + 0.25 || colY + pre + candLh > usableHeight + 0.25) break;
+          colY += pre + candLh + post;
+          take++;
+        }
+        if (take <= 0 && colEndY === 0 && remaining.length > 0) {
+          take = 1;
+        }
+        if (take <= 0) break; // Column full — synchronised page break.
+        colY = colEndY;
         for (let i = 0; i < take; i++) {
           const line = remaining[i];
           const lh = lineHeightOf(line);
+          const lineAsc = line.ascent ?? ascent;
+          const lineDesc = line.descent ?? descent;
           if (line.spaceBeforePt && line.spaceBeforePt > 0) colY += line.spaceBeforePt;
-          line.yBaseline = colY + ascent;
+          line.yBaseline = colY + lineAsc;
+          line.yTop = colY;
+          line.yBottom = line.yBaseline + lineDesc;
           line.xStart = isHe ? 0 : yiXStart;
           line.columnNumber = isHe ? 1 : 2;
           line.height = lh;
@@ -3094,39 +3182,52 @@ export class PaginationEngine {
           pendingFnLineQueue.push({ unit: fu, line: { ...l, words: l.words.map(w => ({ ...w })) } });
         }
       }
-      const maxFnLinesThisPage =
-        fnZoneHeight > 0 ? Math.max(0, Math.floor((fnZoneHeight - 8) / fnLeading)) : 0;
-      const fnTake = Math.min(pendingFnLineQueue.length, maxFnLinesThisPage);
-      const takenFn = pendingFnLineQueue.splice(0, fnTake);
-      const fnPageLines: TypesetLine[] = [];
-      let fnY = usableHeight + 8;
-      for (const item of takenFn) {
-        const line = item.line;
-        line.yBaseline = fnY + fnEngine.getShaper().getAscent();
-        line.xStart = 0;
-        line.columnNumber = 1;
-        line.height = fnLeading;
-        fnY += fnLeading;
-        fnPageLines.push(line);
-      }
-      const placedFnUnits = Array.from(new Set(takenFn.map(t => t.unit)));
-
-      // Conservation: unanchored footnotes go on the last page.
+      // Conservation: unanchored footnotes enter the bounded queue on the final content page
       if (isFinalContentPage && activatedFootnoteIds.size < footnoteUnits.length) {
         for (const fn of footnoteUnits) {
           if (activatedFootnoteIds.has(fn.id)) continue;
           activatedFootnoteIds.add(fn.id);
-          placedFnUnits.push(fn);
           for (const l of fnLinesByUnitId.get(fn.id) ?? []) {
-            const line = { ...l, words: l.words.map(w => ({ ...w })) };
-            line.yBaseline = fnY + fnEngine.getShaper().getAscent();
-            line.xStart = 0;
-            line.height = fnLeading;
-            fnY += fnLeading;
-            fnPageLines.push(line);
+            pendingFnLineQueue.push({ unit: fn, line: { ...l, words: l.words.map(w => ({ ...w })) } });
           }
         }
       }
+      const hasBodyOnPage = headPage.length > 0 || hePage.length > 0 || yiPage.length > 0;
+      const bodyMaxBot = Math.max(
+        0,
+        ...[...headPage, ...hePage, ...yiPage].map(l => l.yBottom ?? l.yBaseline + l.descent)
+      );
+      const fnAscent = fnEngine.getShaper().getAscent();
+      const fnDescent = fnEngine.getShaper().getDescent();
+      const availFnH = hasBodyOnPage
+        ? Math.max(0, contentHeight - Math.max(bodyMaxBot + 14, usableHeight + 8))
+        : Math.max(0, contentHeight - 8);
+      const maxFnLinesThisPage =
+        availFnH >= fnAscent + fnDescent
+          ? 1 + Math.floor((availFnH - fnAscent - fnDescent) / fnLeading)
+          : 0;
+      const fnTake = Math.min(pendingFnLineQueue.length, maxFnLinesThisPage);
+      const takenFn = pendingFnLineQueue.splice(0, fnTake);
+      const fnPageLines: TypesetLine[] = [];
+      if (takenFn.length > 0) {
+        const fnBlockH = fnAscent + (takenFn.length - 1) * fnLeading + fnDescent;
+        const fnTop = hasBodyOnPage
+          ? Math.max(bodyMaxBot + 14, contentHeight - fnBlockH)
+          : contentHeight - fnBlockH;
+        let fnY = fnTop + fnAscent;
+        for (const item of takenFn) {
+          const line = item.line;
+          line.yBaseline = fnY;
+          line.yTop = fnY - (line.ascent ?? fnAscent);
+          line.yBottom = fnY + (line.descent ?? fnDescent);
+          line.xStart = 0;
+          line.columnNumber = 1;
+          line.height = fnLeading;
+          fnY += fnLeading;
+          fnPageLines.push(line);
+        }
+      }
+      const placedFnUnits = Array.from(new Set(takenFn.map(t => t.unit)));
       void placedFnUnits;
 
       const spatial = new SpatialExclusionEngine(contentWidth, contentHeight);
@@ -3192,12 +3293,13 @@ export class PaginationEngine {
         pendingFnLineQueue.length > 0
       ) {
         const last = pages[pages.length - 1];
+        let drainY = usableHeight + 8;
         for (const item of pendingFnLineQueue.splice(0)) {
           const line = item.line;
-          line.yBaseline = fnY + fnEngine.getShaper().getAscent();
+          line.yBaseline = drainY + fnEngine.getShaper().getAscent();
           line.xStart = 0;
           line.height = fnLeading;
-          fnY += fnLeading;
+          drainY += fnLeading;
           last.footnoteLines.push(line);
         }
       }
@@ -5745,7 +5847,7 @@ export class PaginationEngine {
         ...res.tosafotLines.map(l => l.yBottom ?? l.yBaseline + l.descent)
       );
       const maxFnLinesFittingBelowBody = Math.max(
-        maxRavFnLinesPerPage,
+        0,
         Math.floor((contentHeight - maxRavBodyY - 14) / fnLeading)
       );
       const fnTakeCount = Math.min(pendingRavFnQueue.length, maxFnLinesFittingBelowBody);
@@ -5754,7 +5856,11 @@ export class PaginationEngine {
       reservedFnHeight = fnLines.length > 0 ? fnLines.length * fnLeading + 14 : 0;
 
       if (fnLines.length > 0) {
-        let fnY = contentHeight - fnLines.length * fnLeading + 10;
+        const firstFnAscent = fnLines[0].ascent ?? fnEngine.getShaper().getAscent();
+        const lastFnDescent = fnLines[fnLines.length - 1].descent ?? fnEngine.getShaper().getDescent();
+        const fnBlockH = firstFnAscent + (fnLines.length - 1) * fnLeading + lastFnDescent;
+        const fnTop = Math.max(maxRavBodyY + 14, contentHeight - fnBlockH);
+        let fnY = fnTop + firstFnAscent;
         for (let fi = 0; fi < fnLines.length; fi++) {
           const fl = fnLines[fi];
           fl.yBaseline = fnY;
