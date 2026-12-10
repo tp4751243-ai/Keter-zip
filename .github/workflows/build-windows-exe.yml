@@ -49,6 +49,8 @@ jobs:
         run: npx tsx scripts/training/custom-spread-test.ts
       - name: Custom studio auto layout (trained rules, full pages)
         run: npx tsx scripts/training/custom-spread-auto-test.ts
+      - name: Book design screen covers every setting (settings-areas-test)
+        run: npx tsx scripts/training/settings-areas-test.ts
       - name: Capability catalog names every setting (English and Hebrew)
         run: npx tsx scripts/training/capability-catalog-test.ts
       - name: Capability lists are up to date (docs/KETER-CAPABILITIES-EN/HE.md)

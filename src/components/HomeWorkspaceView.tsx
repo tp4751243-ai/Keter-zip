@@ -107,6 +107,8 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
   const [homeTitle, setHomeTitle] = useState<string>('');
   const [homeMode, setHomeMode] = useState<'blank' | 'sample'>('sample');
   const [stagedFileCount, setStagedFileCount] = useState<number>(0);
+  // v0.10.47 — the new-book wizard really is two steps now: type, then name + files.
+  const [wizardStep, setWizardStep] = useState<1 | 2>(1);
 
   // Unified Top Bar states (inline rename + project switcher popover)
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -437,35 +439,35 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
             {/* Linear 2-Step Progress Strip */}
             <div
               data-testid="sefer-wizard-stepper"
-              className="flex items-center gap-3 text-xs shrink-0"
+              className="flex items-center gap-2 text-xs shrink-0 flex-wrap"
             >
-              <div className="flex items-center gap-2 whitespace-nowrap">
-                <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 bg-[var(--ui-success)] text-white">
-                  ✓
-                </span>
-                <span className="font-semibold text-[var(--ui-text-primary)]">
-                  {t("שלב 1: בחירת סוג ספר")}
-                </span>
-              </div>
-
-              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
-                {dir === 'rtl' ? '←' : '→'}
-              </span>
-
-              <div className="flex items-center gap-2 whitespace-nowrap">
-                <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                    stagedFileCount > 0
-                      ? 'bg-[var(--ui-success)] text-white'
-                      : 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
-                  }`}
-                >
-                  {stagedFileCount > 0 ? '✓' : '2'}
-                </span>
-                <span className="font-semibold text-[var(--ui-text-primary)]">
-                  {t("שלב 2: העלאת קבצי מקור (.docx)")}
-                </span>
-              </div>
+              {([1, 2] as const).map(n => {
+                const on = wizardStep === n;
+                const done = n === 1 ? wizardStep === 2 : stagedFileCount > 0;
+                const reachable = n === 1 || homeSetup.baseLayout !== 'custom_layout';
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    data-testid={`sefer-wizard-step-${n}`}
+                    aria-current={on ? 'step' : undefined}
+                    disabled={!reachable}
+                    onClick={() => setWizardStep(n)}
+                    className={`flex items-center gap-2 whitespace-nowrap rounded-full ps-1 pe-3 py-1 transition-colors disabled:opacity-40 ${
+                      on ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]' : 'bg-[var(--ui-surface-subtle)] text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
+                    }`}
+                  >
+                    <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                      on ? 'bg-[var(--ui-accent-fg)] text-[var(--ui-accent)]' : done ? 'bg-[var(--ui-success)] text-white' : 'bg-[var(--ui-border)] text-[var(--ui-text-secondary)]'
+                    }`}>
+                      {done && !on ? '✓' : n}
+                    </span>
+                    <span className="font-semibold">
+                      {n === 1 ? t("סוג ספר") : t("שם וקבצי מקור")}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -484,6 +486,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
             submitLabel={t("צור פרויקט חדש")}
             testId="home-new-project"
             footerMode="none"
+            wizardStep={wizardStep}
             onSetupChange={(setup, title, mode) => {
               setHomeSetup(setup);
               setHomeTitle(title);
@@ -497,12 +500,31 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
           {/* STEP 2: DYNAMIC MULTI-SLOT .DOCX UPLOAD MATRIX + SINGLE PROMINENT CTA
               (v0.10.43 — not for a custom layout: each box of the spread
               studio takes its own .docx, and the studio creates the book) */}
-          {homeSetup.baseLayout !== 'custom_layout' && (
+          {wizardStep === 1 && homeSetup.baseLayout !== 'custom_layout' && (
+            <div className="pt-4 border-t border-[var(--ui-border)] flex items-center justify-between gap-3 flex-wrap">
+              <p className="text-xs text-[var(--ui-text-secondary)]">
+                {t("בחרתם:")}{' '}
+                <b className="text-[var(--ui-text-primary)]">{lang === 'he' ? selectedOption.labelHe : selectedOption.labelEn}</b>
+                {' · '}{t("אפשר לשנות כל הגדרה אחר כך.")}
+              </p>
+              <button
+                type="button"
+                data-testid="sefer-wizard-next"
+                onClick={() => setWizardStep(2)}
+                className="px-5 py-2.5 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] font-bold text-sm flex items-center gap-2 shadow-xs"
+              >
+                {t("הבא: שם וקבצים")}
+                {dir === 'rtl' ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
+              </button>
+            </div>
+          )}
+
+          {wizardStep === 2 && homeSetup.baseLayout !== 'custom_layout' && (
           <div className="pt-6 border-t border-[var(--ui-border)] space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-[var(--ui-text-primary)]">
-                  {t("שלב 2: העלאת קבצי מקור (.docx)")} —{' '}
+                  {t("שלב 2: שם הספר וקבצי מקור (.docx)")} —{' '}
                   <span className="text-[var(--ui-accent)]">
                     {lang === 'he' ? selectedOption.labelHe : selectedOption.labelEn}
                   </span>
@@ -513,13 +535,24 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
               </div>
               {/* v0.9.9 repair (B3c): "open DOCX in a separate window" link — the
                   stage rewrite dropped it; the modal is the same shared hub. */}
-              <button
-                type="button"
-                onClick={onOpenDocxImport}
-                className="text-[11px] text-[var(--ui-accent)] hover:underline font-medium shrink-0 pt-0.5"
-              >
-                {t("פתח בחלון נפרד")}
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  data-testid="sefer-wizard-back"
+                  onClick={() => setWizardStep(1)}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)] text-xs font-medium flex items-center gap-1.5"
+                >
+                  {dir === 'rtl' ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+                  {t("חזרה לסוג הספר")}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenDocxImport}
+                  className="text-[11px] text-[var(--ui-accent)] hover:underline font-medium pt-0.5"
+                >
+                  {t("פתח בחלון נפרד")}
+                </button>
+              </div>
             </div>
 
             <DocxImportHub

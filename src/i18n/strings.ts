@@ -1926,6 +1926,20 @@ export const EN_STRINGS: Record<string, string> = {
   'סוג הספר עודכן': 'Sefer type updated',
   'כל סוג ספר מקבל רק את הכללים שלו: מספור דף ועמוד, כותרת וילנא, מסגרת פתיחה, גמ׳ ועמודות עין משפט — רק בגמרא.':
     'Each kind of sefer gets only its own rules: daf/amud numbering, the Vilna head, the opening frame, גמ׳ and the Ein Mishpat columns are Talmud only.',
+  // v0.10.47 — beginner-friendly UX (book design screen, two-step wizard, simple mode)
+  'כל הגדרות הספר לפי נושא, עם הסבר ליד כל הגדרה': 'Every setting of the book by topic, with an explanation by each one',
+  'עריכת טקסט': 'Edit text',
+  'מצב מתקדם מציג את כל סרגלי הכלים: כלי מסגרת, גאומטריית מסגרת, פקודות ובדיקות': 'Advanced mode shows every toolbar: frame tools, frame geometry, commands and checks',
+  'מצב מתקדם ✓': 'Advanced mode ✓',
+  'מצב מתקדם': 'Advanced mode',
+  'סוג ספר': 'Book type',
+  'שם וקבצי מקור': 'Name and source files',
+  'בחרתם:': 'You chose:',
+  'אפשר לשנות כל הגדרה אחר כך.': 'Every setting can be changed later.',
+  'הבא: שם וקבצים': 'Next: name and files',
+  'עוד': 'More',
+  'חזרה לסוג הספר': 'Back to the book type',
+  'שלב 2: שם הספר וקבצי מקור (.docx)': 'Step 2: book name and source files (.docx)',
   // v0.10.46 — strings added with the AI Studio editing changes
   "(0pt - תו מרחף)": "(0pt - floating mark)",
   "(דף ריק או דף תמונה)": "(blank page or image page)",

@@ -18,14 +18,17 @@
 @font-face { font-family: 'Heebo'; src: url('/fonts/Heebo-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }
 
 @layer base {
-  /* Default Day Theme — Clean, Bright Classic Editorial Studio */
+  /* Default Day Theme — v0.10.47: the warm parchment-and-brown palette of
+     the user's sample ("כתר · עיצוב ספר"): a cream workspace, white cards,
+     soft beige borders and one brown accent, so a first-time typesetter
+     sees calm paper colours and one clear "do this" colour. */
   :root,
   [data-theme="day"] {
-    --ui-app-bg: #F3F4F6;
-    --ui-workspace-bg: #E9EBEF;
+    --ui-app-bg: #F4F2ED;
+    --ui-workspace-bg: #ECE8DF;
     --ui-surface: #FFFFFF;
-    --ui-surface-subtle: #F7F8FA;
-    --ui-surface-hover: #EEF1F6;
+    --ui-surface-subtle: #FAF8F4;
+    --ui-surface-hover: #F5EFE4;
     /* v0.9.6 — these vars were referenced by components but never defined,
        so every surface using them computed to TRANSPARENT (see MANIFEST):
        the Vilna Shas check dialog card, floating panels, the workspace
@@ -33,29 +36,29 @@
        Values equal their obvious theme counterparts above. */
     --ui-panel-bg: #FFFFFF;
     --ui-header-bg: #FFFFFF;
-    --ui-hover: #EEF1F6;
-    --ui-muted: #8C95A4;
+    --ui-hover: #F5EFE4;
+    --ui-muted: #8A8478;
     --ui-input-bg: #FFFFFF;
-    --ui-text: #20242B;
-    --ui-text-primary: #20242B;
-    --ui-text-secondary: #687180;
-    --ui-text-muted: #8C95A4;
-    --ui-border: #DDE1E7;
-    --ui-border-strong: #CBD2DC;
-    --ui-accent: #344A67;
-    --ui-accent-hover: #283A52;
+    --ui-text: #1D1D1F;
+    --ui-text-primary: #1D1D1F;
+    --ui-text-secondary: #5F6368;
+    --ui-text-muted: #8A8478;
+    --ui-border: #E2DDD2;
+    --ui-border-strong: #CFC8B8;
+    --ui-accent: #7A4A1E;
+    --ui-accent-hover: #633B16;
     --ui-accent-fg: #FFFFFF;
-    --ui-selected-bg: #E8EDF4;
-    --ui-selected-text: #243750;
-    --ui-selected-border: #B8C6D8;
+    --ui-selected-bg: #F5ECDC;
+    --ui-selected-text: #5E3814;
+    --ui-selected-border: #D9BE94;
     --ui-page-bg: #FFFDF7;
     --ui-page-border: #E7E1D5;
-    --ui-page-shadow: 0 20px 48px rgba(24, 32, 44, 0.11), 0 2px 8px rgba(24, 32, 44, 0.06), 0 0 0 1px #E7E1D5;
-    --ui-floating-shadow: 0 8px 28px rgba(24, 32, 44, 0.09), 0 1px 3px rgba(24, 32, 44, 0.05);
+    --ui-page-shadow: 0 20px 48px rgba(60, 44, 24, 0.11), 0 2px 8px rgba(60, 44, 24, 0.06), 0 0 0 1px #E7E1D5;
+    --ui-floating-shadow: 0 8px 28px rgba(60, 44, 24, 0.10), 0 1px 3px rgba(60, 44, 24, 0.05);
     --ui-success: #2F6B4F;
     --ui-success-bg: #EAF4EF;
-    --ui-warning: #8A5A2B;
-    --ui-warning-bg: #FBF3EB;
+    --ui-warning: #B7791F;
+    --ui-warning-bg: #FBF3E6;
     --ui-danger: #9E3B3B;
     --ui-danger-bg: #FDECEC;
     color-scheme: light;
@@ -246,3 +249,6 @@ select:focus-visible,
     transition-duration: 0.01ms !important;
   }
 }
+
+/* v0.10.47 — header buttons never wrap their label onto two lines */
+.keter-studio-header button { white-space: nowrap; }

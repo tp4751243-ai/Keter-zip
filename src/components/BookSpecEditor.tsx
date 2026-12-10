@@ -53,6 +53,18 @@ export const BookSpecEditor: React.FC<{
 
   return (
     <div className="space-y-3" data-testid="book-spec-editor">
+      {/* v0.10.47 — the same settings, full screen and by topic, for beginners */}
+      <button
+        type="button"
+        data-testid="book-spec-open-book-design"
+        onClick={() => window.dispatchEvent(new Event('keter:open-book-design'))}
+        className="w-full text-start rounded-xl border border-[var(--ui-selected-border)] bg-[var(--ui-selected-bg)] hover:border-[var(--ui-accent)] px-3 py-2.5"
+      >
+        <span className="block text-sm font-bold text-[var(--ui-selected-text)]">{he ? 'פתחו את מסך עיצוב הספר' : 'Open the book design screen'}</span>
+        <span className="block text-[11px] text-[var(--ui-text-secondary)] mt-0.5">
+          {he ? 'כל ההגדרות לפי נושא, במסך מלא, עם הסבר ליד כל הגדרה וסיכום של מה ששיניתם.' : 'Every setting by topic, full screen, with an explanation by each one and a summary of what you changed.'}
+        </span>
+      </button>
       <div className="flex items-center gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] px-3 py-2 text-xs" data-testid="book-spec-type-lock">
         <Lock className="w-3.5 h-3.5 shrink-0 text-[var(--ui-text-muted)]" />
         <span className="min-w-0">

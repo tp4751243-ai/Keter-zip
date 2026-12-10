@@ -175,6 +175,12 @@ interface NewProjectFormProps {
   className?: string;
   /** testid prefix, so Home's form and the modal's form can be told apart. */
   testId: string;
+  /**
+   * v0.10.47 — Home's two-step wizard: step 1 shows only the book type,
+   * step 2 only the name and the starter content (the form stays mounted,
+   * so nothing chosen is lost between steps). Omitted (the modal): all.
+   */
+  wizardStep?: 1 | 2;
 }
 
 export const NewProjectForm: React.FC<NewProjectFormProps> = ({
@@ -190,6 +196,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   footerMode = 'submit',
   className = 'space-y-5 text-xs',
   testId,
+  wizardStep,
 }) => {
   const { t, lang } = useLanguage();
   const [title, setTitle] = useState<string>(initialTitle);
@@ -289,6 +296,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
       className={className}
     >
       {/* Title */}
+      {(wizardStep !== 1 || studioMode === 'custom') && (
       <div className="space-y-1.5">
         <label className="block font-semibold text-[var(--ui-text-secondary)]">
           {t("שם הספר / הפרויקט")}
@@ -303,12 +311,14 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
           required
         />
       </div>
+      )}
 
       {/* v0.10.34 — ONE book-type list (START_BOOK_OPTIONS, 10 cards,
           no doubles): the calibrated wizard archetypes and the base
           layouts in a single grid. An archetype card selects its mapped
           layout + recipe; the rest select a base layout (or the Siddur
           recipe). Everything stays changeable afterwards in the editor. */}
+      {wizardStep !== 2 && (
       <div className="space-y-2">
         <label className="block font-semibold text-[var(--ui-text-secondary)]">
           {t("סוג הספר ומתכונת העימוד")}
@@ -395,9 +405,10 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         </>
         )}
       </div>
+      )}
 
       {/* v0.10.43 — the custom spread studio (replaces the 16-step wizard) */}
-      {studioMode === 'custom' && (
+      {studioMode === 'custom' && wizardStep !== 2 && (
         <SpreadLayoutStudio
           title={title.trim() || t("ספר חדש — כתר")}
           testId={`${testId}-studio`}
@@ -407,7 +418,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
       )}
 
       {/* Initial Content Mode */}
-      {studioMode === 'templates' && (
+      {studioMode === 'templates' && wizardStep !== 1 && (
       <div className="space-y-2.5">
         <label className="block font-semibold text-[var(--ui-text-secondary)]">
           {t("תוכן התחלתי לפרויקט")}

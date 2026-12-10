@@ -65,6 +65,8 @@ import type { PrintVersion } from './engine/project-persistence';
 import { GeminiKeyModal } from './components/GeminiKeyModal';
 import { TypesettingRulesModal } from './components/TypesettingRulesModal';
 import { DesignTypesettingPanel, InspectorMainTab } from './components/DesignTypesettingPanel';
+import { BookSettingsBrowser } from './components/BookSettingsBrowser';
+import { getFontLibraryFamilies } from './engine/font-library';
 import { PageNavigatorSidebar, LeftNavigatorTab } from './components/PageNavigatorSidebar';
 import { ControlPanel } from './components/ControlPanel';
 import { DockablePanels } from './components/DockablePanels';
@@ -498,6 +500,26 @@ export default function App() {
   // v0.5.0 (integrator — simplification): the secondary tool buttons live
   // behind this disclosure so the toolbar shows only the essentials.
   const [showMoreTools, setShowMoreTools] = useState<boolean>(false);
+  // v0.10.47 — the full-screen "book design" browser (every setting by
+  // topic, for first-time typesetters), and the simple / advanced editor.
+  // Simple (the default) hides the tool rows a beginner does not need yet —
+  // frame drawing outside custom layouts, the frame-geometry bar, the
+  // secondary tool buttons; advanced shows everything as before.
+  const [isBookDesignOpen, setIsBookDesignOpen] = useState<boolean>(false);
+  const [advancedUi, setAdvancedUi] = useState<boolean>(() => {
+    try { return localStorage.getItem('keter-ui-advanced') === '1'; } catch { return false; }
+  });
+  const toggleAdvancedUi = useCallback(() => {
+    setAdvancedUi(v => {
+      try { localStorage.setItem('keter-ui-advanced', v ? '0' : '1'); } catch { /* private mode */ }
+      return !v;
+    });
+  }, []);
+  useEffect(() => {
+    const open = () => setIsBookDesignOpen(true);
+    window.addEventListener('keter:open-book-design', open);
+    return () => window.removeEventListener('keter:open-book-design', open);
+  }, []);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [breakInstructions, setBreakInstructions] = useState<AnchoredBreakInstruction[]>([]);
   const [balanceNonce, setBalanceNonce] = useState<number>(0);
@@ -3694,7 +3716,10 @@ export default function App() {
         }}
       />
 
-      {/* 1b. v0.4.0 Guided flow — the 3-step journey, always visible */}
+      {/* 1b. v0.4.0 Guided flow — the 3-step journey. v0.10.47: on Home
+          (and in advanced mode) only — in the editor the header's three
+          mode buttons already say where you are, so the bar was a repeat. */}
+      {(activeWorkMode === 'home' || advancedUi) && (
       <GuidedStepsBar
         activeWorkMode={activeWorkMode}
         hasOpenedBook={hasOpenedBook}
@@ -3704,6 +3729,7 @@ export default function App() {
           setActiveWorkMode(mode);
         }}
       />
+      )}
 
       {/* 2. Primary Workspace Content Switched by Active Work Mode */}
       {/* v0.8.1 — white-screen fix: the whole workspace (Home / Edit /
@@ -3868,6 +3894,9 @@ export default function App() {
             }}
           >
             {/* v0.7.0 Part 2 (M3) — frame tools toolbar. */}
+            {/* v0.10.47 — drawing frames is for custom layouts; simple mode
+                hides the row elsewhere (the text tool moves to the tool row). */}
+            {(layoutType === 'custom_layout' || advancedUi) && (
             <FrameToolsToolbar
               activeTool={activeTool}
               onToolChange={handleFrameToolChange}
@@ -3876,6 +3905,7 @@ export default function App() {
               onAddFrame={handleAddFrame}
               canAddFrame={layoutType === 'custom_layout'}
             />
+            )}
             {/* Floating Contextual Formatting Toolbar near the active page.
                 v0.9.2 Part C: the wrapper keeps its selected-state height
                 (min-h) even with nothing selected. The toolbar and the
@@ -3926,11 +3956,13 @@ export default function App() {
                 v0.9.2 Part B: frame geometry only — the text controls that
                 used to live here now live in the floating toolbar + Design
                 panel, through the one shared text-style handler. */}
+            {(layoutType === 'custom_layout' || advancedUi) && (
             <ControlPanel
               frame={selectedFrame}
               onFrameGeometryChange={handleFrameGeometryChange}
               onAutoCenterFrame={handleAutoCenterSelectedBlock}
             />
+            )}
             {/* v0.3.0: quick access to search, proofing, QA fixes, overview,
                 suggestions, print versions and the local library folder. */}
             <div className="flex items-center gap-1.5 px-3 py-1.5 shrink-0 overflow-x-auto bg-[var(--ui-surface)] border-b border-[var(--ui-border)] text-xs">
@@ -3945,12 +3977,18 @@ export default function App() {
                   e.target.value = '';
                 }}
               />
+              {/* v0.10.47 — the friendly way into every setting of the book */}
+              <button type="button" data-testid="open-book-design" onClick={() => setIsBookDesignOpen(true)} title={t("כל הגדרות הספר לפי נושא, עם הסבר ליד כל הגדרה")} className="px-3 py-1 rounded-md bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] font-semibold whitespace-nowrap">{t("עיצוב הספר")}</button>
+              {layoutType !== 'custom_layout' && !advancedUi && (
+                <button type="button" data-testid="simple-type-tool" aria-pressed={activeTool === 'type'} onClick={() => handleFrameToolChange(activeTool === 'type' ? 'select' : 'type')} title={t('כלי עריכת טקסט (T) — לחיצה על טקסט בדף עורכת ישירות במקום')} className={`px-2.5 py-1 rounded-md border whitespace-nowrap ${activeTool === 'type' ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'}`}>{t("עריכת טקסט")}</button>
+              )}
               <button type="button" onClick={() => setIsSearchOpen(v => !v)} title={t("חפשו מילה בספר והחליפו אותה")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("חיפוש והחלפה")}</button>
               <button type="button" onClick={() => setIsProofingOpen(v => !v)} title={t("בדקו שגיאות כתיב וניקוד בספר")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("הגהה")} ({textIssues.length})</button>
               <button type="button" onClick={() => { setActiveWorkMode('edit'); setIsNavigatorOpen(true); setNavigatorTab('pages'); }} title={t("ראו את כל העמודים בבת אחת")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("דפים")}</button>
-              <button type="button" onClick={() => setIsPaletteOpen(true)} title={t("כל הפעולות במקום אחד (Ctrl+K)")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">⌘K {t("פקודות")}</button>
-              <button ref={workspaceMenuButtonRef} type="button" onClick={openWorkspaceMenu} title={t("שמור את סידור הלוחות הנוכחי כסביבת עבודה, או טען סביבה שמורה")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("סביבות עבודה")}</button>
-              <button type="button" onClick={() => setShowShasPanel(v => !v)} title={t("אימות דיבור המתחיל, רצף דפים ופגמי עימוד ש״ס")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("בדיקת ש״ס")}</button>              {/* v0.5.0 (integrator — simplification): the secondary tools
+              {(advancedUi || showMoreTools) && (<button type="button" onClick={() => setIsPaletteOpen(true)} title={t("כל הפעולות במקום אחד (Ctrl+K)")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">⌘K {t("פקודות")}</button>)}
+              {(advancedUi || showMoreTools) && (<button ref={workspaceMenuButtonRef} type="button" onClick={openWorkspaceMenu} title={t("שמור את סידור הלוחות הנוכחי כסביבת עבודה, או טען סביבה שמורה")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("סביבות עבודה")}</button>)}
+              {(advancedUi || showMoreTools) && (<button type="button" onClick={() => setShowShasPanel(v => !v)} title={t("אימות דיבור המתחיל, רצף דפים ופגמי עימוד ש״ס")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("בדיקת ש״ס")}</button>)}
+              {/* v0.5.0 (integrator — simplification): the secondary tools
                   (page fixes, suggestions, print version, local library,
                   anchors) sit behind this disclosure instead of crowding
                   the toolbar — nothing was removed, only tucked away. */}
@@ -3996,6 +4034,8 @@ export default function App() {
               </button>
                 </>
               )}
+              <span className="flex-1" />
+              <button type="button" data-testid="toggle-advanced-ui" aria-pressed={advancedUi} onClick={toggleAdvancedUi} title={t("מצב מתקדם מציג את כל סרגלי הכלים: כלי מסגרת, גאומטריית מסגרת, פקודות ובדיקות")} className={`px-2.5 py-1 rounded-md border whitespace-nowrap ${advancedUi ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]' : 'border-transparent text-[var(--ui-text-secondary)] hover:bg-[var(--ui-hover)]'}`}>{advancedUi ? t("מצב מתקדם ✓") : t("מצב מתקדם")}</button>
             </div>
             {/* v0.4.0 — the balancing pass's unfixable notes were computed
                 and then thrown away; show them so a page that needs
@@ -4449,6 +4489,16 @@ export default function App() {
 
       {/* v0.4.0: first-run welcome guide (also reopenable from the header) */}
       {isWelcomeOpen && <WelcomeModal onClose={handleCloseWelcome} />}
+      {isBookDesignOpen && (
+        <BookSettingsBrowser
+          designSettings={designSettings}
+          onApply={(next, summary) => handleUpdateDesignSettings(next, summary)}
+          fonts={[...new Set([...availableFonts.map(f => f.family), ...getFontLibraryFamilies()])]}
+          bookTitle={documentTitle}
+          bookTypeLabel={layoutDisplayLabel(designSettings, lang)}
+          onClose={() => setIsBookDesignOpen(false)}
+        />
+      )}
 
       {pendingProtectedAction && (
         <UnsavedChangesModal

@@ -102,6 +102,6 @@
     "start": "node server.ts"
   },
   "type": "module",
-  "version": "0.10.46",
+  "version": "0.10.47",
   "main": "electron/main.cjs"
 }

@@ -12,6 +12,89 @@ import { specExplanation } from '../engine/book-spec-explain';
  */
 const UNIT_HE: Record<string, string> = { mm: 'מ״מ', pt: 'נק׳', '%': '%', 'em/1000': '‰ em', lines: 'שורות', pages: 'עמודים', words: 'מילים', dpi: 'DPI' };
 
+/**
+ * v0.10.47 — the control for one setting, shared by the panel's tabs and the
+ * full-screen "book design" browser (BookSettingsBrowser).
+ */
+export const SpecValueControl: React.FC<{
+  item: SpecItem;
+  value: SpecValue | undefined;
+  onChange: (id: string, value: SpecValue) => void;
+  fonts?: string[];
+  locked?: boolean;
+  testIdPrefix?: string;
+  /** Larger, friendlier inputs (the book-design browser). */
+  roomy?: boolean;
+}> = ({ item: it, value: v, onChange, fonts = [], locked = false, testIdPrefix = 'spec', roomy = false }) => {
+  const { lang } = useLanguage();
+  const he = lang !== 'en';
+  const input = roomy
+    ? 'w-full bg-[var(--ui-surface)] border border-[var(--ui-border-strong)] rounded-lg px-2.5 py-1.5 text-sm text-[var(--ui-text-primary)] focus:outline-none focus:border-[var(--ui-accent)]'
+    : 'w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded px-2 py-1 text-xs text-[var(--ui-text-primary)]';
+  const tid = `${testIdPrefix}-${it.id}`;
+  if (locked) {
+    const shown = it.choices?.find(c => c.value === String(v));
+    return (
+      <span className="flex flex-col gap-0.5" data-testid={`${tid}-locked`}>
+        <span className="inline-flex items-center gap-1 text-[var(--ui-text-primary)] font-medium" dir="auto">
+          <Lock className="w-3 h-3 shrink-0 text-[var(--ui-text-muted)]" />
+          {shown ? (he ? shown.he : shown.en) : v === undefined ? '—' : String(v)}
+        </span>
+        <span className="text-[9.5px] leading-snug text-[var(--ui-text-muted)]">
+          {he ? 'סוג הספר נקבע בעת יצירתו. לסוג אחר — ספר חדש ממסך הבית.' : 'The book type is set when the book is created. For another type, start a new book from Home.'}
+        </span>
+      </span>
+    );
+  }
+  switch (it.type) {
+    case 'boolean':
+      if (roomy) {
+        return (
+          <span className="inline-flex rounded-lg border border-[var(--ui-border-strong)] overflow-hidden text-sm" role="group" data-testid={tid}>
+            {[true, false].map(b => (
+              <button
+                key={String(b)}
+                type="button"
+                aria-pressed={v === b}
+                data-testid={`${tid}-${b ? 'yes' : 'no'}`}
+                onClick={() => onChange(it.id, b)}
+                className={`px-3.5 py-1 ${b ? '' : 'border-s border-[var(--ui-border-strong)]'} ${v === b ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] font-bold' : 'bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)]'}`}
+              >
+                {b ? (he ? 'כן' : 'Yes') : (he ? 'לא' : 'No')}
+              </button>
+            ))}
+          </span>
+        );
+      }
+      return <input type="checkbox" data-testid={tid} checked={v === true} onChange={e => onChange(it.id, e.target.checked)} className="accent-[var(--ui-accent)]" />;
+    case 'number':
+      return (
+        <span className="flex items-center gap-1">
+          <input type="number" step="any" data-testid={tid} value={v === undefined ? '' : String(v)} onChange={e => e.target.value !== '' && onChange(it.id, Number(e.target.value))} className={`${input.replace('w-full ', '')} ${roomy ? 'w-28' : 'w-24'}`} />
+          {it.unit && <span className="text-[10px] text-[var(--ui-text-muted)] shrink-0">{he ? UNIT_HE[it.unit] ?? it.unit : it.unit}</span>}
+        </span>
+      );
+    case 'choice':
+      return (
+        <select data-testid={tid} value={v === undefined ? '' : String(v)} onChange={e => onChange(it.id, e.target.value)} className={input}>
+          {v === undefined && <option value="">—</option>}
+          {it.choices!.map(c => <option key={c.value} value={c.value}>{he ? c.he : c.en}</option>)}
+        </select>
+      );
+    case 'font':
+      return (
+        <select data-testid={tid} value={v === undefined ? '' : String(v)} onChange={e => onChange(it.id, e.target.value)} className={input}>
+          <option value="">—</option>
+          {[...new Set([...(v ? [String(v)] : []), ...fonts])].map(f => <option key={f} value={f}>{f}</option>)}
+        </select>
+      );
+    case 'color':
+      return <input type="color" data-testid={tid} value={typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '#121214'} onChange={e => onChange(it.id, e.target.value)} />;
+    default:
+      return <input type="text" data-testid={tid} defaultValue={v === undefined ? '' : String(v)} placeholder={roomy ? (he ? 'ריק = ברירת מחדל' : 'empty = default') : undefined} onBlur={e => e.target.value !== String(v ?? '') && onChange(it.id, e.target.value)} className={input} />;
+  }
+};
+
 export const SpecControls: React.FC<{
   category: SpecCategoryId;
   read: (id: string) => SpecValue | undefined;
@@ -47,53 +130,9 @@ export const SpecControls: React.FC<{
   }
   const input = 'w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded px-2 py-1 text-xs text-[var(--ui-text-primary)]';
 
-  const control = (it: SpecItem) => {
-    const v = read(it.id);
-    const tid = `${testIdPrefix}-${it.id}`;
-    if (lockedIds?.has(it.id)) {
-      const shown = it.choices?.find(c => c.value === String(v));
-      return (
-        <span className="flex flex-col gap-0.5" data-testid={`${tid}-locked`}>
-          <span className="inline-flex items-center gap-1 text-[var(--ui-text-primary)] font-medium" dir="auto">
-            <Lock className="w-3 h-3 shrink-0 text-[var(--ui-text-muted)]" />
-            {shown ? (he ? shown.he : shown.en) : v === undefined ? '—' : String(v)}
-          </span>
-          <span className="text-[9.5px] leading-snug text-[var(--ui-text-muted)]">
-            {he ? 'סוג הספר נקבע בעת יצירתו. לסוג אחר — ספר חדש ממסך הבית.' : 'The book type is set when the book is created. For another type, start a new book from Home.'}
-          </span>
-        </span>
-      );
-    }
-    switch (it.type) {
-      case 'boolean':
-        return <input type="checkbox" data-testid={tid} checked={v === true} onChange={e => onChange(it.id, e.target.checked)} className="accent-[var(--ui-accent)]" />;
-      case 'number':
-        return (
-          <span className="flex items-center gap-1">
-            <input type="number" step="any" data-testid={tid} value={v === undefined ? '' : String(v)} onChange={e => e.target.value !== '' && onChange(it.id, Number(e.target.value))} className={`${input} w-24`} />
-            {it.unit && <span className="text-[10px] text-[var(--ui-text-muted)] shrink-0">{he ? UNIT_HE[it.unit] ?? it.unit : it.unit}</span>}
-          </span>
-        );
-      case 'choice':
-        return (
-          <select data-testid={tid} value={v === undefined ? '' : String(v)} onChange={e => onChange(it.id, e.target.value)} className={input}>
-            {v === undefined && <option value="">—</option>}
-            {it.choices!.map(c => <option key={c.value} value={c.value}>{he ? c.he : c.en}</option>)}
-          </select>
-        );
-      case 'font':
-        return (
-          <select data-testid={tid} value={v === undefined ? '' : String(v)} onChange={e => onChange(it.id, e.target.value)} className={input}>
-            <option value="">—</option>
-            {[...new Set([...(v ? [String(v)] : []), ...fonts])].map(f => <option key={f} value={f}>{f}</option>)}
-          </select>
-        );
-      case 'color':
-        return <input type="color" data-testid={tid} value={typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '#121214'} onChange={e => onChange(it.id, e.target.value)} />;
-      default:
-        return <input type="text" data-testid={tid} defaultValue={v === undefined ? '' : String(v)} onBlur={e => e.target.value !== String(v ?? '') && onChange(it.id, e.target.value)} className={input} />;
-    }
-  };
+  const control = (it: SpecItem) => (
+    <SpecValueControl item={it} value={read(it.id)} onChange={onChange} fonts={fonts} locked={!!lockedIds?.has(it.id)} testIdPrefix={testIdPrefix} />
+  );
 
   return (
     <div className="space-y-3 text-xs" data-testid={`${testIdPrefix}-category-${category}`}>

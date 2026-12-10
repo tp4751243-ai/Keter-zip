@@ -237,7 +237,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
     <header
       ref={headerRef}
       dir={dir}
-      className="h-12 bg-[var(--ui-surface)] border-b border-[var(--ui-border)] flex items-center justify-between px-4 select-none shrink-0 z-40 transition-colors duration-150"
+      className="keter-studio-header h-12 bg-[var(--ui-surface)] border-b border-[var(--ui-border)] flex items-center justify-between gap-2 px-4 select-none shrink-0 z-40 transition-colors duration-150"
     >
       {/* RIGHT SECTION: Brand + 3 Primary Work Modes Switcher (כניסה | עריכה | ייצוא) + Document Title */}
       <div className="flex items-center gap-3">
@@ -246,7 +246,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
           <div className="w-7 h-7 rounded-md bg-[var(--ui-accent)] flex items-center justify-center shadow-2xs">
             <Crown className="w-3.5 h-3.5 text-white" />
           </div>
-          <div className="flex flex-col">
+          <div className="hidden 2xl:flex flex-col">
             <span className="text-xs font-bold tracking-tight text-[var(--ui-text-primary)] leading-none">
               
               {t("כתר · Keter")}
@@ -584,7 +584,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                   title={t('עמוד שער — כותרת הספר, פרטים ומסגרת')}
                 >
                   <Scroll className="w-3.5 h-3.5" />
-                  <span>{t('עמוד שער')}</span>
+                  <span className="hidden 2xl:inline">{t('עמוד שער')}</span>
                 </button>
               )}
             </div>
@@ -680,7 +680,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
             className="px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-primary)] transition-colors"
             title={t('פעולות נוספות: עוזר AI, מסמך משני, מדריכים ומצב לילה')}
           >
-            <span>{t('פעולות נוספות')}</span>
+            <span>{t('עוד')}</span>
             <ChevronDown className="w-3.5 h-3.5 text-[var(--ui-text-secondary)]" />
           </button>
 
