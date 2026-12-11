@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ListChecks, Search, Star, X } from 'lucide-react';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
-import { SPEC_ITEMS, readSpec, writeSpec, specValueLabel, type SpecItem, type SpecValue } from '../engine/book-spec';
+import { SPEC_ITEMS, readSpec, writeSpec, applySpecValues, specValueLabel, type SpecItem, type SpecValue } from '../engine/book-spec';
 import { specExplanation } from '../engine/book-spec-explain';
 import { BOOK_TYPE_LOCKED_SPEC_IDS } from '../engine/settings-tabs';
 import { DesignSettingsEngine } from '../engine/design-settings-engine';
 import { SETTINGS_AREAS, settingsAreaOf, type SettingsAreaId } from '../engine/settings-areas';
 import { SpecValueControl } from './SpecControls';
+import { BookDesignQuick } from './BookDesignQuick';
 import { useLanguage } from '../i18n/LanguageContext';
 
 /**
@@ -54,10 +55,19 @@ export const BookSettingsBrowser: React.FC<{
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const noticeTimer = useRef<number | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // v0.10.48 — Ctrl/⌘+K jumps to the search box
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        e.stopPropagation();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       if (summaryOpen) setSummaryOpen(false);
@@ -85,6 +95,17 @@ export const BookSettingsBrowser: React.FC<{
     } catch (e) {
       flash(e instanceof Error ? e.message : String(e), true);
     }
+  };
+
+  /** v0.10.48 — several settings as one change (the quick cards). */
+  const changeMany = (values: Record<string, SpecValue>, label: string) => {
+    const allowed = Object.fromEntries(Object.entries(values).filter(([id]) => !BOOK_TYPE_LOCKED_SPEC_IDS.has(id)));
+    const { settings, errors } = applySpecValues(designSettings, allowed);
+    if (errors.length) { flash(errors.join(' · '), true); return; }
+    const safety = DesignSettingsEngine.sanitizeAndEnforceHardRules(settings);
+    onApply(safety.settings, label);
+    if (safety.warnings.length) flash(safety.warnings.join(' · '), true);
+    else flash(he ? 'נשמר בספר' : 'Saved to the book');
   };
 
   const isSet = (id: string) => !!designSettings.bookSpec && id in designSettings.bookSpec;
@@ -117,6 +138,7 @@ export const BookSettingsBrowser: React.FC<{
           {isSet(it.id) && <span className="text-[10px] font-normal rounded-full px-1.5 bg-[var(--ui-selected-bg)] text-[var(--ui-selected-text)]">{he ? 'הוגדר' : 'set'}</span>}
         </div>
         <div className="text-xs text-[var(--ui-text-secondary)] leading-snug mt-0.5">{specExplanation(it.id, he ? 'he' : 'en')}</div>
+        <code dir="ltr" className="inline-block text-[10px] text-[var(--ui-text-muted)] mt-0.5 select-all">{it.id}</code>
         {it.status === 'planned' && (
           <div className="text-[10.5px] text-[var(--ui-text-muted)] mt-0.5">{he ? 'נשמר עם הספר · עוד לא משפיע על העימוד' : 'saved with the book · not used in the layout yet'}</div>
         )}
@@ -192,6 +214,7 @@ export const BookSettingsBrowser: React.FC<{
           <h1 className="text-2xl font-bold text-[var(--ui-text-primary)]">{he ? a.he : a.en}</h1>
         </div>
         <p className="text-[var(--ui-text-secondary)] mb-4">{he ? a.descHe : a.descEn}</p>
+        <BookDesignQuick area={area} read={id => readSpec(designSettings, id)} apply={changeMany} he={he} />
         {[...groups].map(([g, list], gi) => {
           const sorted = [...list].sort((x, y) => Number(!!y.important) - Number(!!x.important));
           return (
@@ -276,9 +299,10 @@ export const BookSettingsBrowser: React.FC<{
           <input
             type="search"
             value={query}
+            ref={searchRef}
             onChange={e => setQuery(e.target.value)}
             data-testid="book-design-search"
-            placeholder={he ? 'חיפוש בכל ההגדרות' : 'Search all settings'}
+            placeholder={he ? 'חיפוש בכל ההגדרות (Ctrl+K)' : 'Search all settings (Ctrl+K)'}
             aria-label={he ? 'חיפוש בכל ההגדרות' : 'Search all settings'}
             className="w-[min(260px,60vw)] ps-8 pe-3 py-2 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] text-sm focus:outline-none focus:border-[var(--ui-accent)]"
           />
@@ -295,8 +319,27 @@ export const BookSettingsBrowser: React.FC<{
       </header>
 
       <main ref={mainRef} className="flex-1 overflow-auto px-4 sm:px-5 pt-6 pb-16">
-        <div className="max-w-[1000px] mx-auto">
-          {q ? searchView : area ? areaView : homeView}
+        <div className={`mx-auto ${area && !q ? 'max-w-[1220px] lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6' : 'max-w-[1000px]'}`}>
+          {area && !q && (
+            <nav aria-label={he ? 'נושאים' : 'Topics'} data-testid="book-design-rail" className="hidden lg:block">
+              <div className="sticky top-0 space-y-1">
+                {SETTINGS_AREAS.map(x => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    aria-current={x.id === area ? 'page' : undefined}
+                    data-testid={`book-design-rail-${x.id}`}
+                    onClick={() => setArea(x.id)}
+                    className={`w-full text-start px-3 py-2 rounded-lg text-sm flex items-center justify-between gap-2 ${x.id === area ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] font-bold' : 'hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-primary)]'}`}
+                  >
+                    <span className="truncate">{he ? x.he : x.en}</span>
+                    <span className={`text-[11px] tabular-nums ${x.id === area ? 'opacity-80' : 'text-[var(--ui-text-muted)]'}`}>{ITEMS_BY_AREA.get(x.id)!.length}</span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+          )}
+          <div className="min-w-0">{q ? searchView : area ? areaView : homeView}</div>
         </div>
       </main>
 

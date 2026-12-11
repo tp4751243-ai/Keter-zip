@@ -6,6 +6,9 @@
  */
 import { SPEC_ITEMS } from '../../src/engine/book-spec';
 import { SETTINGS_AREAS, settingsAreaOf } from '../../src/engine/settings-areas';
+import { PAGE_SIZE_PRESETS, QUICK_AREAS } from '../../src/components/BookDesignQuick';
+import { readSpec, applySpecValues } from '../../src/engine/book-spec';
+import { DesignSettingsEngine } from '../../src/engine/design-settings-engine';
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = '') => {
@@ -27,6 +30,27 @@ check('the areas hold every setting exactly once', total === SPEC_ITEMS.length, 
 check('nikud settings are in the nikud area', SPEC_ITEMS.filter(i => i.id.startsWith('marks.')).every(i => settingsAreaOf(i) === 'niq'));
 check('page size is in the page area', settingsAreaOf(SPEC_ITEMS.find(i => i.id === 'page.width')!) === 'page');
 check('font is in the text area', settingsAreaOf(SPEC_ITEMS.find(i => i.id === 'char.fontFamily')!) === 'text');
+// v0.10.48 — the quick-start cards write real settings of the spec
+const quickIds: Array<[string, string]> = [
+  ['page.width', 'number'], ['page.height', 'number'], ['page.columns', 'number'],
+  ['margin.top', 'number'], ['margin.bottom', 'number'], ['margin.inside', 'number'], ['margin.outside', 'number'],
+  ['just.stretchLetters', 'text'], ['divine.display', 'choice'], ['divine.noBreak', 'boolean'], ['marks.showNiqqud', 'boolean'], ['num.style', 'choice'],
+];
+const badQuick = quickIds.filter(([id, type]) => SPEC_ITEMS.find(i => i.id === id)?.type !== type);
+check('quick cards use existing settings of the right type', badQuick.length === 0, badQuick.map(x => x[0]).join(', '));
+check('quick cards only in known areas', [...QUICK_AREAS].every(a => SETTINGS_AREAS.some(x => x.id === a)));
+const divine = SPEC_ITEMS.find(i => i.id === 'divine.display')!;
+check('Divine Name buttons are choices of divine.display', ['ה׳', 'ד׳', 'יקוק', 'אלקים', 'מלא'].every(v => divine.choices!.some(c => c.value === v)));
+const num = SPEC_ITEMS.find(i => i.id === 'num.style')!;
+check('numbering buttons are choices of num.style', ['hebrew', 'numbers'].every(v => num.choices!.some(c => c.value === v)));
+const base = DesignSettingsEngine.createDefaultSettings();
+if (base) {
+  for (const p of PAGE_SIZE_PRESETS) {
+    const { settings, errors } = applySpecValues(base, { 'page.width': p.width, 'page.height': p.height });
+    const w = Number(readSpec(settings, 'page.width')), h = Number(readSpec(settings, 'page.height'));
+    check(`page-size preset ${p.id} sets the page`, errors.length === 0 && Math.abs(w - p.width) < 0.6 && Math.abs(h - p.height) < 0.6, `${w}×${h}`);
+  }
+}
 console.log(SETTINGS_AREAS.map(a => `${a.id}:${counts.get(a.id)}`).join(' '));
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log('all passed');
