@@ -467,6 +467,8 @@ export class PdfNativeTextEngine {
     const fontObj = (doc as any).internal.getFont();
     const meta = fontObj?.metadata;
     if (!meta || typeof meta.characterToGlyph !== 'function') {
+      const fallbackRgb = this.parseHexColorToRgb01(options.textColorHex || '#121214');
+      if (PdfNativeTextEngine.textBlackDocs.has(doc) && this.isNearBlack(fallbackRgb)) doc.setTextColor(0, 0, 0, 1);
       doc.text(cleaned, options.xRight, options.yBaseline, { align: 'right' });
       return;
     }
@@ -525,6 +527,11 @@ export class PdfNativeTextEngine {
 
     const pdfY = options.pageHeight - options.yBaseline;
     const rgb = this.parseHexColorToRgb01(options.textColorHex || '#121214');
+    // v0.10.49 — print black: dark neutral text as 100% K (DeviceCMYK) with overprint
+    const kOnly = PdfNativeTextEngine.textBlackDocs.has(doc) && this.isNearBlack(rgb);
+    const colorCmd = kOnly
+      ? `/${PdfNativeTextEngine.OVERPRINT_GS} gs 0 0 0 1 k`
+      : `${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} rg`;
     const tzCmd = horizScale !== 100 ? `${horizScale.toFixed(2)} Tz ` : '';
 
     // The custom glyph stream is for visual rendering only when RTL is present.
@@ -537,14 +544,16 @@ export class PdfNativeTextEngine {
 
     const streamCmd = [
       `/Span <</ActualText <${actualTextHex}>${visualOnlyMarker}>> BDC`,
+      kOnly ? 'q' : '',
       'BT',
       `/${fontObj.id} ${options.fontSizePt.toFixed(2)} Tf`,
-      `${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} rg`,
+      colorCmd,
       `${tzCmd}${startXPt.toFixed(2)} ${pdfY.toFixed(2)} Td`,
       options.invisible ? '3 Tr' : '',
       `[${items.join(' ')}] TJ`,
       options.invisible ? '0 Tr' : '',
       'ET',
+      kOnly ? 'Q' : '',
       'EMC',
     ].join('\n');
 
@@ -564,6 +573,41 @@ export class PdfNativeTextEngine {
       // Reset it immediately so later custom glyph streams are not accidentally invisible.
       (doc as any).internal.write('0 Tr');
     }
+  }
+
+  /** Documents whose dark text is written as 100% K with overprint (v0.10.49). */
+  private static textBlackDocs = new WeakSet<object>();
+  public static readonly OVERPRINT_GS = 'KeterOP';
+
+  /** Dark, neutral text (black and near-black greys) — the colours that print as K only. */
+  public static isNearBlack(rgb: [number, number, number]): boolean {
+    const max = Math.max(...rgb);
+    const min = Math.min(...rgb);
+    return max <= 0.2 && max - min <= 0.05;
+  }
+
+  /**
+   * v0.10.49 — dark text in this document is written as 100% K
+   * ("0 0 0 1 k", DeviceCMYK) under an ExtGState with overprint on
+   * (/OP /op true, /OPM 1), so a press never knocks it out of the
+   * background or adds CMY under it. jsPDF writes only opacity in its own
+   * graphics states, so the state object is written here.
+   */
+  public static enableTextBlackOverprint(doc: jsPDF): void {
+    if (this.textBlackDocs.has(doc)) return;
+    this.textBlackDocs.add(doc);
+    const internal = (doc as any).internal;
+    let objId = -1;
+    internal.events.subscribe('putResources', () => {
+      objId = internal.newObject();
+      internal.out('<< /Type /ExtGState /OP true /op true /OPM 1 >>');
+      internal.out('endobj');
+    });
+    // jsPDF writes the /ExtGState dictionary only when it has a state of its own
+    doc.addGState('KeterOpaque', new (doc as any).GState({ opacity: 1 }));
+    internal.events.subscribe('putGStateDict', () => {
+      if (objId > 0) internal.out(`/${this.OVERPRINT_GS} ${objId} 0 R`);
+    });
   }
 
   public static parseHexColorToRgb01(hex: string): [number, number, number] {

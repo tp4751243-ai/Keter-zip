@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 862 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 869 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -37,12 +37,12 @@ The full list of what the software knows: 862 items in 50 sections. Written from
 31. Title-page borders (23)
 32. Title-page templates (12)
 33. Book specification 1 — Page layout (44)
-34. Book specification 2 — Paragraph layout (74)
+34. Book specification 2 — Paragraph layout (76)
 35. Book specification 3 — Spacing (26)
 36. Book specification 4 — Margins (12)
 37. Book specification 5 — Header (20)
 38. Book specification 6 — Footer (5)
-39. Book specification 7 — Footnotes (34)
+39. Book specification 7 — Footnotes (36)
 40. Book specification 8 — Hakdama (introduction) (6)
 41. Book specification 9 — Haskamos (approbations) (5)
 42. Book specification 10 — Index and contents (7)
@@ -52,7 +52,7 @@ The full list of what the software knows: 862 items in 50 sections. Written from
 46. Book specification 14 — Spine (5)
 47. Book specification 15 — Page numbering (15)
 48. Book specification 16 — Designs (13)
-49. Book specification · — Export and checks (22)
+49. Book specification · — Export and checks (25)
 50. Built-in typesetting knowledge (32)
 
 ## 1. Sefer types (the start screen)
@@ -854,7 +854,7 @@ Letters, alignment, indent and chalon, line breaking, nikud, dibbur hamatchil.
 | Automatic replacements | `spec:typo.autoReplace` | `typo.autoReplace(…)` | saved with the book, not used in the layout yet · sheet row 170 |
 | Mirrored brackets | `spec:typo.mirrorBrackets` | `typo.mirrorBrackets(…)` | saved with the book, not used in the layout yet · automatic / manual · sheet row 173 |
 | Fallback font for Latin and digits | `spec:typo.fallbackFont` | `typo.fallbackFont(…)` | used by the layout · sheet row 174 |
-| Dibbur font | `spec:dh.font` | `dh.font(…)` | saved with the book, not used in the layout yet · sheet row 257 |
+| Dibbur font | `spec:dh.font` | `dh.font(…)` | used by the layout · sheet row 257 |
 | Dibbur size | `spec:dh.size` | `dh.size(…)` | used by the layout · % · sheet row 258 |
 | Dibbur weight | `spec:dh.weight` | `dh.weight(…)` | used by the layout · regular / bold · sheet row 259 |
 | Dibbur end mark | `spec:dh.endMark` | `dh.endMark(…)` | saved with the book, not used in the layout yet · full stop / colon / etc. / none · sheet row 260 |
@@ -879,12 +879,14 @@ Letters, alignment, indent and chalon, line breaking, nikud, dibbur hamatchil.
 | Order of the Rambam commentaries | `spec:code.rambamCommentaryOrder` | `code.rambamCommentaryOrder(…)` | saved with the book, not used in the layout yet · sheet row 288 |
 | Mishnah number position | `spec:code.mishnaNumPosition` | `code.mishnaNumPosition(…)` | saved with the book, not used in the layout yet · in the text / in the margin / heading · sheet row 289 |
 | Bartenura position | `spec:code.bartenuraPosition` | `code.bartenuraPosition(…)` | saved with the book, not used in the layout yet · under each mishnah / end of chapter · sheet row 290 |
-| Divine Names display | `spec:divine.display` | `divine.display(…)` | saved with the book, not used in the layout yet · ה׳ / ד׳ / ה״ / יקוק (substitute) / אלקים (substitute) / full · sheet row 309 |
+| Divine Names display | `spec:divine.display` | `divine.display(…)` | used by the layout · ה׳ / ד׳ / ה״ / יקוק (substitute) / אלקים (substitute) / full · sheet row 309 |
 | Separate setting per stream | `spec:divine.perStream` | `divine.perStream(…)` | saved with the book, not used in the layout yet · sheet row 310 |
-| Never break a Divine Name across lines or pages | `spec:divine.noBreak` | `divine.noBreak(…)` | saved with the book, not used in the layout yet · sheet row 311 |
+| Never break a Divine Name across lines or pages | `spec:divine.noBreak` | `divine.noBreak(…)` | used by the layout · sheet row 311 |
 | Bold opening words | `spec:para.openingWords` | `para.openingWords(…)` | used by the layout · words · Keter |
 | Opening words enlarged | `spec:para.openingWordsScale` | `para.openingWordsScale(…)` | used by the layout · % · Keter |
 | Lines in the chalon | `spec:para.chalonLines` | `para.chalonLines(…)` | used by the layout · lines · Keter |
+| Gemara key phrases in bold (תנו רבנן, אמר רבא, מתני׳, גמ׳) | `spec:gemara.keyPhrasesBold` | `gemara.keyPhrasesBold(…)` | used by the layout · Keter |
+| Underline the dibbur hamatchil | `spec:dh.underline` | `dh.underline(…)` | used by the layout · Keter |
 
 ## 35. Book specification 3 — Spacing
 
@@ -929,7 +931,7 @@ Margins, bleed, side notes and side columns.
 | Bottom margin | `spec:margin.bottom` | `margin.bottom(…)` | used by the layout · mm · sheet row 5 |
 | Inside margin | `spec:margin.inside` | `margin.inside(…)` | used by the layout · mm · sheet row 6 |
 | Outside margin | `spec:margin.outside` | `margin.outside(…)` | used by the layout · mm · sheet row 7 |
-| Bleed | `spec:page.bleed` | `page.bleed(…)` | saved with the book, not used in the layout yet · sheet row 10 |
+| Bleed | `spec:page.bleed` | `page.bleed(…)` | used by the layout · mm · sheet row 10 |
 | Slug area | `spec:page.slug` | `page.slug(…)` | saved with the book, not used in the layout yet · sheet row 11 |
 | Side | `spec:sidenotes.side` | `sidenotes.side(…)` | saved with the book, not used in the layout yet · inside / outside / right / left · sheet row 119 |
 | Side-note width | `spec:sidenotes.width` | `sidenotes.width(…)` | saved with the book, not used in the layout yet · sheet row 120 |
@@ -985,21 +987,21 @@ Notes, reference marks and anchors, cross-references and glosses.
 |---|---|---|---|
 | Number of note series | `spec:notes.seriesCount` | `notes.seriesCount(…)` | saved with the book, not used in the layout yet · sheet row 105 |
 | Order of the series | `spec:notes.seriesOrder` | `notes.seriesOrder(…)` | saved with the book, not used in the layout yet · sheet row 106 |
-| Numbering of a series | `spec:notes.numberFormat` | `notes.numberFormat(…)` | saved with the book, not used in the layout yet · letters / digits / asterisks / gematria · sheet row 107 |
-| Restart numbering | `spec:notes.restart` | `notes.restart(…)` | saved with the book, not used in the layout yet · page / chapter / siman / none · sheet row 108 |
+| Numbering of a series | `spec:notes.numberFormat` | `notes.numberFormat(…)` | used by the layout · letters / digits / asterisks / gematria · sheet row 107 |
+| Restart numbering | `spec:notes.restart` | `notes.restart(…)` | used by the layout · page / chapter / siman / none · sheet row 108 |
 | Reference mark size | `spec:notes.refSize` | `notes.refSize(…)` | saved with the book, not used in the layout yet · % · sheet row 109 |
 | Reference mark raise | `spec:notes.refRaise` | `notes.refRaise(…)` | saved with the book, not used in the layout yet · sheet row 110 |
 | Reference mark font | `spec:notes.refFont` | `notes.refFont(…)` | saved with the book, not used in the layout yet · sheet row 111 |
 | Note text font | `spec:notes.textFont` | `notes.textFont(…)` | used by the layout · sheet row 112 |
-| Notes layout | `spec:notes.layout` | `notes.layout(…)` | saved with the book, not used in the layout yet · one column / 2 / 3 / run-in paragraph · sheet row 113 |
+| Notes layout | `spec:notes.layout` | `notes.layout(…)` | used by the layout · one column / 2 / 3 / run-in paragraph · sheet row 113 |
 | Separator rule | `spec:notes.separator` | `notes.separator(…)` | used by the layout · sheet row 114 |
 | Space above the notes | `spec:notes.spaceAbove` | `notes.spaceAbove(…)` | used by the layout · pt · sheet row 115 |
 | Split a note across pages | `spec:notes.allowSplit` | `notes.allowSplit(…)` | used by the layout · sheet row 116 |
 | Minimum lines before a split | `spec:notes.minLinesBeforeSplit` | `notes.minLinesBeforeSplit(…)` | saved with the book, not used in the layout yet · sheet row 117 |
-| Maximum area for notes | `spec:notes.maxArea` | `notes.maxArea(…)` | saved with the book, not used in the layout yet · % · sheet row 118 |
+| Maximum area for notes | `spec:notes.maxArea` | `notes.maxArea(…)` | used by the layout · % · sheet row 118 |
 | Order of the sections at the page foot | `spec:layout.bottomSectionsOrder` | `layout.bottomSectionsOrder(…)` | saved with the book, not used in the layout yet · sheet row 246 |
 | Marker type per commentary | `spec:anchor.markerType` | `anchor.markerType(…)` | saved with the book, not used in the layout yet · letter / number / asterisk / circle / symbol / numbering per commentary · sheet row 247 |
-| Brackets per commentary | `spec:anchor.brackets` | `anchor.brackets(…)` | saved with the book, not used in the layout yet · ( ) / [ ] / < > / { } / none · sheet row 248 |
+| Brackets per commentary | `spec:anchor.brackets` | `anchor.brackets(…)` | used by the layout · ( ) / [ ] / < > / { } / none · sheet row 248 |
 | Marker size | `spec:anchor.size` | `anchor.size(…)` | saved with the book, not used in the layout yet · % · sheet row 249 |
 | Marker raise | `spec:anchor.raise` | `anchor.raise(…)` | saved with the book, not used in the layout yet · sheet row 250 |
 | Marker font | `spec:anchor.font` | `anchor.font(…)` | saved with the book, not used in the layout yet · sheet row 251 |
@@ -1011,12 +1013,14 @@ Notes, reference marks and anchors, cross-references and glosses.
 | Reference position | `spec:ref.position` | `ref.position(…)` | saved with the book, not used in the layout yet · brackets in the text / margin / notes · sheet row 300 |
 | Reference font and size | `spec:ref.font` | `ref.font(…)` | saved with the book, not used in the layout yet · sheet row 301 |
 | Line numbers in the margin | `spec:ref.lineNumbers` | `ref.lineNumbers(…)` | saved with the book, not used in the layout yet · every 5 / every 10 / none · sheet row 302 |
-| Gloss mark in the text | `spec:hagah.mark` | `hagah.mark(…)` | saved with the book, not used in the layout yet · square brackets / circle / asterisk · sheet row 303 |
+| Gloss mark in the text | `spec:hagah.mark` | `hagah.mark(…)` | used by the layout · none / [ ] square / ( ) round / { } curly / asterisk * · sheet row 303 |
 | Deletion mark | `spec:hagah.deletion` | `hagah.deletion(…)` | saved with the book, not used in the layout yet · round brackets / other · sheet row 304 |
 | Addition mark | `spec:hagah.addition` | `hagah.addition(…)` | saved with the book, not used in the layout yet · square brackets / other · sheet row 305 |
 | Variant readings apparatus | `spec:hagah.apparatusMode` | `hagah.apparatusMode(…)` | saved with the book, not used in the layout yet · per line / per word · sheet row 306 |
 | Footnote size | `spec:notes.size` | `notes.size(…)` | used by the layout · pt · Keter |
 | Footnote placement | `spec:notes.placement` | `notes.placement(…)` | used by the layout · page foot / under the text · Keter |
+| Separator rule length (% of the column) | `spec:notes.separatorLength` | `notes.separatorLength(…)` | used by the layout · % · Keter |
+| Hagah size vs. the text | `spec:hagah.scale` | `hagah.scale(…)` | used by the layout · % · Keter |
 
 ## 40. Book specification 8 — Hakdama (introduction)
 
@@ -1175,6 +1179,9 @@ PDF settings, preflight checks and import.
 | Unicode normalisation | `spec:import.normalize` | `import.normalize(…)` | saved with the book, not used in the layout yet · NFC / custom · sheet row 207 |
 | Clean-up rules | `spec:import.cleanup` | `import.cleanup(…)` | saved with the book, not used in the layout yet · sheet row 208 |
 | GREP find and replace | `spec:import.grep` | `import.grep(…)` | saved with the book, not used in the layout yet · sheet row 209 |
+| Text in 100% K black with overprint | `spec:output.textBlack` | `output.textBlack(…)` | used by the layout · Keter |
+| Warn when the notes area is over its maximum | `spec:preflight.notesArea` | `preflight.notesArea(…)` | the engine always does this · Keter |
+| Warn on a lone line at the foot of a column | `spec:preflight.lonelyLine` | `preflight.lonelyLine(…)` | the engine always does this · Keter |
 
 ## 50. Built-in typesetting knowledge
 

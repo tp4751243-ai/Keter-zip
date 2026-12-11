@@ -173,7 +173,14 @@ export const SPEC_EXPLAIN: Readonly<Record<string, readonly [he: string, en: str
   'code.bartenuraPosition': ['איפה פירוש הברטנורא: מתחת לכל משנה או בסוף הפרק.', 'Where Bartenura goes: under each mishnah or at the chapter\'s end.'],
   'divine.display': ['איך כותבים שמות קודש: ה׳, ד׳, ה״, יקוק, אלקים או מלא.', 'How Divine Names are written: ה׳, ד׳, ה״, יקוק, אלקים or in full.'],
   'divine.perStream': ['אפשר לקבוע את שמות הקודש אחרת לכל זרם.', 'Divine Names can be set differently per stream.'],
-  'divine.noBreak': ['שם קודש לא נחצה בין שורות ובין עמודים.', 'A Divine Name is never split across lines or pages.'],
+  'divine.noBreak': ['שם קודש בן שתי מילים (ה׳ צבאות, אל שדי) לא נחצה בין שורות.', 'A two-word Divine Name (ה׳ צבאות, אל שדי) is never split across lines.'],
+  'notes.separatorLength': ['אורך הקו שמעל ההערות, באחוזים מרוחב הטור.', 'Length of the rule above the notes, as a percentage of the column width.'],
+  'gemara.keyPhrasesBold': ['ביטויי הפתיחה הקבועים בגמרא — תנו רבנן, אמר רבא, מתני׳, גמ׳, תא שמע — מודגשים.', 'The fixed opening phrases of the Gemara — תנו רבנן, אמר רבא, מתני׳, גמ׳, תא שמע — are set in bold.'],
+  'dh.underline': ['קו תחתון מתחת לדיבור המתחיל של המפרש.', 'An underline under the commentary\'s dibbur hamatchil.'],
+  'hagah.scale': ['גודל האות של הגהה (הגה״ה) ביחס לטקסט שסביבה; 85% כברירת מחדל.', 'Type size of a hagah (הגה״ה) relative to the text around it; 85% by default.'],
+  'output.textBlack': ['טקסט שחור נכתב ב־PDF כ־100% K בלבד עם הדפסת־על, כך שאין צבעי CMY מתחת לאותיות.', 'Black text is written in the PDF as 100% K only, with overprint, so no CMY ink sits under the letters.'],
+  'preflight.notesArea': ['בדיקה לפני הדפסה: אזור ההערות לא גדול מהשטח המרבי שלו (25% כברירת מחדל).', 'Check before printing: the notes area is not larger than its maximum (25% by default).'],
+  'preflight.lonelyLine': ['בדיקה לפני הדפסה: אין שורה בודדת של פסקה בתחתית טור או בראש עמוד.', 'Check before printing: no lone line of a paragraph at the foot of a column or the head of a page.'],
 
   // ── margins and side notes ──
   'margin.top': ['השוליים הלבנים מעל הטקסט.', 'The white margin above the text.'],

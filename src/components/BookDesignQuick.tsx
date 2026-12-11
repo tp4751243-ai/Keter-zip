@@ -26,7 +26,7 @@ export const PAGE_SIZE_PRESETS: ReadonlyArray<PageSizePreset> = Object.freeze([
 export const STRETCH_LETTERS: ReadonlyArray<string> = Object.freeze(['א', 'ה', 'ל', 'ם', 'ת', 'ד', 'ר', 'כ']);
 
 /** Areas that have a quick card. */
-export const QUICK_AREAS: ReadonlySet<SettingsAreaId> = new Set<SettingsAreaId>(['page', 'para', 'niq', 'head']);
+export const QUICK_AREAS: ReadonlySet<SettingsAreaId> = new Set<SettingsAreaId>(['page', 'para', 'niq', 'head', 'notes', 'streams', 'export']);
 
 export const BookDesignQuick: React.FC<{
   area: SettingsAreaId;
@@ -136,7 +136,7 @@ export const BookDesignQuick: React.FC<{
     );
   } else if (area === 'niq') {
     const v = String(read('divine.display') ?? '');
-    const opts: Array<[string, string]> = [['ה׳', he ? 'ה׳ (ה׳ יתברך)' : 'ה׳'], ['ד׳', he ? 'ד׳ (ד׳ יתברך)' : 'ד׳'], ['יקוק', 'יקוק'], ['אלקים', 'אלקים'], ['מלא', he ? 'שם מלא' : 'Full name']];
+    const opts: Array<[string, string]> = [['ה׳', he ? 'ה׳ (ה׳ יתברך)' : 'ה׳'], ['ד׳', he ? 'ד׳ (ד׳ יתברך)' : 'ד׳'], ['ה״', 'ה״'], ['יקוק', 'יקוק'], ['אלקים', 'אלקים'], ['מלא', he ? 'שם מלא' : 'Full name']];
     body = (
       <>
         <div>
@@ -158,6 +158,57 @@ export const BookDesignQuick: React.FC<{
           ))}
         </div>
       </>
+    );
+  } else if (area === 'notes') {
+    // v0.10.49 — the notes area and reference marks (from the user's sample HTML)
+    const group = (id: string, title: string, opts: Array<[string, string]>) => {
+      const v = String(read(id) ?? '');
+      return (
+        <div key={id}>
+          <div className={label}>{title}</div>
+          <div className="flex flex-wrap gap-1.5" role="group">
+            {opts.map(([value, text]) => (
+              <button key={value} type="button" aria-pressed={v === value} data-testid={`book-design-quick-${id}-${value}`} onClick={() => apply({ [id]: value }, `${id}(${value})`)} className={seg(v === value)}>
+                {text}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    };
+    body = (
+      <>
+        {group('notes.layout', he ? 'פריסת ההערות' : 'Notes layout', [['עמודה', he ? 'טור אחד' : 'One column'], ['2', he ? 'שני טורים' : 'Two columns'], ['פסקה רציפה', he ? 'פסקה רציפה' : 'Run-on']])}
+        {group('notes.numberFormat', he ? 'סימן ההערה' : 'Note mark', [['ספרות', '1, 2, 3'], ['אותיות', 'א, ב, ג'], ['כוכביות', '*, **, ***']])}
+        {group('anchor.brackets', he ? 'סוגריים סביב הסימן' : 'Brackets round the mark', [['ללא', he ? 'בלי' : 'None'], ['( )', '(א)'], ['[ ]', '[א]']])}
+        {group('notes.restart', he ? 'המספור מתחיל מחדש' : 'Numbering starts again', [['ללא', he ? 'אף פעם (רציף)' : 'Never (continuous)'], ['עמוד', he ? 'בכל עמוד' : 'Every page'], ['פרק', he ? 'בכל פרק' : 'Every chapter']])}
+        {group('hagah.mark', he ? 'הגהות בתוך הטקסט' : 'Hagahos in the text', [['ללא', he ? 'כמו בקובץ' : 'As in the file'], ['סוגריים מרובעים', '[ ]'], ['עיגול', '( )'], ['מסולסלים', '{ }']])}
+        <div>
+          <div className={label}>{he ? 'שטח מרבי להערות (אחוז מהעמוד)' : 'Most of the page the notes may take (%)'}</div>
+          <div className="flex flex-wrap gap-1.5" role="group">
+            {[20, 25, 33, 50].map(n => (
+              <button key={n} type="button" aria-pressed={Number(read('notes.maxArea')) === n} data-testid={`book-design-quick-notes.maxArea-${n}`} onClick={() => apply({ 'notes.maxArea': n }, `notes.maxArea(${n})`)} className={seg(Number(read('notes.maxArea')) === n)}>
+                {n}%
+              </button>
+            ))}
+          </div>
+        </div>
+      </>
+    );
+  } else if (area === 'streams' || area === 'export') {
+    const boxes: Array<[string, string]> =
+      area === 'streams'
+        ? [['gemara.keyPhrasesBold', he ? 'ביטויי מפתח בגמרא במודגש (תנו רבנן, אמר רבא, מתני׳, גמ׳)' : 'Gemara key phrases in bold (תנו רבנן, אמר רבא, מתני׳, גמ׳)'], ['dh.underline', he ? 'קו תחתון לדיבור המתחיל' : 'Underline the dibbur hamatchil']]
+        : [['output.textBlack', he ? 'טקסט שחור 100% K עם הדפסת־על (לבית הדפוס)' : 'Text in 100% K black with overprint (for the press)']];
+    body = (
+      <div className="flex flex-col gap-2">
+        {boxes.map(([id, text]) => (
+          <label key={id} className="flex items-center gap-2 text-sm cursor-pointer">
+            <input type="checkbox" data-testid={`book-design-quick-${id}`} checked={read(id) === true} onChange={e => apply({ [id]: e.target.checked }, `${id}(${e.target.checked})`)} className="w-4 h-4 accent-[var(--ui-accent)]" />
+            {text}
+          </label>
+        ))}
+      </div>
     );
   } else if (area === 'head') {
     const v = String(read('num.style') ?? '');

@@ -14,6 +14,7 @@
  * 4. Two-Column Vertical Balancing & Multi-Page Distribution (Problem 9).
  */
 
+import { applyNoteNumbering } from './note-numbering';
 import { VILNA_PRINT } from './vilna-fit';
 import { dafHeadingKey } from './chumash-linker';
 import { parseHebrewNumeral } from './hebrew-numerals';
@@ -326,7 +327,11 @@ export class PaginationEngine {
     // Settings are read-only during layout: memoize style lookups (T13).
     DesignSettingsEngine.beginLayoutStyleCache();
     try {
-      return this.uniqueLineIndices(this.paginateDocumentInner(input));
+      // v0.10.49 — the book's footnote mark style (off unless set)
+      return applyNoteNumbering(
+        this.uniqueLineIndices(this.paginateDocumentInner(input)),
+        input.designSettings?.bookSpec as Record<string, unknown> | undefined
+      );
     } finally {
       DesignSettingsEngine.endLayoutStyleCache();
     }
@@ -1720,6 +1725,15 @@ export class PaginationEngine {
     const fnFontSize = designSettings?.footnotes?.fontSizePt ?? designSettings?.roleStyles?.footnote?.character?.fontSizePt ?? 9.5;
     const fnLeading = designSettings?.footnotes?.leadingPt ?? 13;
     const footnoteEngine = new TypesetterEngine(fnFontSize, rulesConfig, designSettings);
+    // v0.10.49 — the notes area from the book spec (notes.layout / notes.maxArea);
+    // unset = one full-width column, as before.
+    const noteSpec = (designSettings?.bookSpec ?? {}) as Record<string, unknown>;
+    const fnLayout = String(noteSpec['notes.layout'] ?? '');
+    const fnCols = fnLayout === '2' ? 2 : fnLayout === '3' ? 3 : 1;
+    const fnRunOn = fnLayout === 'פסקה רציפה';
+    const fnColGap = 12;
+    const fnColW = fnCols > 1 ? (contentWidth - (fnCols - 1) * fnColGap) / fnCols : contentWidth;
+    const fnMaxAreaPct = Number(noteSpec['notes.maxArea']);
     const srcPara = designSettings?.roleStyles?.main_source?.paragraph;
     // v0.8.0 Part C (§2): the resolver's leadingPt is meaningful in both
     // modes (see dynamic-knee.ts) — gating on 'fixed' hid tier lineHeight
@@ -1772,10 +1786,10 @@ export class PaginationEngine {
     ).value;
     const fnLinesByUnitId = new Map<string, TypesetLine[]>();
     for (const fn of footnoteUnits) {
-      const probeLines = footnoteEngine.typesetContentUnit(fn, contentWidth, fnLeading, false);
+      const probeLines = footnoteEngine.typesetContentUnit(fn, fnColW, fnLeading, false);
       const fnLines =
         probeLines.length > 1 && justifyMultiLineFn
-          ? footnoteEngine.typesetContentUnit(fn, contentWidth, fnLeading, true)
+          ? footnoteEngine.typesetContentUnit(fn, fnColW, fnLeading, true)
           : probeLines;
       fnLinesByUnitId.set(fn.id, fnLines);
     }
@@ -1785,11 +1799,15 @@ export class PaginationEngine {
 
     // Max vertical space a footnote zone may occupy on a page while leaving room for >=2 main lines (or 100% if main lines already finished)
     const minMainLinesHeight = Math.min(contentHeight * 0.35, lineHeight * 3);
-    const maxFnLinesWithMain = Math.max(
+    let maxFnLinesWithMain = Math.max(
       2,
-      Math.floor((contentHeight - minMainLinesHeight - 18) / fnLeading)
+      fnCols * Math.floor((contentHeight - minMainLinesHeight - 18) / fnLeading)
     );
-    const maxFnLinesOnly = Math.max(4, Math.floor((contentHeight - 24) / fnLeading));
+    // notes.maxArea: the notes never take more than this share of the page
+    if (Number.isFinite(fnMaxAreaPct) && fnMaxAreaPct >= 5 && fnMaxAreaPct <= 95) {
+      maxFnLinesWithMain = Math.max(2, Math.min(maxFnLinesWithMain, fnCols * Math.floor((contentHeight * fnMaxAreaPct) / 100 / fnLeading)));
+    }
+    const maxFnLinesOnly = Math.max(4, fnCols * Math.floor((contentHeight - 24) / fnLeading));
 
     const autoFixesApplied: string[] = [];
     const pageDataList: Array<{
@@ -1856,7 +1874,7 @@ export class PaginationEngine {
           const fnDescent = footnoteEngine.getShaper().getDescent();
           const fnHeightNeeded =
             fnLinesToPlaceOnPage > 0
-              ? fnAscent + (fnLinesToPlaceOnPage - 1) * fnLeading + fnDescent + 16
+              ? fnAscent + (Math.ceil(fnLinesToPlaceOnPage / fnCols) - 1) * fnLeading + fnDescent + 16
               : 0;
           let simY = Math.max(engine.getShaper().getAscent(), candidateLines[0]?.ascent ?? 0);
           let mainBottom = 0;
@@ -2029,7 +2047,7 @@ export class PaginationEngine {
       const availableHeightForFn = contentHeight - mainBottomUsed - 16;
       const fittingFnLines =
         availableHeightForFn >= fnAscent + fnDescent
-          ? 1 + Math.floor((availableHeightForFn - fnAscent - fnDescent) / fnLeading)
+          ? fnCols * (1 + Math.floor((availableHeightForFn - fnAscent - fnDescent) / fnLeading))
           : 0;
       const maxFnLinesThisPage =
         candidateLines.length > 0
@@ -2088,7 +2106,7 @@ export class PaginationEngine {
             : contentHeight - 8;
         const maxOnLast =
           availOnLast >= fnAscent + fnDescent
-            ? 1 + Math.floor((availOnLast - fnAscent - fnDescent) / fnLeading)
+            ? fnCols * (1 + Math.floor((availOnLast - fnAscent - fnDescent) / fnLeading))
             : 0;
         const freeSlotsOnLast = Math.max(0, maxOnLast - lastPageData.fnLines.length);
         if (freeSlotsOnLast > 0) {
@@ -2138,10 +2156,24 @@ export class PaginationEngine {
       const pageNumber = p + 1;
       const {
         mainLines: pageLines,
-        fnLines: fnForPage,
+        fnLines: fnLaidOut,
         fnContinuedFromPrev,
         fnContinuedToNext,
       } = pageDataList[p];
+      // v0.10.49 — run-on notes: the page's notes set as one paragraph
+      const fnForPage =
+        fnRunOn && fnLaidOut.length > 1
+          ? footnoteEngine
+              .typesetShapedWords(
+                fnLaidOut.flatMap(l => l.words.filter(w => !w.isSpace).map(w => ({ ...w }))),
+                contentWidth,
+                'footnote',
+                fnLaidOut[0].unitId ?? 'fn',
+                fnLeading,
+                true
+              )
+              .map(l => ({ ...l, role: 'footnote' as const }))
+          : fnLaidOut;
       const spatial = new SpatialExclusionEngine(contentWidth, contentHeight);
 
       let y = Math.max(engine.getShaper().getAscent(), pageLines[0]?.ascent ?? 0);
@@ -2163,14 +2195,21 @@ export class PaginationEngine {
       if (fnForPage.length > 0) {
         const firstFnAscent = fnForPage[0].ascent ?? footnoteEngine.getShaper().getAscent();
         const lastFnDescent = fnForPage[fnForPage.length - 1].descent ?? footnoteEngine.getShaper().getDescent();
-        const fnBlockH = firstFnAscent + (fnForPage.length - 1) * fnLeading + lastFnDescent;
+        const fnRows = Math.ceil(fnForPage.length / fnCols);
+        const fnBlockH = firstFnAscent + (fnRows - 1) * fnLeading + lastFnDescent;
         const fnTop = Math.max(mainMaxBottom + 14, contentHeight - fnBlockH);
-        let fnY = fnTop + firstFnAscent;
         for (let fi = 0; fi < fnForPage.length; fi++) {
           const fl = fnForPage[fi];
-          fl.yBaseline = fnY;
-          spatial.registerLine(fl, 0, contentWidth, `fn-p${p}`);
-          fnY += fnLeading;
+          if (fnCols > 1) {
+            // notes in columns: the first column on the right, filled top to bottom
+            const col = Math.floor(fi / fnRows);
+            fl.yBaseline = fnTop + firstFnAscent + (fi % fnRows) * fnLeading;
+            const colRight = contentWidth - col * (fnColW + fnColGap);
+            spatial.registerLine(fl, colRight - fnColW, colRight, `fn-p${p}`);
+          } else {
+            fl.yBaseline = fnTop + firstFnAscent + fi * fnLeading;
+            spatial.registerLine(fl, 0, contentWidth, `fn-p${p}`);
+          }
         }
       }
       const pageUnitIdSet = new Set(pageLines.map(l => l.unitId));

@@ -360,6 +360,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onReAnchorCancel,
 }) => {
   const { t, lang } = useLanguage();
+
   // v0.8.1 — white-screen fix: never destructure an undefined page — fall
   // back to the empty page above. The rest of the component renders an
   // empty page frame instead of throwing.
@@ -387,6 +388,20 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     activeLinks,
     vilnaHeader,
   } = typesetResult;
+  // v0.10.49 — view: one page or a two-page spread, and margin guides
+  // (remembered per viewer).
+  const [viewMode, setViewMode] = useState<'single' | 'spread'>(() => {
+    try { return localStorage.getItem('keter-view-mode') === 'spread' ? 'spread' : 'single'; } catch { return 'single'; }
+  });
+  const [showMarginGuides, setShowMarginGuides] = useState<boolean>(() => {
+    try { return localStorage.getItem('keter-margin-guides') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('keter-view-mode', viewMode); localStorage.setItem('keter-margin-guides', showMarginGuides ? '1' : '0'); } catch { /* private window */ }
+  }, [viewMode, showMarginGuides]);
+  const isSpread = viewMode === 'spread';
+  // a right-bound Hebrew book: an odd page (recto) is the LEFT page of a spread
+  const isRectoPage = typesetResult.pageNumber % 2 === 1;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   // v0.10.41 — continuous scrolling (see the prevPage / nextPage props).
@@ -596,16 +611,27 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     if (anchor && anchor.page === pageIdentity) {
       scrollAnchorRef.current = null;
       vp.scrollTop += now - anchor.y;
-    } else if (!anchor) {
+    } else if (!anchor && !isSpread) {
       if (prevPage) vp.scrollTop += now - 24;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageIdentity]);
+  // v0.10.49 — back from the spread view, the active page is in view again
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const sheet = sheetRef.current;
+    if (!vp || !sheet || isSpread) return;
+    const now = sheet.getBoundingClientRect().top - vp.getBoundingClientRect().top;
+    if (prevPage) vp.scrollTop += now - 24;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSpread]);
 
   const handleViewportScroll = useCallback(() => {
     const vp = viewportRef.current;
     const sheet = sheetRef.current;
     if (!vp || !sheet || !onScrollToPage) return;
+    // a spread sits side by side: pages change by clicking the facing page
+    if (isSpread) return;
     // one switch at a time — but a switch that never landed (the page
     // list changed under it) never locks the scrolling
     const pending = scrollAnchorRef.current;
@@ -630,7 +656,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     if (active?.closest('[data-keter-inline-editor]')) active.blur();
     scrollAnchorRef.current = { y: target.el.getBoundingClientRect().top - vr.top, at: performance.now(), page: target.page };
     onScrollToPage(target.delta);
-  }, [nextPage, prevPage, onScrollToPage]);
+  }, [nextPage, prevPage, onScrollToPage, isSpread]);
   const marginT = geometry.marginTop * scale;
   const marginB = geometry.marginBottom * scale;
   // Layout training T3.1 — the screen uses the SAME text-block position
@@ -665,6 +691,14 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     const nextZoom = Math.max(0.5, Math.min(2.2, Number(zoomW.toFixed(2))));
     onZoomChange(nextZoom);
   };
+
+  // v0.10.49 — a stream hovered in the design panel is outlined on the page.
+  const [hoverStreamRole, setHoverStreamRole] = useState<string | null>(null);
+  useEffect(() => {
+    const onHover = (e: Event) => setHoverStreamRole(((e as CustomEvent).detail?.role as string | null) ?? null);
+    window.addEventListener('keter:stream-hover', onHover);
+    return () => window.removeEventListener('keter:stream-hover', onHover);
+  }, []);
 
   // --- v0.3.0 Module E helpers ---------------------------------------------
   // All text lines on this page, grouped by unit (reading order preserved).
@@ -2648,9 +2682,21 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             minWidth: `${pageW + 96}px`,
             minHeight: `${pageH + 96}px`,
           }}
-          className="w-full min-h-full flex flex-col items-center justify-center gap-6 p-12"
+          className={`w-full min-h-full flex items-center justify-center p-12 ${isSpread ? 'flex-row gap-0' : 'flex-col gap-6'}`}
+          data-view-mode={viewMode}
         >
-          {prevPage && (
+          {/* spread, even page (verso, right): its facing recto on the left */}
+          {isSpread && !isRectoPage && nextPage && (
+            <NeighbourPage
+              key={`spread-next-${nextPage.pageNumber}`}
+              ref={nextSheetRef}
+              page={nextPage}
+              scale={scale}
+              testId="spread-facing-page"
+              onActivate={() => onScrollToPage?.(1)}
+            />
+          )}
+          {!isSpread && prevPage && (
             <NeighbourPage
               key={`prev-${prevPage.pageNumber}`}
               ref={prevSheetRef}
@@ -2726,6 +2772,14 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               backgroundPosition: 'center',
             }}
           >
+            {/* v0.10.49 — margin guides: the text block's edges */}
+            {showMarginGuides && (
+              <div
+                data-testid="margin-guides"
+                className="absolute pointer-events-none z-40 border border-dashed"
+                style={{ top: `${marginT}px`, bottom: `${marginB}px`, left: `${marginOut}px`, right: `${marginIn}px`, borderColor: 'rgba(196, 64, 140, 0.55)' }}
+              />
+            )}
             {/* Subtle Paper Texture */}
             <div
               className="absolute inset-0 pointer-events-none opacity-[0.025]"
@@ -3869,6 +3923,32 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 </>
               )}
 
+              {/* v0.10.49 — the stream hovered in the design panel, outlined */}
+              {hoverStreamRole && (
+                <div data-testid="stream-hover-outline" className="absolute inset-0 z-30 pointer-events-none">
+                  {Array.from(pageLinesByUnit.values())
+                    .flat()
+                    .filter(l => l.role === hoverStreamRole || l.words.some(w => w.role === hoverStreamRole || (hoverStreamRole === 'dibbur_hamatchil' && w.isDibbur)))
+                    .map((l, i) => {
+                      const [left, right] = lineSpanPt(l);
+                      return (
+                        <div
+                          key={`hs-${i}`}
+                          className="absolute rounded-sm"
+                          style={{
+                            top: `${(l.yBaseline - (l.ascent ?? 10)) * scale}px`,
+                            height: `${((l.ascent ?? 10) + (l.descent ?? 3)) * scale}px`,
+                            right: `${lineRightOffsetPt(l) * scale}px`,
+                            width: `${Math.max(4, right - left) * scale}px`,
+                            outline: '1.5px solid var(--ui-accent)',
+                            background: 'color-mix(in srgb, var(--ui-accent) 10%, transparent)',
+                          }}
+                        />
+                      );
+                    })}
+                </div>
+              )}
+
               {/* v0.3.0 Module E: image-only page — render image units full-page */}
               {isImageOnlyPage && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 overflow-hidden">
@@ -4070,7 +4150,18 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               </div>
             )}
           </div>
-          {nextPage && (
+          {/* spread, odd page (recto, left): its facing verso on the right */}
+          {isSpread && isRectoPage && prevPage && (
+            <NeighbourPage
+              key={`spread-prev-${prevPage.pageNumber}`}
+              ref={prevSheetRef}
+              page={prevPage}
+              scale={scale}
+              testId="spread-facing-page"
+              onActivate={() => onScrollToPage?.(-1)}
+            />
+          )}
+          {!isSpread && nextPage && (
             <NeighbourPage
               key={`next-${nextPage.pageNumber}`}
               ref={nextSheetRef}
@@ -4089,6 +4180,25 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           dir="rtl"
           className="absolute bottom-3 left-4 z-30 flex items-center gap-1 bg-[var(--ui-surface)]/95 backdrop-blur-xs border border-[var(--ui-border)] rounded-lg px-2 py-1 shadow-[var(--ui-floating-shadow)] text-[11px] text-[var(--ui-text-secondary)]"
         >
+          <button
+            type="button"
+            data-testid="view-mode-toggle"
+            onClick={() => setViewMode(isSpread ? 'single' : 'spread')}
+            title={isSpread ? t('עמוד בודד') : t('שני עמודים זה מול זה')}
+            className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap ${isSpread ? 'bg-[var(--ui-accent)] text-white' : 'hover:bg-[var(--ui-surface-hover)]'}`}
+          >
+            {isSpread ? t('כפולה') : t('עמוד')}
+          </button>
+          <button
+            type="button"
+            data-testid="margin-guides-toggle"
+            onClick={() => setShowMarginGuides(v => !v)}
+            title={t('קווי שוליים')}
+            className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap ${showMarginGuides ? 'bg-[var(--ui-accent)] text-white' : 'hover:bg-[var(--ui-surface-hover)]'}`}
+          >
+            {t('שוליים')}
+          </button>
+          <span className="w-px h-4 bg-[var(--ui-border)] mx-0.5" />
           <button
             onClick={() => setIsPanToolActive(!isPanToolActive)}
             className={`p-1 rounded transition-colors ${

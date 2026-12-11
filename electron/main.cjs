@@ -23,7 +23,8 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: 'Keter Typesetter',
-    backgroundColor: '#0f172a',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    backgroundColor: '#F4F2ED',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

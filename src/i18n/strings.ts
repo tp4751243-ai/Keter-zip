@@ -1940,6 +1940,13 @@ export const EN_STRINGS: Record<string, string> = {
   'עוד': 'More',
   'חזרה לסוג הספר': 'Back to the book type',
   'שלב 2: שם הספר וקבצי מקור (.docx)': 'Step 2: book name and source files (.docx)',
+  // v0.10.49 — page view, stream chips, print black
+  'עמוד בודד': 'Single page',
+  'שני עמודים זה מול זה': 'Two facing pages',
+  'כפולה': 'Spread',
+  'קווי שוליים': 'Margin guides',
+  'בעמוד:': 'On this page:',
+  'טקסט שחור 100% K עם הדפסת־על (overprint)': 'Text in 100% K black with overprint',
   // v0.10.46 — strings added with the AI Studio editing changes
   "(0pt - תו מרחף)": "(0pt - floating mark)",
   "(דף ריק או דף תמונה)": "(blank page or image page)",

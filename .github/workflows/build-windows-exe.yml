@@ -51,6 +51,8 @@ jobs:
         run: npx tsx scripts/training/custom-spread-auto-test.ts
       - name: Book design screen covers every setting (settings-areas-test)
         run: npx tsx scripts/training/settings-areas-test.ts
+      - name: Rules from the sample HTML (Divine Name, notes, hagah, print black, preflight)
+        run: npx tsx scripts/training/html-features-test.ts
       - name: Capability catalog names every setting (English and Hebrew)
         run: npx tsx scripts/training/capability-catalog-test.ts
       - name: Capability lists are up to date (docs/KETER-CAPABILITIES-EN/HE.md)

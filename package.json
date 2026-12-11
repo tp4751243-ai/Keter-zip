@@ -3,7 +3,8 @@
     "appId": "com.keter.typesetter",
     "copyright": "Copyright © Keter Typesetter",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "dist/**/*",
@@ -13,14 +14,27 @@
       "!dist/fixtures/**/*",
       "!dist/test_page_1.png",
       "electron/**/*",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "nsis": {
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "oneClick": false,
-      "shortcutName": "Keter Typesetter"
+      "shortcutName": "Keter Typesetter",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerHeader": "build/installerHeader.bmp",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerLanguages": [
+        "he_IL",
+        "en_US"
+      ],
+      "multiLanguageInstaller": true,
+      "displayLanguageSelector": false
     },
     "productName": "Keter Typesetter",
     "win": {
@@ -32,7 +46,8 @@
           ],
           "target": "nsis"
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
     },
     "asar": true,
     "compression": "maximum",
@@ -102,6 +117,6 @@
     "start": "node server.ts"
   },
   "type": "module",
-  "version": "0.10.48",
+  "version": "0.10.49",
   "main": "electron/main.cjs"
 }

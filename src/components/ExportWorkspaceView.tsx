@@ -24,6 +24,7 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import { ensureFontsLoaded, fontsUsedBy, isFontEmbeddableInPdf } from '../engine/font-library';
 import { Hint } from './Hint';
+import { PrintChecksPanel } from './PrintChecksPanel';
 import { PdfExporter, PrintPdfOptions } from '../engine/pdf-exporter';
 import { buildTocFromBook, titlePageSettingsToCoverData, type TocEntry } from '../engine/toc-engine';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
@@ -123,7 +124,10 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
   // v0.3.0 module B: print-ready PDF options + extra exporters
   const [printPurpose, setPrintPurpose] = useState<'print' | 'screen' | 'proof'>('print');
   const [printColorMode, setPrintColorMode] = useState<'color' | 'blackOnly'>('color');
-  const [printBleedMm, setPrintBleedMm] = useState<number>(3);
+  // v0.10.49 — the book's bleed (page.bleed) and print-black (output.textBlack) settings
+  const specBleed = Number(designSettings?.bookSpec?.['page.bleed']);
+  const [printBleedMm, setPrintBleedMm] = useState<number>(Number.isFinite(specBleed) && specBleed >= 0 && specBleed <= 10 ? specBleed : 3);
+  const [printTextBlack, setPrintTextBlack] = useState<boolean>(designSettings?.bookSpec?.['output.textBlack'] === true);
   const [printBleedEnabled, setPrintBleedEnabled] = useState<boolean>(true);
   const [printPageFrom, setPrintPageFrom] = useState<string>('');
   const [printPageTo, setPrintPageTo] = useState<string>('');
@@ -211,6 +215,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
     return {
       purpose: printPurpose,
       colorMode: printColorMode,
+      textBlack: printTextBlack,
       bleedMm: printBleedEnabled ? printBleedMm : 0,
       pageRange,
       spreads: printSpreads,
@@ -379,6 +384,13 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             <span>{t("חזרה לעריכת הספר")}</span>
           </button>
         </div>
+
+        <PrintChecksPanel
+          bookDoc={bookDoc}
+          designSettings={designSettings}
+          onUpdateDesignSettings={onUpdateDesignSettings}
+          onSelectPage={onSelectPage}
+        />
 
         {/* PRIMARY DESTINATION FOLDER, FILENAME & FINAL CONFIRMATION ACTION */}
         <div className="bg-[var(--ui-surface)] border border-[var(--ui-accent)]/35 rounded-xl p-6 shadow-xs space-y-5">
@@ -753,6 +765,16 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
                 <option value="color">{t("צבע מלא")}</option>
                 <option value="blackOnly">{t("שחור-לבן (גווני אפור)")}</option>
               </select>
+              <label className="mt-2 flex items-center gap-2 text-[11px] text-[var(--ui-text-primary)]">
+                <input
+                  type="checkbox"
+                  data-testid="export-text-black"
+                  checked={printTextBlack}
+                  onChange={e => setPrintTextBlack(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--ui-accent)]"
+                />
+                {t("טקסט שחור 100% K עם הדפסת־על (overprint)")}
+              </label>
             </div>
 
             {/* Bleed */}

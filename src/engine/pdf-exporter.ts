@@ -85,6 +85,8 @@ export interface PrintPdfOptions {
   purpose?: 'print' | 'screen' | 'proof';
   /** 'blackOnly' converts text and rules to grayscale (true CMYK is out of scope; jsPDF is RGB-only). */
   colorMode?: 'color' | 'blackOnly';
+  /** v0.10.49 — dark text as 100% K (DeviceCMYK) with overprint (output.textBlack). */
+  textBlack?: boolean;
   /** Prepend a cover page built from `coverData` (or the book title). */
   includeCover?: boolean;
   /** Prepend table-of-contents pages built from the book's headings. */
@@ -1539,10 +1541,13 @@ export class PdfExporter {
           fnIndentPt > 0 && !fnLine.rightIndentPt
             ? { ...fnLine, rightIndentPt: fnIndentPt }
             : fnLine;
+        // v0.10.49 — notes in columns carry their column's right edge
+        const fnRightX =
+          fnLine.xRight !== undefined && fnLine.xRight < contentW - 0.5 ? mLeft + fnLine.xRight : mRight;
         planLines.push(
           buildLineCommand(
             effectiveFnLine,
-            mRight,
+            fnRightX,
             physFnY,
             footnoteFont,
             fnDefaultSize,
@@ -3442,6 +3447,7 @@ export class PdfExporter {
     });
 
     await PdfNativeTextEngine.registerFontsOnDoc(doc);
+    if (opts.textBlack) PdfNativeTextEngine.enableTextBlackOverprint(doc);
 
     let pdfPageCount = 0;
     const addPdfPage = (w = mediaW, h = mediaH) => {

@@ -1,5 +1,10 @@
 node_modules/
-build/
+build/*
+!build/icon.ico
+!build/icon.png
+!build/installerHeader.bmp
+!build/installerSidebar.bmp
+!build/uninstallerSidebar.bmp
 dist/
 coverage/
 .DS_Store

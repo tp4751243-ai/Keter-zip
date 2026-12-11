@@ -1383,6 +1383,20 @@ export default function App() {
   // v0.7.0 Part 2 (M3) — text-threading links for the current page.
   const threadLinks = useMemo(() => computeThreadLinks(displayPages, safePageIndex), [displayPages, safePageIndex]);
   const activePage: PageTypesetResult = displayPages[safePageIndex] || displayPages[0];
+  // v0.10.49 — the streams on this page (the design panel's hover / click chips)
+  const pageStreamRoles = useMemo(() => {
+    const roles = new Set<string>();
+    const p = activePage as unknown as Record<string, unknown> | undefined;
+    for (const key of ['sourceLines', 'column2Lines', 'rashiLines', 'tosafotLines', 'tertiaryLines', 'sideNoteLines', 'footnoteLines']) {
+      const lines = p?.[key];
+      if (!Array.isArray(lines)) continue;
+      for (const l of lines as Array<{ role?: string; words?: Array<{ role?: string; isDibbur?: boolean }> }>) {
+        if (l.role) roles.add(l.role);
+        if (l.words?.some(w => w.isDibbur)) roles.add('dibbur_hamatchil');
+      }
+    }
+    return Array.from(roles);
+  }, [activePage]);
 
   // v0.6.0 Part C (§2/§6): the active folio's effective custom-layout
   // boxes for the main-preview move/resize mode (per-page override when
@@ -4283,6 +4297,7 @@ export default function App() {
               className="h-full min-h-0 shrink-0 z-30 shadow-[var(--ui-floating-shadow)] overflow-hidden"
             >
               <DesignTypesettingPanel
+                pageRoles={pageStreamRoles}
                 designSettings={designSettings}
                 onUpdateDesignSettings={handleUpdateDesignSettings}
                 availableFonts={availableFonts}

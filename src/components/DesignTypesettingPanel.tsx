@@ -100,6 +100,8 @@ export type InspectorMainTab =
   | 'book_spec';
 
 interface DesignTypesettingPanelProps {
+  /** v0.10.49 — the streams (roles) on the current page: hover outlines one on the page, click designs it. */
+  pageRoles?: string[];
   designSettings: ProfessionalDesignSettings;
   onUpdateDesignSettings: (
     next: ProfessionalDesignSettings,
@@ -165,6 +167,7 @@ const ROLE_OPTIONS: Array<{ role: SemanticStyleRole; labelHe: string; labelEn: s
 ];
 
 export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
+  pageRoles,
   designSettings,
   onUpdateDesignSettings,
   availableFonts,
@@ -584,6 +587,26 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
             ))}
           </select>
         </div>
+        {pageRoles && pageRoles.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1" data-testid="page-streams">
+            <span className="text-[10px] text-[var(--ui-text-muted)]">{t("בעמוד:")}</span>
+            {ROLE_OPTIONS.filter(opt => pageRoles.includes(opt.role)).map(opt => (
+              <button
+                key={opt.role}
+                type="button"
+                data-testid={`page-stream-${opt.role}`}
+                onMouseEnter={() => window.dispatchEvent(new CustomEvent('keter:stream-hover', { detail: { role: opt.role } }))}
+                onMouseLeave={() => window.dispatchEvent(new CustomEvent('keter:stream-hover', { detail: { role: null } }))}
+                onFocus={() => window.dispatchEvent(new CustomEvent('keter:stream-hover', { detail: { role: opt.role } }))}
+                onBlur={() => window.dispatchEvent(new CustomEvent('keter:stream-hover', { detail: { role: null } }))}
+                onClick={() => setActiveRole(opt.role)}
+                className={`px-2 py-0.5 rounded-full border text-[10px] ${activeRole === opt.role ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] hover:border-[var(--ui-accent)]'}`}
+              >
+                {lang === 'en' ? opt.labelEn : opt.labelHe}
+              </button>
+            ))}
+          </div>
+        )}
 
         {selectedUnit && onStartEditUnit && selectedUnit.role !== 'continuation' && (
           <div className="flex items-center justify-between pt-1 border-t border-[var(--ui-border)]/70">

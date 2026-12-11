@@ -247,6 +247,8 @@ export interface ShapedWord {
   linkedSourceId?: string;
   linkId?: string;
   isParagraphEnd?: boolean;
+  /** v0.10.49 — no line may end after this word (a two-word Divine Name). */
+  noBreakAfter?: boolean;
   footnoteMarker?: number | string;
   footnoteUnitId?: string;
   fontSizePt?: number;

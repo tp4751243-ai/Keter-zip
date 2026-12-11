@@ -213,6 +213,14 @@ const ch = (pairs: Array<[string, string, string]>): SpecChoice[] => pairs.map((
 const ALIGN = ch([['right', 'ימין', 'right'], ['left', 'שמאל', 'left'], ['center', 'מרכז', 'centre'], ['justify', 'מיושר', 'justified']]);
 const FOLIO_POS = ch([['top_outside', 'למעלה, בחוץ', 'top outside'], ['top_center', 'למעלה, באמצע', 'top centre'], ['top_inside', 'למעלה, בפנים', 'top inside'], ['bottom_center', 'למטה, באמצע', 'bottom centre'], ['bottom_outside', 'למטה, בחוץ', 'bottom outside'], ['hidden', 'מוסתר', 'hidden']]);
 
+/** A setting the engines read straight from the book's saved spec values. */
+const specOnly = (id: string, type: SpecItem['type']): Binding => ({
+  type,
+  status: 'live',
+  read: s => s.bookSpec?.[id] as SpecValue | undefined,
+  write: (s, v) => ({ ...s, bookSpec: { ...(s.bookSpec ?? {}), [id]: v } }),
+});
+
 const LIVE: Record<string, Binding> = {
   'page.width': { unit: 'mm', type: 'number', read: s => r1(geo(s).pageWidth / MM), write: (s, v) => setGeo(s, { pageWidth: num(v) * MM }) },
   'page.height': { unit: 'mm', type: 'number', read: s => r1(geo(s).pageHeight / MM), write: (s, v) => setGeo(s, { pageHeight: num(v) * MM }) },
@@ -272,6 +280,17 @@ const LIVE: Record<string, Binding> = {
   'dh.weight': { type: 'choice', choices: ch([['regular', 'רגיל', 'regular'], ['bold', 'מודגש', 'bold']]), read: s => (s.ravText?.dibburHamatchilBold ? 'bold' : 'regular'), write: (s, v) => E.updateRavTextSettings(s, { dibburHamatchilBold: v === 'bold' }, 'user') },
   'dh.size': { unit: '%', type: 'number', read: s => s.ravText?.dibburScalePercent, write: (s, v) => E.updateRavTextSettings(s, { dibburScalePercent: num(v) }, 'user') },
   'tnum.dafFormat': { type: 'choice', choices: ch([['amud_hebrew', 'ב ע״א', 'ב ע״א'], ['dots', 'ב. ב:', 'ב. ב: (dots)'], ['gematria', 'אותיות', 'letters'], ['numbers', 'ספרות', 'digits']]), read: s => s.pageElements.folioNumbering?.dafFormat, write: (s, v) => E.updatePageElementsSettings(s, { folioNumbering: { ...(s.pageElements.folioNumbering ?? {}), dafFormat: String(v) } as never }, 'user') },
+  // v0.10.49 — rules from the user's sample HTML; the engines read them from bookSpec.
+  'page.bleed': { ...specOnly('page.bleed', 'number'), unit: 'mm' },
+  'divine.display': specOnly('divine.display', 'choice'),
+  'divine.noBreak': specOnly('divine.noBreak', 'boolean'),
+  'notes.numberFormat': specOnly('notes.numberFormat', 'choice'),
+  'notes.restart': specOnly('notes.restart', 'choice'),
+  'anchor.brackets': specOnly('anchor.brackets', 'choice'),
+  'notes.layout': specOnly('notes.layout', 'choice'),
+  'notes.maxArea': { ...specOnly('notes.maxArea', 'number'), unit: '%' },
+  'hagah.mark': { ...specOnly('hagah.mark', 'choice'), choices: ch([['ללא', 'ללא', 'none'], ['סוגריים מרובעים', '[ ] מרובעים', '[ ] square'], ['עיגול', '( ) עגולים', '( ) round'], ['מסולסלים', '{ } מסולסלים', '{ } curly'], ['כוכבית', 'כוכבית *', 'asterisk *']]) },
+  'dh.font': specOnly('dh.font', 'font'),
   'typo.fallbackFont': { type: 'font', status: 'live', read: s => s.bookSpec?.['typo.fallbackFont'] as string | undefined, write: (s, v) => ({ ...s, bookSpec: { ...(s.bookSpec ?? {}), 'typo.fallbackFont': String(v) } }) },
 };
 
@@ -308,6 +327,14 @@ const KETER_ITEMS: SpecItem[] = [
   // footnotes
   K('notes.size', 'footnotes', 'גודל ההערות', 'Footnote size', { type: 'number', unit: 'pt', read: s => s.footnotes.fontSizePt, write: (s, v) => E.updateFootnoteSettings(s, { fontSizePt: num(v) }, 'user') }),
   K('notes.placement', 'footnotes', 'מיקום ההערות', 'Footnote placement', { type: 'choice', choices: ch([['bottom_of_page', 'תחתית העמוד', 'page foot'], ['below_text', 'מתחת לטקסט', 'under the text']]), read: s => s.footnotes.placement, write: (s, v) => E.updateFootnoteSettings(s, { placement: String(v) as 'below_text' }, 'user') }),
+  K('notes.separatorLength', 'footnotes', 'אורך קו ההפרדה (אחוז מרוחב הטור)', 'Separator rule length (% of the column)', { type: 'number', unit: '%', read: s => Math.round((s.footnotes.separatorWidthRatio ?? 0.32) * 100), write: (s, v) => E.updateFootnoteSettings(s, { separatorWidthRatio: Math.max(0.05, Math.min(1, num(v) / 100)) }, 'user') }),
+  // v0.10.49 — from the user's sample HTML
+  K('gemara.keyPhrasesBold', 'paragraph_layout', 'ביטויי מפתח בגמרא במודגש (תנו רבנן, אמר רבא, מתני׳, גמ׳)', 'Gemara key phrases in bold (תנו רבנן, אמר רבא, מתני׳, גמ׳)', specOnly('gemara.keyPhrasesBold', 'boolean')),
+  K('dh.underline', 'paragraph_layout', 'קו תחתון לדיבור המתחיל', 'Underline the dibbur hamatchil', specOnly('dh.underline', 'boolean')),
+  K('hagah.scale', 'footnotes', 'גודל ההגהה ביחס לטקסט', 'Hagah size vs. the text', { ...specOnly('hagah.scale', 'number'), unit: '%', default: 85 }),
+  K('output.textBlack', 'export', 'טקסט שחור 100% K עם הדפסת־על (overprint)', 'Text in 100% K black with overprint', specOnly('output.textBlack', 'boolean')),
+  K('preflight.notesArea', 'export', 'אזהרה כשאזור ההערות גדול מהמותר', 'Warn when the notes area is over its maximum', { type: 'boolean', default: true, status: 'builtin' }),
+  K('preflight.lonelyLine', 'export', 'אזהרה על שורה בודדת בתחתית טור', 'Warn on a lone line at the foot of a column', { type: 'boolean', default: true, status: 'builtin' }),
   // hakdama
   K('hakdama.ownPages', 'hakdama', 'ההקדמה בעמודים משלה', 'The hakdama on its own pages', { type: 'boolean', default: true, status: 'builtin' }),
   K('hakdama.fullWidth', 'hakdama', 'ההקדמה בטור אחד ברוחב מלא', 'The hakdama in one full-width column', { type: 'boolean', default: true, status: 'builtin' }),

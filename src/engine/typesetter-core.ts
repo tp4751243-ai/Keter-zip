@@ -98,6 +98,7 @@ export function computeParagraphLineIndents(
 
 import { TEAMIM_FALLBACK_FONT, fontLacksTeamim, wordHasTeamim } from './font-analyzer';
 import { optimalBreaks, applyGlyphStretch } from './line-breaker';
+import { applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah } from './sefer-text-rules';
 
 export class TypesetterEngine {
   private shaper: HarfBuzzShaperEngine;
@@ -170,10 +171,10 @@ export class TypesetterEngine {
     const openingScale = paraStyle?.openingWordsScale ?? 1;
     let inOpening = true;
 
-    for (const run of runs) {
-      // Punctuation typed after a space ("כב א) :") stays on its word —
-      // it may never start a line on its own.
-      const tokens = run.text
+    // Punctuation typed after a space ("כב א) :") stays on its word —
+    // it may never start a line on its own.
+    const runTokens = runs.map(run =>
+      run.text
         .trim()
         .split(/\s+/)
         .filter(Boolean)
@@ -181,9 +182,16 @@ export class TypesetterEngine {
           if (acc.length > 0 && /^[:;,.!?׃\u05C3\u05C0)\]״"']+$/.test(t)) acc[acc.length - 1] += t;
           else acc.push(t);
           return acc;
-        }, []);
+        }, [])
+    );
+    // v0.10.49 — book-level text rules (all off unless the book sets them).
+    const rules = this.textRulesFor(unit, runTokens.flat());
+
+    for (let rIdx = 0; rIdx < runs.length; rIdx++) {
+      const run = runs[rIdx];
+      const tokens = runTokens[rIdx];
       for (let tIdx = 0; tIdx < tokens.length; tIdx++) {
-        const token = tokens[tIdx];
+        const token = rules.text.get(globalWordIndex) ?? tokens[tIdx];
 
         let resolvedChar = undefined;
         if (this.designSettings) {
@@ -229,12 +237,18 @@ export class TypesetterEngine {
         if (typeof latinFallback === 'string' && latinFallback && !/[\u0590-\u05FF]/.test(token) && /[A-Za-z0-9]/.test(token)) {
           runFontFamily = latinFallback;
         }
+        // v0.10.49 — the dibbur's own font (dh.font), a hagah's smaller size (hagah.scale)
+        if (run.isDibbur && rules.dibburFont) runFontFamily = rules.dibburFont;
+        if (rules.hagah.has(globalWordIndex)) {
+          const base = runFontSizePt ?? resolvedChar?.fontSizePt ?? this.defaultFontSize;
+          runFontSizePt = Number((base * rules.hagahScale).toFixed(2));
+        }
         if (runFontFamily) this.shaper.setFontFamily(runFontFamily);
         if (runFontSizePt) this.shaper.setFontSize(runFontSizePt);
 
-        const effectiveIsBold = resolvedChar
+        const effectiveIsBold = (resolvedChar
           ? Boolean(resolvedChar.isBold || (!run.isDibbur && run.isBold) || globalWordIndex < openingBold)
-          : Boolean(run.isBold || run.isDibbur);
+          : Boolean(run.isBold || run.isDibbur)) || rules.bold.has(globalWordIndex);
         if (inOpening && (!effectiveIsBold || globalWordIndex >= 8)) inOpening = false;
         // the opening face and size: the paragraph's first word(s) only
         // (Word's bold run after it stays bold, at the body size)
@@ -264,7 +278,10 @@ export class TypesetterEngine {
         if (run.isRemaGloss) shaped.isRemaGloss = true;
         if (run.isItalic || resolvedChar?.isItalic) shaped.isItalic = true;
         if (run.isUnderline || resolvedChar?.isUnderline) shaped.isUnderline = true;
+        if (run.isDibbur && rules.dibburUnderline) shaped.isUnderline = true;
+        if (rules.noBreakAfter.has(globalWordIndex)) shaped.noBreakAfter = true;
         if (!resolvedChar && runFontFamily) shaped.fontFamily = runFontFamily;
+        if (!resolvedChar && runFontSizePt && rules.hagah.has(globalWordIndex)) shaped.fontSizePt = runFontSizePt;
         if (resolvedChar) {
           shaped.fontFamily = runFontFamily ?? resolvedChar.fontFamily;
           shaped.fontSizePt = runFontSizePt ?? resolvedChar.fontSizePt;
@@ -310,6 +327,50 @@ export class TypesetterEngine {
     }
 
     return words;
+  }
+
+  /**
+   * v0.10.49 — the book's text rules for one unit's tokens (all off unless
+   * the book sets them in bookSpec): Divine Name display and no-break,
+   * Gemara key phrases in bold, hagah brackets and size, dibbur font and
+   * underline. Returns per-token replacements and flags by word index.
+   */
+  private textRulesFor(unit: ContentUnit, tokens: string[]) {
+    const spec = (this.designSettings?.bookSpec ?? {}) as Record<string, unknown>;
+    const text = new Map<number, string>();
+    const bold = new Set<number>();
+    const hagah = new Set<number>();
+    let noBreakAfter = new Set<number>();
+    const isNote = unit.role === 'footnote';
+    const isHeading = ['chapter', 'main_title', 'heading', 'subheading', 'siman', 'subtitle'].includes(unit.role);
+    const display = spec['divine.display'];
+    if (typeof display === 'string' && display && display !== 'מלא') {
+      tokens.forEach((t, i) => {
+        const out = applyDivineDisplay(t, display);
+        if (out !== t) text.set(i, out);
+      });
+    }
+    const current = tokens.map((t, i) => text.get(i) ?? t);
+    if (spec['divine.noBreak'] === true || spec['divine.noBreak'] === 'כן' || spec['divine.noBreak'] === 'true') {
+      noBreakAfter = divineNoBreakAfter(current);
+    }
+    if ((spec['gemara.keyPhrasesBold'] === true || spec['gemara.keyPhrasesBold'] === 'true') && !isNote && !isHeading) {
+      for (const i of gemaraKeyPhraseIndices(current)) bold.add(i);
+    }
+    const br = hagahBrackets(typeof spec['hagah.mark'] === 'string' ? (spec['hagah.mark'] as string) : undefined);
+    if (br && !isHeading) {
+      for (const [a, b] of hagahRanges(current, unitLooksLikeHagah(unit.styleName, current[0]))) {
+        for (let i = a; i <= b; i++) hagah.add(i);
+        const [first, last] = rebracketHagah(current[a], current[b], a === b, br);
+        text.set(a, first);
+        if (b !== a) text.set(b, last);
+      }
+    }
+    const scaleRaw = Number(spec['hagah.scale']);
+    const hagahScale = Number.isFinite(scaleRaw) && scaleRaw >= 40 && scaleRaw <= 150 ? scaleRaw / 100 : 0.85;
+    const dibburFont = typeof spec['dh.font'] === 'string' && spec['dh.font'] ? (spec['dh.font'] as string) : undefined;
+    const dibburUnderline = spec['dh.underline'] === true || spec['dh.underline'] === 'true';
+    return { text, bold, hagah, hagahScale: br ? hagahScale : 1, noBreakAfter, dibburFont, dibburUnderline };
   }
 
   /**
@@ -522,7 +583,10 @@ export class TypesetterEngine {
         const firstOfUnit = a === 0 || words[a - 1].unitId !== words[a].unitId || forced.has(a - 1);
         return firstOfUnit ? st.firstW : st.restW;
       },
-      forced
+      forced,
+      words.some(w => w.noBreakAfter)
+        ? { noBreakAfter: new Set(words.flatMap((w, i) => (w.noBreakAfter ? [i] : []))) }
+        : {}
     );
     return new Set(ends.filter(e => e < n - 1));
   }

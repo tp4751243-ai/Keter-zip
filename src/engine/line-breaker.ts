@@ -30,6 +30,8 @@ export interface BreakOptions {
   tailPenalty?: number;
   /** How far a space may shrink (×natural space; 0.2 → down to 80%). */
   shrinkRatio?: number;
+  /** v0.10.49 — word indices after which a line may not end (a two-word Divine Name). */
+  noBreakAfter?: Set<number>;
 }
 
 /**
@@ -87,6 +89,8 @@ export function optimalBreaks(
         const r = (W - L) / stretch;
         badness = Math.min(10000, 100 * r * r * r);
       }
+      // a two-word Divine Name stays on one line (unless the words alone overfill it)
+      if (!last && opts.noBreakAfter?.has(b)) continue;
       let d = (10 + badness) ** 2;
       // a one-word last line after a longer paragraph (a tail)
       if (last && b === a && a > 0 && !forcedAfter.has(a - 1)) d += tailPenalty;
@@ -103,6 +107,10 @@ export function optimalBreaks(
   while (p > 0) {
     const a = from[p];
     if (a < 0) {
+      // A no-break rule left no way through: set the paragraph without it.
+      if (opts.noBreakAfter && opts.noBreakAfter.size > 0) {
+        return optimalBreaks(widths, spaceBefore, avail, forcedAfter, { ...opts, noBreakAfter: undefined });
+      }
       // Unreachable (should not happen): fall back to one word per line.
       return widths.map((_, i) => i);
     }
