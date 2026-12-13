@@ -93,7 +93,7 @@ const siddur = applyRecipeToSettingsById('siddur', DesignSettingsEngine.createDe
 const borrowed = applyFeatureStrings(siddur, ['chalon(pt=20)', 'opening-words(count=2, scale=1.1)', 'split-title-head(scale=1.4)', 'last-line(align=center)']).settings;
 const bp = DesignSettingsEngine.resolveStyle(borrowed, { role: 'main_source' }).paragraph;
 check('a feature trained on one sefer type works on another (chalon, opening words, head on a Siddur)',
-  bp.indentMode === 'chalon_second_line' && bp.chalonIndentPt === 20 && bp.openingWordsBold === 2 && bp.lastLineAlignment === 'center' && borrowed.pageElements.splitTitleHeader === true && borrowed.pageElements.headerScale === 1.4);
+  bp.indentMode === 'chalon_opening_word' && bp.chalonIndentPt === 20 && bp.openingWordsBold === 2 && bp.lastLineAlignment === 'center' && borrowed.pageElements.splitTitleHeader === true && borrowed.pageElements.headerScale === 1.4);
 // same feature with the same values (defaults are left out when written)
 const sameAs = (a: string, b: string) => { const x = parseFeatureString(a), y = parseFeatureString(b); return x.id === y.id && JSON.stringify(x.params) === JSON.stringify(y.params); };
 const includesFeature = (list: string[], f: string) => list.some(x => sameAs(x, f));

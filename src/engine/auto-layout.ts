@@ -1354,12 +1354,23 @@ export function upgradeLegacyTwoColumnSefer(
     // already trained: bring an earlier version up to date (v2: a blank
     // line between paragraphs), keeping everything else as it is
     const v = settings.pageElements?.twoColumnSeferVersion ?? 1;
-    if (v >= 4) return null;
+    if (v >= 5) return null;
     let next = settings;
+    // v5: the chalon as in the printed sefarim — line 2 starts under the
+    // first line's second word (the user's sefer); a chalon the user set
+    // themselves (another mode) is left alone
+    const toV5 = (s: ProfessionalDesignSettings) => {
+      const mode = s.roleStyles?.main_source?.paragraph?.indentMode;
+      const withChalon = mode === 'chalon_second_line' || mode === undefined
+        ? DesignSettingsEngine.updateRoleParagraphStyle(s, 'main_source', { indentMode: 'chalon_opening_word' }, 'ai')
+        : s;
+      return DesignSettingsEngine.updatePageElementsSettings(withChalon, { twoColumnSeferVersion: 5 }, 'ai');
+    };
+    if (v === 4) return toV5(next);
     if (v >= 3) {
       // v4: columns 8 mm apart (the user)
       next = DesignSettingsEngine.updateColumnSettings(next, { columnGapPt: 22.68 }, 'ai');
-      return DesignSettingsEngine.updatePageElementsSettings(next, { twoColumnSeferVersion: 4 }, 'ai');
+      return toV5(next);
     }
     if (v < 2) next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'main_source', { spaceAfterPt: settings.roleStyles.main_source.paragraph.leadingPt || 16.5 }, 'ai');
     // v3: chalon second-line indent, first word bold and a little larger,
@@ -1367,12 +1378,12 @@ export function upgradeLegacyTwoColumnSefer(
     next = DesignSettingsEngine.updateRoleParagraphStyle(next, 'main_source', {
       openingWordsScale: 1.12,
       openingWordsBold: 1,
-      indentMode: 'chalon_second_line',
+      indentMode: 'chalon_opening_word',
       chalonIndentPt: 18,
       lastLineAlignment: 'center',
     }, 'ai');
     next = DesignSettingsEngine.updateColumnSettings(next, { columnGapPt: 22.68 }, 'ai');
-    next = DesignSettingsEngine.updatePageElementsSettings(next, { twoColumnSeferVersion: 4 }, 'ai');
+    next = DesignSettingsEngine.updatePageElementsSettings(next, { twoColumnSeferVersion: 5 }, 'ai');
     return next;
   }
   if (settings.pageElements?.splitTitleHeader !== undefined) return null; // the user's own choice

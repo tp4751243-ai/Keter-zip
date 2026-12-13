@@ -16,6 +16,7 @@ import { PaginationEngine } from '../../src/engine/pagination-engine';
 import { DesignSettingsEngine } from '../../src/engine/design-settings-engine';
 import { TypesetterEngine } from '../../src/engine/typesetter-core';
 import { optimalBreaks } from '../../src/engine/line-breaker';
+import { openingWordsIndentPt } from '../../src/engine/typesetter-core';
 import { applySpecValues, getSpecItem } from '../../src/engine/book-spec';
 import {
   applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahRanges, formatNoteMark, bracketNoteMark,
@@ -229,6 +230,29 @@ const fontB64 = (await import('node:fs')).readFileSync('public/fonts/FrankRuhlLi
   check('print black: text written as 0 0 0 1 k (100% K)', /0 0 0 1 k/.test(on) && !/0 0 0 1 k/.test(off));
   check('print black: an overprint graphics state is in the file', /\/OP true \/op true \/OPM 1/.test(on) && !/\/OP true/.test(off));
   check('coloured text is never forced to black', !PdfNativeTextEngine.isNearBlack([0.55, 0.15, 0]) && PdfNativeTextEngine.isNearBlack([0.07, 0.07, 0.08]));
+}
+
+// ── v0.10.50: the chalon as in the printed sefarim ───────────────────────
+{
+  for (const role of ['main_source', 'primary_comment'] as const) {
+    const s0 = DesignSettingsEngine.createDefaultSettings({ layoutType: 'two_column' });
+    const s = DesignSettingsEngine.updateRoleParagraphStyle(s0, role, { indentMode: 'chalon_opening_word', openingWordsBold: 1, openingWordsScale: 1.12, chalonIndentPt: 18 }, 'user');
+    const eng = new TypesetterEngine(13, undefined, s);
+    const text = 'והברייתא שם אזלא כר׳ יהודה דהנך פסולי דינם לירד ולכן אין חייבין עליהם משום שחוטי חוץ דאינם מתקבלים בפנים והק׳ בטהרת הקודש דלפי המל״מ דמהני משילת האור';
+    const unit = { id: `u-chalon-${role}`, role, rawText: text } as unknown as ContentUnit;
+    const lines = eng.typesetContentUnit(unit, 220, 16.5, true);
+    const l1 = lines[0], l2 = lines[1];
+    const want = openingWordsIndentPt(l1, 1);
+    const firstW = l1.words.find(w => !w.isSpace)!.width;
+    check(`chalon (${role}): line 2 starts under line 1's second word`, lines.length >= 3 && Math.abs((l2.hangingIndentPt ?? 0) - want) < 0.01 && want > firstW, `${l2.hangingIndentPt?.toFixed(1)} vs ${want.toFixed(1)} (word ${firstW.toFixed(1)})`);
+    check(`chalon (${role}): line 2 fits its narrower width, line 3 is full width`, l2.width <= 220 - want + 0.5 && (lines[2].hangingIndentPt ?? 0) === 0);
+    const words = eng.shapeContentUnit(unit);
+    const counted = eng.countGreedyLines(words, 0, words.length, 220, role, unit.id);
+    check(`chalon (${role}): the page planner counts the same lines`, counted === lines.length, `${counted} vs ${lines.length}`);
+  }
+  const { getSpecItem: gi } = await import('../../src/engine/book-spec');
+  const viaSpec = applySpecValues(DesignSettingsEngine.createDefaultSettings({ layoutType: 'custom_layout' }), { 'para.hangingIndent': 18 }).settings;
+  check('a chalon chosen in the custom layout (book spec) is this chalon', viaSpec.roleStyles.main_source.paragraph.indentMode === 'chalon_opening_word' && Boolean(gi('para.hangingIndent')));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -123,7 +123,7 @@ The part below is generated from the code. Rewrite it with
 | `first-line-indent(pt=12, role=main_source)` | הזחת שורה ראשונה | השורה הראשונה של כל פסקה פנימה (שו״ת, מוסר). | `pt` = 12, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
 | `hanging-indent(pt=12, roles=primary_comment+secondary_comment+tertiary_comment)` | הזחה מהשורה השנייה | כל השורות אחרי הראשונה פנימה (המפרשים; פסוק במקראות גדולות). | `pt` = 12, `roles` = primary_comment+secondary_comment+tertiary_comment |
 | `second-line-indent(role=main_source)` | הזחת שורה שנייה (12pt) | כלל הטיפוגרפיה הקבוע: הזחה תלויה של 12 נקודות. *(cannot be removed, only replaced)* | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `chalon(pt=18, mode=second-line, lines=2, role=main_source)` | חלון | השורה השנייה של הפסקה (או מספר שורות, או כולן) מוזחת פנימה. | `pt` = 18, `mode` = second-line (second-line / window / all), `lines` = 2, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
+| `chalon(pt=18, mode=opening-word, lines=2, role=main_source)` | חלון | השורה השנייה של הפסקה מתחילה מתחת למילה השנייה של השורה הראשונה — החלון ברוחב מילת הפתיחה, כמו בספרים (או הזחה קבועה, מספר שורות, או כולן). | `pt` = 18, `mode` = opening-word (second-line / window / all / opening-word), `lines` = 2, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
 | `opening-words(count=1, scale=…, font=…, role=main_source)` | מילות פתיחה | המילים הראשונות של כל פסקה מודגשות, ואפשר גם גדולות יותר ובגופן אחר. | `count` = 1, `scale`, `font`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
 | `paragraph-space(before=…, after=…, role=main_source)` | רווח בין פסקאות | רווח לפני ואחרי כל פסקה בנקודות (שורה ריקה = מרחק שורה). | `before`, `after`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
 | `last-line(align=center, role=main_source)` | שורה אחרונה | יישור השורה האחרונה הקצרה של פסקה (ממורכזת תחת הפסקה). | `align` = center (right / center / justify), `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
@@ -445,7 +445,7 @@ body-font(family=Noto Rashi Hebrew, size=13)
 leading(pt=16.5)
 opening-words(count=1, scale=1.12, font=Frank Ruhl Libre)
 paragraph-space(before=0, after=16.5)
-chalon(pt=18, mode=second-line)
+chalon(pt=18, mode=opening-word)
 last-line(align=center)
 heading-style(role=heading, font=Frank Ruhl Libre, bold=true, size=17.6, color=#1E1B18)
 heading-style(role=heading, align=center, before=8, after=4)
@@ -454,7 +454,7 @@ headings-in-column
 catchword
 split-title-head(scale=1.6)
 running-head(font=Frank Ruhl Libre)
-design-version(two-column-sefer=4)
+design-version(two-column-sefer=5)
 ```
 
 **סידור — Siddur** (`siddur`)

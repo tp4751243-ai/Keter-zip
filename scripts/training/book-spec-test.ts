@@ -67,7 +67,7 @@ check('… and a bad value is refused', (() => { try { writeSpec(d, 'notes.resta
 
 // every setting is a string
 const viaString = applyFeatureStrings(d, ['page.width(170)', 'para.hangingIndent(20)', 'notes.restart(פרק)', 'special.indexSources(true)']);
-check('every setting works as a string (page.width(170), para.hangingIndent(20) …)', viaString.errors.length === 0 && readSpec(viaString.settings, 'page.width') === 170 && E.resolveStyle(viaString.settings, { role: 'main_source' }).paragraph.indentMode === 'chalon_second_line' && readSpec(viaString.settings, 'special.indexSources') === true, viaString.errors.join('; '));
+check('every setting works as a string (page.width(170), para.hangingIndent(20) …)', viaString.errors.length === 0 && readSpec(viaString.settings, 'page.width') === 170 && E.resolveStyle(viaString.settings, { role: 'main_source' }).paragraph.indentMode === 'chalon_opening_word' && readSpec(viaString.settings, 'special.indexSources') === true, viaString.errors.join('; '));
 check('… parsed like any feature string', parseFeatureString('notes.numberFormat(גימטריה)').id === 'notes.numberFormat');
 check('… and read back from the book as strings', ['page.width(170)', 'notes.restart(פרק)'].every(x => detectFeatures(viaString.settings).includes(x)), specStrings(viaString.settings).join(' '));
 

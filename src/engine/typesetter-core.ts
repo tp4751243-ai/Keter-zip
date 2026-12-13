@@ -22,6 +22,28 @@ import { ParagraphStyleSettings, ProfessionalDesignSettings } from '../types/des
 import { DesignSettingsEngine } from './design-settings-engine';
 
 /**
+ * v0.10.50 — where the (k+1)-th word of a laid-out first line starts,
+ * measured from the line's start: the opening word(s) plus the (justified)
+ * space after each. Line 2 of a 'chalon_opening_word' paragraph starts there.
+ */
+export function openingWordsIndentPt(line: Pick<TypesetLine, 'words' | 'extraSpacePerWord' | 'isJustified'>, count: number): number {
+  const k = Math.max(1, Math.floor(count));
+  const extra = line.isJustified ? line.extraSpacePerWord || 0 : 0;
+  let x = 0;
+  let seen = 0;
+  for (const w of line.words) {
+    if (w.isSpace) {
+      if (seen >= 1) x += w.width + extra;
+      continue;
+    }
+    if (seen === k) return x;
+    seen++;
+    x += w.width;
+  }
+  return x;
+}
+
+/**
  * Shared RTL indentation resolver for paragraph lines.
  * Keeps `hangingIndentPt` cleanly separate from `rightIndentPt` while supporting
  * standard, hanging, and Chalon ("window") second-line / multi-line indentation.
@@ -43,7 +65,9 @@ export function computeParagraphLineIndents(
       | 'chalonLineCount'
     >
   >,
-  lineIndexInUnit: number
+  lineIndexInUnit: number,
+  /** v0.10.50 — 'chalon_opening_word': where line 1's second word starts (from the line's right edge). */
+  openingIndentPt?: number
 ): {
   firstLineIndentPt: number;
   hangingIndentPt: number;
@@ -78,6 +102,10 @@ export function computeParagraphLineIndents(
     hangingIndentPt = lineIndexInUnit === 1 ? chalonPts : 0;
   } else if (mode === 'chalon_window') {
     hangingIndentPt = lineIndexInUnit >= 1 && lineIndexInUnit <= chalonLines ? chalonPts : 0;
+  } else if (mode === 'chalon_opening_word') {
+    // the window is exactly the opening word: line 2 starts under line 1's
+    // second word (as in the printed sefarim); the fixed amount until known
+    hangingIndentPt = lineIndexInUnit === 1 ? Math.max(0, openingIndentPt ?? chalonPts) : 0;
   } else if (mode === 'chalon_all') {
     // v0.9.9 (I2): chalon "line 2 onward" — every line after the first
     // takes the chalon indent. Distinct from 'hanging' (which uses the
@@ -475,9 +503,12 @@ export class TypesetterEngine {
     let lineFirst: ShapedWord | null = null; // first word of the line being built
     let prev: ShapedWord | null = null;
     let width = 0;
+    // v0.10.50 — where each unit starts in this run ('chalon_opening_word')
+    const unitStartIdx = new Map<string, number>();
     for (let i = from; i < to; i++) {
       const word = words[i];
       if (word.isSpace) continue;
+      if (word.unitId && !unitStartIdx.has(word.unitId)) unitStartIdx.set(word.unitId, i);
       const force =
         isolate && prev !== null && prev.unitId !== word.unitId && (isHead(prev.role) || word.role === 'chapter' || word.role === 'heading');
       const candRole = (lineFirst ? lineFirst.role : word.role) ?? defaultRole;
@@ -493,6 +524,21 @@ export class TypesetterEngine {
           const st = styleOf(candRole, candUnit);
           curWs = st.character.wordSpacingRatio ?? 1.0;
           curFs = st.character.fontSizePt ?? this.defaultFontSize;
+          const start = unitStartIdx.get(candUnit);
+          if (lineIndexInUnit === 1 && st.paragraph.indentMode === 'chalon_opening_word' && start !== undefined && (start > from || from === 0 || words[from - 1]?.unitId !== candUnit)) {
+            // line 2 starts under line 1's second word (natural spacing here)
+            const k = Math.max(1, Math.floor(st.paragraph.openingWordsBold ?? 1));
+            let nat = 0;
+            let n = 0;
+            for (let j = start; j < to && n < k; j++) {
+              const w = words[j];
+              if (w.isSpace) continue;
+              nat += w.width + Math.max(1.5, (w.fontSizePt ?? curFs) * 0.32 * (w.wordSpacingRatio ?? curWs));
+              n++;
+            }
+            const ind = computeParagraphLineIndents(st.paragraph, 1, nat);
+            curAvail = Math.max(40, targetWidth - ind.firstLineIndentPt - ind.hangingIndentPt - ind.rightIndentPt - ind.leftIndentPt);
+          }
         }
       }
       const avail = curAvail;
@@ -565,7 +611,7 @@ export class TypesetterEngine {
           const sub = (ind: typeof i0) => Math.max(40, targetWidth - ind.firstLineIndentPt - ind.hangingIndentPt - ind.rightIndentPt - ind.leftIndentPt);
           const fSize = w.fontSizePt ?? res.character.fontSizePt ?? this.defaultFontSize;
           const ws = w.wordSpacingRatio ?? res.character.wordSpacingRatio ?? 1.0;
-          st = { firstW: sub(i0), restW: sub(i1), space: Math.max(1.5, fSize * 0.32 * ws), chalon: res.paragraph.indentMode === 'chalon_window' };
+          st = { firstW: sub(i0), restW: sub(i1), space: Math.max(1.5, fSize * 0.32 * ws), chalon: res.paragraph.indentMode === 'chalon_window' || res.paragraph.indentMode === 'chalon_opening_word' };
         } else {
           st = { firstW: targetWidth, restW: targetWidth, space: baseSpace, chalon: false };
         }
@@ -625,12 +671,22 @@ export class TypesetterEngine {
     let tailUnit: string | undefined;
     let tailCount = 0;
     const runOf = (unitId: string): number => (lines.length > 0 && tailUnit === unitId ? tailCount : 0);
+    // v0.10.50 — 'chalon_opening_word': line 2 of a unit starts under its
+    // first line's second word, measured once that line is set.
+    const openingIndent = new Map<string, number>();
     const noteLinePushed = () => {
-      const u = lines[lines.length - 1].unitId;
+      const last = lines[lines.length - 1];
+      const u = last.unitId;
       if (u === tailUnit) tailCount++;
       else {
         tailUnit = u;
         tailCount = 1;
+        if (this.designSettings && u) {
+          const para = styleOf(last.role ?? defaultRole, u).paragraph;
+          if (para.indentMode === 'chalon_opening_word') {
+            openingIndent.set(u, openingWordsIndentPt(last, para.openingWordsBold ?? 1));
+          }
+        }
       }
     };
 
@@ -692,7 +748,7 @@ export class TypesetterEngine {
       let unitSpaceWidth = spaceWord.width;
       if (this.designSettings) {
         const resStyle = styleOf(candidateRole, candidateUnitId);
-        const ind = computeParagraphLineIndents(resStyle.paragraph, lineIndexInUnit);
+        const ind = computeParagraphLineIndents(resStyle.paragraph, lineIndexInUnit, openingIndent.get(candidateUnitId));
         lineAvailableWidth = Math.max(
           40,
           targetWidth - ind.firstLineIndentPt - ind.hangingIndentPt - ind.rightIndentPt - ind.leftIndentPt
@@ -770,7 +826,7 @@ export class TypesetterEngine {
       let lastLineAvailableWidth = targetWidth;
       if (this.designSettings) {
         const resPara = styleOf(lineRole, lineUnitId).paragraph;
-        const ind = computeParagraphLineIndents(resPara, lineIndexInUnit);
+        const ind = computeParagraphLineIndents(resPara, lineIndexInUnit, openingIndent.get(lineUnitId));
         lastLineAvailableWidth = Math.max(
           40,
           targetWidth - ind.firstLineIndentPt - ind.hangingIndentPt - ind.rightIndentPt - ind.leftIndentPt
@@ -857,7 +913,7 @@ export class TypesetterEngine {
 
     const runIndex: number[] = [];
     for (let i = 0; i < lines.length; i++) runIndex.push(i > 0 && lines[i - 1].unitId === lines[i].unitId ? runIndex[i - 1] + 1 : 0);
-    return lines.map((line, idx) => {
+    const finished = lines.map((line, idx) => {
       const isBoundaryAfter = idx === lines.length - 1 || lines[idx + 1].unitId !== line.unitId;
       line.unitBoundaryAfter = isBoundaryAfter;
       if (this.designSettings) {
@@ -897,7 +953,7 @@ export class TypesetterEngine {
         line.direction = p.direction;
         const lineIndexInUnit = runIndex[idx];
         const isFirstOfUnit = lineIndexInUnit === 0;
-        const ind = computeParagraphLineIndents(p, lineIndexInUnit);
+        const ind = computeParagraphLineIndents(p, lineIndexInUnit, line.unitId ? openingIndent.get(line.unitId) : undefined);
         line.firstLineIndent = ind.firstLineIndentPt;
         line.firstLineIndentPt = ind.firstLineIndentPt;
         line.hangingIndentPt = ind.hangingIndentPt;
@@ -941,6 +997,30 @@ export class TypesetterEngine {
       }
       return line;
     });
+    // v0.10.50 — opening-word chalon: line 1 may have been re-justified
+    // above, so re-measure where its second word now starts and make line
+    // 2 begin exactly there ("the window ends where the word on top ends").
+    if (this.designSettings) {
+      for (let i = 1; i < finished.length; i++) {
+        if (runIndex[i] !== 1) continue;
+        const l1 = finished[i - 1];
+        const l2 = finished[i];
+        const para = styleOf(l2.role ?? defaultRole, l2.unitId ?? defaultUnitId).paragraph;
+        if (para.indentMode !== 'chalon_opening_word') continue;
+        const newInd = openingWordsIndentPt(l1, para.openingWordsBold ?? 1);
+        const delta = newInd - (l2.hangingIndentPt ?? 0);
+        if (Math.abs(delta) <= 0.01) continue;
+        l2.hangingIndentPt = newInd;
+        l2.targetWidth = Math.max(0, l2.targetWidth - delta);
+        if (l2.isJustified) {
+          const naturalW = l2.words.reduce((acc, w) => acc + w.width, 0);
+          const spaceCount = Math.max(1, l2.words.filter(w => w.isSpace).length);
+          l2.extraSpacePerWord = Math.max(0, (l2.targetWidth - naturalW) / spaceCount);
+          l2.width = l2.targetWidth;
+        }
+      }
+    }
+    return finished;
   }
 
   /**

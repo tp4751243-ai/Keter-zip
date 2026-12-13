@@ -267,7 +267,10 @@ export type ParagraphIndentMode =
   | 'hanging'
   | 'chalon_second_line'
   | 'chalon_window'
-  | 'chalon_all';
+  | 'chalon_all'
+  /** v0.10.50 — chalon as in the printed sefarim: line 2 starts under the
+   * first line's second word (the window is exactly the opening word). */
+  | 'chalon_opening_word';
 
 export type SeparatorStyleId =
   | 'none'

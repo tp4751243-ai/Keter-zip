@@ -80,7 +80,8 @@ export const SEFER_PROFILES: Readonly<Record<string, ReadonlyArray<string>>> = O
     'leading(pt=16.5)',
     'opening-words(count=1, scale=1.12, font=Frank Ruhl Libre)',
     'paragraph-space(before=0, after=16.5)',
-    'chalon(pt=18, mode=second-line)',
+    // v0.10.50 — line 2 starts under the first line's second word (the user's sefer)
+    'chalon(pt=18, mode=opening-word)',
     'last-line(align=center)',
     'heading-style(role=heading, font=Frank Ruhl Libre, bold=true, size=17.6, color=#1E1B18)',
     'heading-style(role=heading, align=center, before=8, after=4)',
@@ -89,7 +90,7 @@ export const SEFER_PROFILES: Readonly<Record<string, ReadonlyArray<string>>> = O
     'catchword',
     'split-title-head(scale=1.6)',
     'running-head(font=Frank Ruhl Libre)',
-    'design-version(two-column-sefer=4)',
+    'design-version(two-column-sefer=5)',
   ],
 
   // ── Prayer ──

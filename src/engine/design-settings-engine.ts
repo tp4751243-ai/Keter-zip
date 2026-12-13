@@ -1255,7 +1255,7 @@ export function applyValidatedAiAction(
   // updateCustomLayoutBox, so an AI box patch with a shape applies it.
   // --- END Part C AI patch fields ---
 
-  if (typeof patch.indentMode === 'string' && ['none', 'first_line', 'hanging', 'chalon_second_line', 'chalon_window', 'chalon_all'].includes(patch.indentMode)) {
+  if (typeof patch.indentMode === 'string' && ['none', 'first_line', 'hanging', 'chalon_second_line', 'chalon_window', 'chalon_all', 'chalon_opening_word'].includes(patch.indentMode)) {
     const role: ContentRole = isAiRole(patch.paragraphRole) ? patch.paragraphRole : 'main_source';
     const chalonIndentPt = numInRange(patch.chalonIndentPt, 0, 72);
     const chalonLineCount = numInRange(patch.chalonLineCount, 1, 6);

@@ -1940,6 +1940,8 @@ export const EN_STRINGS: Record<string, string> = {
   'עוד': 'More',
   'חזרה לסוג הספר': 'Back to the book type',
   'שלב 2: שם הספר וקבצי מקור (.docx)': 'Step 2: book name and source files (.docx)',
+  // v0.10.50 — chalon as wide as the opening word
+  'חלון — כרוחב מילת הפתיחה (כמו בספרים)': 'Chalon — as wide as the opening word (as in the sefarim)',
   // v0.10.49 — page view, stream chips, print black
   'עמוד בודד': 'Single page',
   'שני עמודים זה מול זה': 'Two facing pages',

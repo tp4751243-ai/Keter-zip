@@ -3572,7 +3572,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 const indentPt = mainPara?.chalonIndentPt ?? mainPara?.hangingIndentPt ?? mainPara?.firstLineIndentPt ?? 18;
                 const lineCount = mainPara?.chalonLineCount ?? 2;
                 const isChalon = (m?: ParagraphIndentMode) =>
-                  m === 'chalon_second_line' || m === 'chalon_window' || m === 'chalon_all';
+                  m === 'chalon_second_line' || m === 'chalon_window' || m === 'chalon_all' || m === 'chalon_opening_word';
                 const rashiOn = isChalon(readMode('primary_comment'));
                 const tosafotOn = isChalon(readMode('secondary_comment'));
                 const scope = rashiOn && tosafotOn ? 'all' : rashiOn ? 'gemara_rashi' : tosafotOn ? 'gemara_tosafot' : 'gemara';
@@ -3616,7 +3616,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 const indented = (lineIdx: number): boolean => {
                   if (mode === 'first_line') return lineIdx === 0;
                   if (mode === 'hanging') return lineIdx >= 1;
-                  if (mode === 'chalon_second_line') return lineIdx === 1;
+                  if (mode === 'chalon_second_line' || mode === 'chalon_opening_word') return lineIdx === 1;
                   if (mode === 'chalon_window') return lineIdx >= 1 && lineIdx <= lineCount;
                   if (mode === 'chalon_all') return lineIdx >= 1;
                   return false;
@@ -3638,6 +3638,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                           <option value="none">{t("ללא")}</option>
                           <option value="first_line">{t("שורה ראשונה")}</option>
                           <option value="hanging">{t("תלויה (כל השורות שאחרי הראשונה)")}</option>
+                          <option value="chalon_opening_word">{t("חלון — כרוחב מילת הפתיחה (כמו בספרים)")}</option>
                           <option value="chalon_second_line">{t("חלון — שורה שנייה בלבד")}</option>
                           <option value="chalon_window">{t("חלון — שורות 2 עד N")}</option>
                           <option value="chalon_all">{t("חלון — משורה שנייה ואילך")}</option>
@@ -3660,7 +3661,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                         </select>
                       </div>
                     </div>
-                    {mode !== 'none' && (
+                    {mode !== 'none' && mode !== 'chalon_opening_word' && (
                       <div className="grid grid-cols-2 gap-2">
                         <div>
                           <label className="block text-[10px] font-semibold text-[var(--ui-text-secondary)] mb-0.5">

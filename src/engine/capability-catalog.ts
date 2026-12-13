@@ -360,7 +360,7 @@ const values = (id: string, titleEn: string, titleHe: string, rows: Array<[strin
 const optionValues = (): CatalogSection[] => [
   values('indent-modes', 'Indent types (chalon)', 'סוגי הזחה (חלון)', [
     ['none', 'No indent', 'ללא הזחה'], ['first_line', 'First line', 'שורה ראשונה'], ['hanging', 'Hanging (from the second line)', 'תלויה (מהשורה השנייה)'],
-    ['chalon_second_line', 'Chalon: the second line', 'חלון: השורה השנייה'], ['chalon_window', 'Chalon: a number of lines', 'חלון: מספר שורות'], ['chalon_all', 'Chalon: every line after the first', 'חלון: כל השורות אחרי הראשונה'],
+    ['chalon_second_line', 'Chalon: the second line', 'חלון: השורה השנייה'], ['chalon_window', 'Chalon: a number of lines', 'חלון: מספר שורות'], ['chalon_all', 'Chalon: every line after the first', 'חלון: כל השורות אחרי הראשונה'], ['chalon_opening_word', 'Chalon: line 2 starts under the second word (the window is the opening word)', 'חלון: השורה השנייה מתחילה מתחת למילה השנייה (החלון ברוחב מילת הפתיחה)'],
   ]),
   values('alignments', 'Alignments and last line', 'יישורים ושורה אחרונה', [
     ['justify', 'Justified (full line)', 'מלא'], ['right', 'Right', 'ימין'], ['center', 'Centre', 'מרכז'], ['left', 'Left', 'שמאל'],

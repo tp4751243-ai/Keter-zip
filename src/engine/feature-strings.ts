@@ -92,6 +92,8 @@ const CHALON_MODES: Record<string, ParagraphIndentMode> = {
   'second-line': 'chalon_second_line',
   window: 'chalon_window',
   all: 'chalon_all',
+  // v0.10.50 — the window ends where the opening word ends
+  'opening-word': 'chalon_opening_word',
 };
 
 export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
@@ -194,15 +196,15 @@ export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
   },
   {
     id: 'chalon', category: 'paragraph', labelHe: 'חלון', labelEn: 'Chalon (window)',
-    descriptionHe: 'השורה השנייה של הפסקה (או מספר שורות, או כולן) מוזחת פנימה.',
+    descriptionHe: 'השורה השנייה של הפסקה מתחילה מתחת למילה השנייה של השורה הראשונה — החלון ברוחב מילת הפתיחה, כמו בספרים (או הזחה קבועה, מספר שורות, או כולן).',
     params: [
       { key: 'pt', type: 'number', default: 18, min: 0, max: 72, labelHe: 'הזחה (pt)', labelEn: 'Indent (pt)' },
-      { key: 'mode', type: 'choice', default: 'second-line', choices: Object.keys(CHALON_MODES), labelHe: 'סוג', labelEn: 'Kind' },
+      { key: 'mode', type: 'choice', default: 'opening-word', choices: Object.keys(CHALON_MODES), labelHe: 'סוג', labelEn: 'Kind' },
       { key: 'lines', type: 'number', default: 2, min: 1, max: 6, labelHe: 'שורות', labelEn: 'Lines' },
       role('main_source'),
     ],
     apply: (s, p) => {
-      const mode = CHALON_MODES[String(p.mode)] ?? 'chalon_second_line';
+      const mode = CHALON_MODES[String(p.mode)] ?? 'chalon_opening_word';
       return setPara(s, r(p), { indentMode: mode, chalonIndentPt: num(p.pt), ...(mode === 'chalon_window' ? { chalonLineCount: num(p.lines) } : {}) });
     },
     remove: (s, p) => setPara(s, r(p), { indentMode: 'none', firstLineIndentPt: 0, hangingIndentPt: 0 }),
@@ -368,7 +370,7 @@ export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
   {
     id: 'design-version', category: 'head-foot', internal: true, labelHe: 'גרסת עיצוב', labelEn: 'Design version',
     descriptionHe: 'סימון פנימי של גרסת העיצוב המאומן (לשדרוג ספרים ישנים).',
-    params: [{ key: 'two-column-sefer', type: 'number', default: 4, labelHe: 'ספר דו-טורי', labelEn: 'Two-column sefer' }],
+    params: [{ key: 'two-column-sefer', type: 'number', default: 5, labelHe: 'ספר דו-טורי', labelEn: 'Two-column sefer' }],
     apply: (s, p) => E.updatePageElementsSettings(s, { twoColumnSeferVersion: num(p['two-column-sefer']) }, 'ai'),
   },
 

@@ -100,7 +100,7 @@ export const SPEC_EXPLAIN: Readonly<Record<string, readonly [he: string, en: str
   'para.firstIndent': ['השורה הראשונה של כל פסקה זזה פנימה בכמה נקודות.', 'Each paragraph\'s first line moves in by this much.'],
   'para.rightIndent': ['כל הפסקה זזה פנימה מצד ימין.', 'The whole paragraph moves in from the right.'],
   'para.leftIndent': ['כל הפסקה זזה פנימה מצד שמאל.', 'The whole paragraph moves in from the left.'],
-  'para.hangingIndent': ['חלון: השורה השנייה של כל פסקה זזה פנימה בכמה נקודות.', 'Chalon: each paragraph\'s second line moves in by this much.'],
+  'para.hangingIndent': ['חלון: השורה השנייה של כל פסקה מתחילה מתחת למילה השנייה של השורה הראשונה — החלון ברוחב מילת הפתיחה, כמו בספרים. 0 = בלי חלון.', 'Chalon: each paragraph\'s second line starts under the first line\'s second word — the window is as wide as the opening word, as in the sefarim. 0 = no chalon.'],
   'para.spaceBefore': ['רווח לבן מעל כל פסקה.', 'White space above each paragraph.'],
   'para.spaceAfter': ['רווח לבן מתחת לכל פסקה (מרחק שורה אחת = שורה ריקה).', 'White space below each paragraph (one line\'s distance = a blank line).'],
   'para.dropCapLines': ['אות פתיחה גדולה: לכמה שורות היא יורדת.', 'A large opening letter: how many lines deep it drops.'],

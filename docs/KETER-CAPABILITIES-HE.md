@@ -2,7 +2,7 @@
 
 # כתר — כל היכולות, ההגדרות והתכונות
 
-הרשימה המלאה של מה שהתוכנה יודעת: 869 פריטים ב-50 חלקים. נכתבה אוטומטית מהקוד (src/engine/capability-catalog.ts); בדיקה במערכת נכשלת אם יש בקוד הגדרה שאין לה שם כאן. לכל פריט: שמו, המקום שלו בהגדרות (או הערך), ומחרוזת התכונה שמפעילה אותו — כדי לאמן את התוכנה הלאה במילים האלה.
+הרשימה המלאה של מה שהתוכנה יודעת: 870 פריטים ב-50 חלקים. נכתבה אוטומטית מהקוד (src/engine/capability-catalog.ts); בדיקה במערכת נכשלת אם יש בקוד הגדרה שאין לה שם כאן. לכל פריט: שמו, המקום שלו בהגדרות (או הערך), ומחרוזת התכונה שמפעילה אותו — כדי לאמן את התוכנה הלאה במילים האלה.
 
 ## תוכן
 
@@ -22,7 +22,7 @@
 14. הערות שוליים (15)
 15. פריסה מותאמת (תיבות מצוירות) (11)
 16. עמוד שער וכריכה (32)
-17. סוגי הזחה (חלון) (6)
+17. סוגי הזחה (חלון) (7)
 18. יישורים ושורה אחרונה (15)
 19. מיקומי מספר העמוד והכותרת (6)
 20. מספור דף ועמוד (4)
@@ -99,7 +99,7 @@
 | שולחן ערוך | `recipe:shulchan-aruch` | דף שולחן ערוך: דברי המחבר (סימן / סעיף) באות גדולה בטור המרכזי, מוקף במפרשים באות קטנה בטורים מסביב — מגן אברהם וביאור הגר״א בצד אחד, משנה ברורה וביאור הלכה בצד השני, באר היטב, שערי תשובה וציונים ומקורות למטה — לכל טור מפרשים כותרת רצה משלו בראש. — מחרוזות: no-indent, justify, kashya, hanging-indent(pt=12, roles=primary_comment+secondary_comment+tertiary_comment), center-title |
 | חומש עם ראשונים | `recipe:chumash-rishonim` | דף חומש: הפסוק באות גדולה בראש העמוד, רש״י ורמב״ן בשני טורים מתחתיו, אבן עזרא וספורנו ברצועה התחתונה. — מחרוזות: justify, center-title |
 | שו״ת | `recipe:responsa` | דף שו״ת: טור יחיד רץ לשאלה ולתשובה, בראשו כותרת הסימן, עם רצועת הערות שוליים למקורות ולהפניות. — מחרוזות: first-line-indent(pt=12), justify, kashya, center-title |
-| דרוש חסידי | `recipe:chassidic-drush` | ספר חסידות (קדושת לוי, נועם אלימלך, מאור עינים …) בשני טורים מיושרים: גוף הטקסט בכתב רש״י, כל מאמר פותח במילים מודגשות באותיות מרובעות, ללא הזחה, כותרות פרשה ומאמר ממורכזות בתוך הטור, מספור דפים באותיות. — מחרוזות: no-indent, justify, kashya, center-title, folio(style=hebrew), body-font(family=Noto Rashi Hebrew, size=13), leading(pt=16.5), opening-words(count=1, scale=1.12, font=Frank Ruhl Libre), paragraph-space(before=0, after=16.5), chalon(pt=18, mode=second-line), last-line(align=center), heading-style(role=heading, font=Frank Ruhl Libre, bold=true, size=17.6, color=#1E1B18), heading-style(role=heading, align=center, before=8, after=4), columns(count=2, gap=22.68), headings-in-column, catchword, split-title-head(scale=1.6), running-head(font=Frank Ruhl Libre), design-version(two-column-sefer=4) |
+| דרוש חסידי | `recipe:chassidic-drush` | ספר חסידות (קדושת לוי, נועם אלימלך, מאור עינים …) בשני טורים מיושרים: גוף הטקסט בכתב רש״י, כל מאמר פותח במילים מודגשות באותיות מרובעות, ללא הזחה, כותרות פרשה ומאמר ממורכזות בתוך הטור, מספור דפים באותיות. — מחרוזות: no-indent, justify, kashya, center-title, folio(style=hebrew), body-font(family=Noto Rashi Hebrew, size=13), leading(pt=16.5), opening-words(count=1, scale=1.12, font=Frank Ruhl Libre), paragraph-space(before=0, after=16.5), chalon(pt=18, mode=opening-word), last-line(align=center), heading-style(role=heading, font=Frank Ruhl Libre, bold=true, size=17.6, color=#1E1B18), heading-style(role=heading, align=center, before=8, after=4), columns(count=2, gap=22.68), headings-in-column, catchword, split-title-head(scale=1.6), running-head(font=Frank Ruhl Libre), design-version(two-column-sefer=5) |
 | ספר יידיש | `recipe:yiddish-sefer` | דף ספר יידיש: מקור עברי בטור הימני, טקסט יידיש (צאינה וראינה, תרגום או ביאור) בטור השמאלי, עם רצועת הערות שוליים למטה. — מחרוזות: heading-style(role=chapter, size=17, align=center, before=12, after=8), justify(role=main_source), no-indent(role=main_source), justify(role=primary_comment) |
 | מהדורת מכון מודרנית | `recipe:machon-edition` | מהדורת מכון מודרנית: טור יחיד נקי עם כותרת רצה, הזחות שורה ראשונה, ורצועת הערות שוליים. ברירת המחדל הניטרלית כשאין התאמה לתבנית היסטורית. — מחרוזות: no-indent, justify, tracking(em=0.02), center-title |
 | סידור | `recipe:siddur` | דף סידור: טור יחיד של תפילה, כותרת רצה ממורכזת (לדוגמה ״מנחה לשבת״) בראש כל עמוד, מספרי דפים בפינות העליונות החיצוניות, כותרות פרקים ממורכזות בתוך הטקסט, והערות קטנות (הערות הלכתיות / הערות מקור) בשוליים החיצוניים. נוסחאות שונות (אשכנז / ספרד / עדות המזרח / ארי / תימן) חולקות את אותה גיאומטריה — ההבדל בין הנוסחאות הוא בסדר התוכן ובכוונות, לא בעימוד — ולכן תבנית אחת משרתת את כולן. — מחרוזות: no-indent, justify, kashya, center-title |
@@ -192,7 +192,7 @@
 | הזחת שורה ראשונה | `feature:first-line-indent` | `first-line-indent(pt=12, role=main_source)` | השורה הראשונה של כל פסקה פנימה (שו״ת, מוסר). |
 | הזחה מהשורה השנייה | `feature:hanging-indent` | `hanging-indent(pt=12, roles=primary_comment+secondary_comment+tertiary_comment)` | כל השורות אחרי הראשונה פנימה (המפרשים; פסוק במקראות גדולות). |
 | הזחת שורה שנייה (12pt) | `feature:second-line-indent` | `second-line-indent(role=main_source)` | כלל הטיפוגרפיה הקבוע: הזחה תלויה של 12 נקודות. |
-| חלון | `feature:chalon` | `chalon(pt=18, mode=second-line, lines=2, role=main_source)` | השורה השנייה של הפסקה (או מספר שורות, או כולן) מוזחת פנימה. |
+| חלון | `feature:chalon` | `chalon(pt=18, mode=opening-word, lines=2, role=main_source)` | השורה השנייה של הפסקה מתחילה מתחת למילה השנייה של השורה הראשונה — החלון ברוחב מילת הפתיחה, כמו בספרים (או הזחה קבועה, מספר שורות, או כולן). |
 | מילות פתיחה | `feature:opening-words` | `opening-words(count=1, scale=…, font=…, role=main_source)` | המילים הראשונות של כל פסקה מודגשות, ואפשר גם גדולות יותר ובגופן אחר. |
 | רווח בין פסקאות | `feature:paragraph-space` | `paragraph-space(before=…, after=…, role=main_source)` | רווח לפני ואחרי כל פסקה בנקודות (שורה ריקה = מרחק שורה). |
 | שורה אחרונה | `feature:last-line` | `last-line(align=center, role=main_source)` | יישור השורה האחרונה הקצרה של פסקה (ממורכזת תחת הפסקה). |
@@ -525,6 +525,7 @@
 | חלון: השורה השנייה | `chalon_second_line` |
 | חלון: מספר שורות | `chalon_window` |
 | חלון: כל השורות אחרי הראשונה | `chalon_all` |
+| חלון: השורה השנייה מתחילה מתחת למילה השנייה (החלון ברוחב מילת הפתיחה) | `chalon_opening_word` |
 
 ## 18. יישורים ושורה אחרונה
 

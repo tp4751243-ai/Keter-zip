@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 869 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 870 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -20,7 +20,7 @@ The full list of what the software knows: 869 items in 50 sections. Written from
 14. Footnotes (15)
 15. Custom layout (drawn boxes) (11)
 16. Title page and cover (32)
-17. Indent types (chalon) (6)
+17. Indent types (chalon) (7)
 18. Alignments and last line (15)
 19. Page-number and head positions (6)
 20. Daf / amud numbering (4)
@@ -97,7 +97,7 @@ Every ready design, with the feature strings it is made of.
 | Shulchan Aruch | `recipe:shulchan-aruch` | The Shulchan Aruch page: the Mechaber’s text (siman / se’if) in larger type down the central column, surrounded by the commentaries in smaller type in columns around it — Magen Avraham and Biur HaGra on one side, Mishnah Berurah and Biur Halacha on the other, Be’er Hetev, Sha’arei Teshuva and Tziyunim u-Mekorot below — each commentary column carrying its own running header at the top. — strings: no-indent, justify, kashya, hanging-indent(pt=12, roles=primary_comment+secondary_comment+tertiary_comment), center-title |
 | Chumash with Rishonim | `recipe:chumash-rishonim` | Chumash page: the verse in large type across the top, Rashi and Ramban in two columns below it, Ibn Ezra and Sforno in the lower band. — strings: justify, center-title |
 | Responsa (She’elos U’teshuvos) | `recipe:responsa` | Responsa page: a single running column for the question and answer, headed by the siman banner, with a footnote band for sources and references. — strings: first-line-indent(pt=12), justify, kashya, center-title |
-| Chassidic Drush | `recipe:chassidic-drush` | Chassidic sefer (Kedushat Levi, Noam Elimelech, Me’or Einayim …) in two justified columns: body in Rashi script, each paragraph opening with bold square-letter words, no first-line indent, parsha / section headings centred inside the column, Hebrew-letter folio. — strings: no-indent, justify, kashya, center-title, folio(style=hebrew), body-font(family=Noto Rashi Hebrew, size=13), leading(pt=16.5), opening-words(count=1, scale=1.12, font=Frank Ruhl Libre), paragraph-space(before=0, after=16.5), chalon(pt=18, mode=second-line), last-line(align=center), heading-style(role=heading, font=Frank Ruhl Libre, bold=true, size=17.6, color=#1E1B18), heading-style(role=heading, align=center, before=8, after=4), columns(count=2, gap=22.68), headings-in-column, catchword, split-title-head(scale=1.6), running-head(font=Frank Ruhl Libre), design-version(two-column-sefer=4) |
+| Chassidic Drush | `recipe:chassidic-drush` | Chassidic sefer (Kedushat Levi, Noam Elimelech, Me’or Einayim …) in two justified columns: body in Rashi script, each paragraph opening with bold square-letter words, no first-line indent, parsha / section headings centred inside the column, Hebrew-letter folio. — strings: no-indent, justify, kashya, center-title, folio(style=hebrew), body-font(family=Noto Rashi Hebrew, size=13), leading(pt=16.5), opening-words(count=1, scale=1.12, font=Frank Ruhl Libre), paragraph-space(before=0, after=16.5), chalon(pt=18, mode=opening-word), last-line(align=center), heading-style(role=heading, font=Frank Ruhl Libre, bold=true, size=17.6, color=#1E1B18), heading-style(role=heading, align=center, before=8, after=4), columns(count=2, gap=22.68), headings-in-column, catchword, split-title-head(scale=1.6), running-head(font=Frank Ruhl Libre), design-version(two-column-sefer=5) |
 | Yiddish Sefer | `recipe:yiddish-sefer` | Yiddish sefer page: Hebrew source in the right-hand column, Yiddish text (Tzenerene, translation or commentary) in the left-hand column, with a footnote band below. — strings: heading-style(role=chapter, size=17, align=center, before=12, after=8), justify(role=main_source), no-indent(role=main_source), justify(role=primary_comment) |
 | Modern Machon Edition | `recipe:machon-edition` | Modern Machon-style edition: a clean single running column with a running title, first-line indents, and a footnote band. The neutral default when no historical pattern matches. — strings: no-indent, justify, tracking(em=0.02), center-title |
 | Siddur | `recipe:siddur` | Siddur page: a single column of prayer text, a centred running header (e.g. “מנחה לשבת”) at the top of each page, folio numbers at the outer top corners, centred section headings inside the text, and small marginal notes (halachic notes / source notes) in the outer margin. Nusach variants (Ashkenaz / Sefard / Edot HaMizrach / Ari / Teman, see the `nusach` metadata) share this geometry — the difference between nusachot is content order and kavanot, not layout — so one recipe serves all five. — strings: no-indent, justify, kashya, center-title |
@@ -190,7 +190,7 @@ Every rule as a short string; trained sefer types are lists of these.
 | First-line indent | `feature:first-line-indent` | `first-line-indent(pt=12, role=main_source)` | pt=12, role=main_source |
 | Second-line (hanging) indent | `feature:hanging-indent` | `hanging-indent(pt=12, roles=primary_comment+secondary_comment+tertiary_comment)` | pt=12, roles=primary_comment+secondary_comment+tertiary_comment |
 | Second-line indent (12pt) | `feature:second-line-indent` | `second-line-indent(role=main_source)` | role=main_source |
-| Chalon (window) | `feature:chalon` | `chalon(pt=18, mode=second-line, lines=2, role=main_source)` | pt=18, mode=second-line, lines=2, role=main_source |
+| Chalon (window) | `feature:chalon` | `chalon(pt=18, mode=opening-word, lines=2, role=main_source)` | pt=18, mode=opening-word, lines=2, role=main_source |
 | Opening words | `feature:opening-words` | `opening-words(count=1, scale=…, font=…, role=main_source)` | count=1, scale, font, role=main_source |
 | Space between paragraphs | `feature:paragraph-space` | `paragraph-space(before=…, after=…, role=main_source)` | before, after, role=main_source |
 | Last line | `feature:last-line` | `last-line(align=center, role=main_source)` | align=center, role=main_source |
@@ -523,6 +523,7 @@ Every rule as a short string; trained sefer types are lists of these.
 | Chalon: the second line | `chalon_second_line` |
 | Chalon: a number of lines | `chalon_window` |
 | Chalon: every line after the first | `chalon_all` |
+| Chalon: line 2 starts under the second word (the window is the opening word) | `chalon_opening_word` |
 
 ## 18. Alignments and last line
 
