@@ -219,18 +219,63 @@ function scaleTalmudTextSizes(ds: ProfessionalDesignSettings | undefined, f: num
   return next;
 }
 
-/** T14 — laid-out amudim, by settings + the amud's own text (bounded). */
-const amudLayoutCache = new Map<string, BookTypesetDocument>();
-function rememberAmudLayout(key: string, doc: BookTypesetDocument): void {
-  if (amudLayoutCache.size > 400) {
-    const oldest = amudLayoutCache.keys().next().value;
-    if (oldest !== undefined) amudLayoutCache.delete(oldest);
+/**
+ * T14 — laid-out amudim, by settings + the amud's own text.
+ * v0.10.55 — kept for the CURRENT design (and the one before it, so an
+ * undo is instant) only. Each design change used to add a full set of
+ * amudim under a new key while the old ones stayed (up to 400 per worker,
+ * several workers): a big tractate grew the app by about a gigabyte per
+ * change until Windows ran out of memory and the window went white.
+ * Keys are hashed — they used to hold the whole settings and text as
+ * strings.
+ */
+const AMUD_CACHE_DESIGNS = 2;
+const amudLayoutCache = new Map<string, Map<string, BookTypesetDocument>>();
+/** cyrb53 — a fast 53-bit string hash (as a base-36 string). */
+function hashKey(str: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  amudLayoutCache.set(key, structuredClone(doc));
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + ':' + str.length.toString(36);
+}
+/** the bucket of one design; using it makes it the newest */
+function amudCacheBucket(settingsHash: string): Map<string, BookTypesetDocument> {
+  let b = amudLayoutCache.get(settingsHash);
+  if (b) {
+    amudLayoutCache.delete(settingsHash);
+  } else {
+    b = new Map();
+    while (amudLayoutCache.size >= AMUD_CACHE_DESIGNS) {
+      const oldest = amudLayoutCache.keys().next().value;
+      if (oldest === undefined) break;
+      amudLayoutCache.delete(oldest);
+    }
+  }
+  amudLayoutCache.set(settingsHash, b);
+  return b;
+}
+function rememberAmudLayout(bucket: Map<string, BookTypesetDocument>, key: string, doc: BookTypesetDocument): void {
+  if (bucket.size > 600) {
+    const oldest = bucket.keys().next().value;
+    if (oldest !== undefined) bucket.delete(oldest);
+  }
+  bucket.set(key, structuredClone(doc));
 }
 /** Forget laid-out amudim (fonts changed: every measurement changes). */
 export function clearAmudLayoutCache(): void {
   amudLayoutCache.clear();
+}
+/** how many laid-out amudim are kept (for tests) */
+export function amudLayoutCacheStats(): { designs: number; amudim: number } {
+  let amudim = 0;
+  for (const b of amudLayoutCache.values()) amudim += b.size;
+  return { designs: amudLayoutCache.size, amudim };
 }
 /** Everything outside an amud's own text that changes its layout. */
 function amudCacheSettingsKey(input: PaginationInput, geometry: PageGeometry): string {
@@ -580,15 +625,16 @@ export class PaginationEngine {
           const subset = input.amudSubset ? new Set(input.amudSubset) : null;
           // T14 — an amud whose text and settings did not change is not
           // laid out again (an edit re-lays its own amud only).
-          const settingsKey = amudCacheSettingsKey(input, geometry);
+          const settingsKey = hashKey(amudCacheSettingsKey(input, geometry));
+          const cacheBucket = amudCacheBucket(settingsKey);
           amudim.forEach((g, gi) => {
             if (subset && !subset.has(g.key)) return;
             const ids = new Set(g.units.map(u => u.id));
             // recto / verso from the amud itself (amud א recto, ב verso),
             // so every amud lays out on its own — in any worker, any order
             const amudParity = (bodyIndexOfAmud(g.key) ?? gi) % 2;
-            const cacheKey = `${settingsKey}|${gi === 0 ? 'first' : ''}|${g.key}|${JSON.stringify(g.units)}|${JSON.stringify(effectiveRavLinks?.filter(l => ids.has(l.sourceUnitId) && ids.has(l.commentaryUnitId)) ?? [])}`;
-            const cached = amudLayoutCache.get(cacheKey);
+            const cacheKey = hashKey(`${gi === 0 ? 'first' : ''}|${g.key}|${JSON.stringify(g.units)}|${JSON.stringify(effectiveRavLinks?.filter(l => ids.has(l.sourceUnitId) && ids.has(l.commentaryUnitId)) ?? [])}`);
+            const cached = cacheBucket.get(cacheKey);
             if (cached) {
               const copy = structuredClone(cached);
               pages.push(...copy.pages);
@@ -632,7 +678,7 @@ export class PaginationEngine {
               pg.amudKey = g.key;
               pg.amudPageIdx = k;
             });
-            rememberAmudLayout(cacheKey, part);
+            rememberAmudLayout(cacheBucket, cacheKey, part);
             pages.push(...part.pages);
             if (!first) first = part;
           });

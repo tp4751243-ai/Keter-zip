@@ -1750,8 +1750,9 @@ export class ProjectPersistenceEngine {
    * Imports and validates a .keter.json project file
    */
   public static async importKeterProjectFile(file: File): Promise<ProjectSnapshot> {
-    const text = await file.text();
-    return this.deserializeKeterProject(text);
+    // v0.10.55 — a .keter is a ZIP archive (KETER_ARCHIVE_ZIP_V1); reading
+    // it as text made every saved book fail with "corrupt JSON" here.
+    return this.deserializeKeterArchive(file);
   }
 
   /**
