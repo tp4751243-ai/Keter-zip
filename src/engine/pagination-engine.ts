@@ -85,6 +85,7 @@ import {
 import { CustomLayoutBox, SemanticStyleRole } from '../types/design-settings';
 import { detectYiddish } from './yiddish-sefarim';
 import { extractOpeningWord, openingFrameGeometry } from './vilna-opening-frame';
+import { applyLineFill } from './line-fill';
 import { isTalmudFolio } from './sefer-type';
 import {
   marginalColumnGeometry,
@@ -329,7 +330,9 @@ export class PaginationEngine {
     try {
       // v0.10.49 — the book's footnote mark style (off unless set)
       return applyNoteNumbering(
-        this.uniqueLineIndices(this.paginateDocumentInner(input)),
+        // v0.10.54 — a column's short last line on a page, when its text
+        // goes on over the page, is spread to the full width
+        applyLineFill(this.uniqueLineIndices(this.paginateDocumentInner(input)), input.units, input.designSettings, input.layoutType),
         input.designSettings?.bookSpec as Record<string, unknown> | undefined
       );
     } finally {

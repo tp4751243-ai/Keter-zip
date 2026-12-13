@@ -102,7 +102,7 @@ The part below is generated from the code. Rewrite it with
 `npx tsx scripts/feature-catalog.ts`.
 
 <!-- generated:start -->
-### All feature strings (32)
+### All feature strings (33)
 
 #### Letters
 
@@ -127,6 +127,7 @@ The part below is generated from the code. Rewrite it with
 | `opening-words(count=1, scale=…, font=…, role=main_source)` | מילות פתיחה | המילים הראשונות של כל פסקה מודגשות, ואפשר גם גדולות יותר ובגופן אחר. | `count` = 1, `scale`, `font`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
 | `paragraph-space(before=…, after=…, role=main_source)` | רווח בין פסקאות | רווח לפני ואחרי כל פסקה בנקודות (שורה ריקה = מרחק שורה). | `before`, `after`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
 | `last-line(align=center, role=main_source)` | שורה אחרונה | יישור השורה האחרונה הקצרה של פסקה (ממורכזת תחת הפסקה). | `align` = center (right / center / justify), `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
+| `line-fill(on=true, min=0)` | מילוי שורה | השורה האחרונה של טור בעמוד, כשהטקסט ממשיך בעמוד הבא, נפרסת עד סוף השורה (כמו בגמרא ובמקראות גדולות). | `on` = true, `min` = 0 |
 
 #### Headings
 

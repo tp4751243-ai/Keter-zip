@@ -443,6 +443,8 @@ export interface TypesetLine {
   alignment?: 'justify' | 'right' | 'center' | 'left';
   paragraphAlignment?: 'justify' | 'right' | 'center' | 'left';
   lastLineAlignment?: 'right' | 'left' | 'center' | 'justify';
+  /** v0.10.54 — spread to the full width by line fill. */
+  lineFilled?: boolean;
   direction?: 'rtl' | 'ltr' | 'auto';
   leadingPt?: number;
   spaceBeforePt?: number;

@@ -1943,6 +1943,8 @@ export const EN_STRINGS: Record<string, string> = {
   // v0.10.50 — chalon as wide as the opening word
   'השאר מרכאות, סימני שאלה וקריאה ומקפים בגמרא': 'Keep quotes, question and exclamation marks and dashes in the Gemara (and dashes in Rashi / Tosafot)',
   'פיסוק בגמרא': 'Gemara punctuation',
+  'מילוי שורה': 'Line fill',
+  'שורה קצרה בסוף עמוד, כשהטקסט ממשיך, נפרסת עד סוף השורה (גמרא, מקראות גדולות)': 'A short line at the foot of a page, when the text goes on, is spread to the end of the line (Gemara, Mikraot Gedolot)',
   'גמ׳ / מתני׳ בגמרא — מודגש ומעט גדול': 'גמ׳ / מתני׳ in the Gemara — bold and slightly larger',
   'הדגשת גמ׳ / מתני׳': 'Bold גמ׳ / מתני׳',
   'חלון — כרוחב מילת הפתיחה (כמו בספרים)': 'Chalon — as wide as the opening word (as in the sefarim)',

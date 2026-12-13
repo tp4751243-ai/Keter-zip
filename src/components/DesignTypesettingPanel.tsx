@@ -3,6 +3,7 @@ import { FeatureStringsEditor } from './FeatureStringsEditor';
 import { BookSpecEditor } from './BookSpecEditor';
 import { TabSpecSettings } from './TabSpecSettings';
 import { SETTINGS_TABS, type SettingsTabId } from '../engine/settings-tabs';
+import { lineFillEnabled } from '../engine/line-fill';
 import {
   AlignCenter,
   AlignJustify,
@@ -980,6 +981,28 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
         {currentTab === 'paragraph' && (
           <div className="space-y-4">
             <Hint>{t("יישור ומרווחים קובעים איך הטקסט נראה בעמוד. ברוב הספרים מתאים יישור מלא ומרווח רגיל.")}</Hint>
+            {/* v0.10.54 — line fill */}
+            <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer">
+              <span className="text-[11px]">
+                <span className="font-semibold text-[var(--ui-text-primary)]">{t("מילוי שורה")}</span>
+                <span className="block text-[var(--ui-text-secondary)]">{t("שורה קצרה בסוף עמוד, כשהטקסט ממשיך, נפרסת עד סוף השורה (גמרא, מקראות גדולות)")}</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={lineFillEnabled(designSettings, designSettings.layoutType)}
+                onChange={e => {
+                  const next = {
+                    ...designSettings,
+                    pageLayout: {
+                      ...designSettings.pageLayout,
+                      lineFill: { ...(designSettings.pageLayout.lineFill ?? {}), enabled: e.target.checked },
+                    },
+                  };
+                  applyWithHardRuleGuard(next, t("מילוי שורה"));
+                }}
+                className="accent-[var(--ui-accent)]"
+              />
+            </label>
             {/* Paragraph Alignment */}
             <div>
               <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1.5">

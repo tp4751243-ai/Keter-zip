@@ -205,6 +205,8 @@ const page: CatalogSection = {
     e('pageLayout.marginTopPt', 'Top margin', 'שוליים עליונים', undefined, undefined, 'margins(top=…)'), e('pageLayout.marginBottomPt', 'Bottom margin', 'שוליים תחתונים', undefined, undefined, 'margins(bottom=…)'),
     e('pageLayout.marginInsidePt', 'Inside (gutter) margin', 'שוליים פנימיים', undefined, undefined, 'margins(inside=…)'), e('pageLayout.marginOutsidePt', 'Outside margin', 'שוליים חיצוניים', undefined, undefined, 'margins(outside=…)'),
     e('pageLayout.mirrorMargins', 'Mirrored margins (right / left pages)', 'שוליים במראה (עמוד ימני / שמאלי)'),
+    e('pageLayout.lineFill.enabled', 'Line fill: a short last line on a page, when the text goes on, is spread to the end of the line', 'מילוי שורה: שורה קצרה בסוף עמוד, כשהטקסט ממשיך, נפרסת עד סוף השורה', undefined, undefined, 'line-fill(on)'),
+    e('pageLayout.lineFill.minFillPercent', 'Line fill: only when the line is at least this full (%)', 'מילוי שורה: רק אם השורה מלאה לפחות (%)', undefined, undefined, 'line-fill(min=…)'),
     e('pageLayout.geometry.pageWidth', 'Page width (geometry)', 'רוחב הדף (גאומטריה)'), e('pageLayout.geometry.pageHeight', 'Page height (geometry)', 'גובה הדף (גאומטריה)'),
     e('pageLayout.geometry.marginTop', 'Top margin (geometry)', 'שוליים עליונים (גאומטריה)'), e('pageLayout.geometry.marginBottom', 'Bottom margin (geometry)', 'שוליים תחתונים (גאומטריה)'),
     e('pageLayout.geometry.marginInside', 'Inside margin (geometry)', 'שוליים פנימיים (גאומטריה)'), e('pageLayout.geometry.marginOutside', 'Outside margin (geometry)', 'שוליים חיצוניים (גאומטריה)'),

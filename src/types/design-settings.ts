@@ -224,6 +224,13 @@ export interface PageLayoutDesignSettings {
    * project saved before types existed: then rav_text counts as Talmud.
    */
   seferType?: 'talmud' | 'chumash' | 'mishnah' | 'halacha' | 'siddur' | 'yiddish' | 'prose';
+  /**
+   * v0.10.54 — line fill: the last line of a column on a page, when the
+   * text goes on over the page, is spread to the full width. Unset = on
+   * for Gemara (talmud) and Mikraot Gedolot (chumash) books, off for others.
+   * `minFillPercent`: fill only lines already at least this full (0 = always).
+   */
+  lineFill?: { enabled: boolean; minFillPercent?: number };
   // --- v0.5.0 Part C — Module 3 (Custom Layout Designer) -------------------
   // Present only when `layoutType === 'custom_layout'` (or when the user
   // saved boxes for another layout). Coordinates are percentages (0..100)

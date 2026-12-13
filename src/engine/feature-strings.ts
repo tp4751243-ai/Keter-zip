@@ -259,6 +259,15 @@ export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
     detect: s => { const a = para(s, 'main_source').lastLineAlignment; return a && a !== 'right' ? { align: a } : null; },
   },
 
+  {
+    id: 'line-fill', category: 'paragraph', labelHe: 'מילוי שורה', labelEn: 'Line fill',
+    descriptionHe: 'השורה האחרונה של טור בעמוד, כשהטקסט ממשיך בעמוד הבא, נפרסת עד סוף השורה (כמו בגמרא ובמקראות גדולות).',
+    params: [on, { key: 'min', type: 'number', default: 0, min: 0, max: 100, labelHe: 'רק אם השורה מלאה לפחות (%)', labelEn: 'Only when at least this full (%)' }],
+    apply: (s, p) => ({ ...s, pageLayout: { ...s.pageLayout, lineFill: { enabled: p.on !== false, minFillPercent: num(p.min) ?? 0 } } }),
+    remove: s => ({ ...s, pageLayout: { ...s.pageLayout, lineFill: { enabled: false } } }),
+    detect: s => { const lf = s.pageLayout?.lineFill; return lf?.enabled ? { on: true, min: lf.minFillPercent ?? 0 } : null; },
+  },
+
   // ── headings ──────────────────────────────────────────────────────────
   {
     id: 'center-title', category: 'headings', labelHe: 'כותרת ממורכזת', labelEn: 'Centred title',

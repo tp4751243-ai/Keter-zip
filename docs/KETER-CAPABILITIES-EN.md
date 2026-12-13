@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 870 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 873 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -9,8 +9,8 @@ The full list of what the software knows: 870 items in 50 sections. Written from
 3. Trained designs (presets / recipes) (27)
 4. Page engines (7)
 5. Paragraph types (content roles) (33)
-6. Feature strings (reusable on any book) (32)
-7. Page and margins (28)
+6. Feature strings (reusable on any book) (33)
+7. Page and margins (30)
 8. Letters (per paragraph type) (23)
 9. Paragraph (per paragraph type) (31)
 10. Text block spacing (7)
@@ -194,6 +194,7 @@ Every rule as a short string; trained sefer types are lists of these.
 | Opening words | `feature:opening-words` | `opening-words(count=1, scale=…, font=…, role=main_source)` | count=1, scale, font, role=main_source |
 | Space between paragraphs | `feature:paragraph-space` | `paragraph-space(before=…, after=…, role=main_source)` | before, after, role=main_source |
 | Last line | `feature:last-line` | `last-line(align=center, role=main_source)` | align=center, role=main_source |
+| Line fill | `feature:line-fill` | `line-fill(on=true, min=0)` | on=true, min=0 |
 | Centred title | `feature:center-title` | `center-title(role=chapter)` | role=chapter |
 | Heading style | `feature:heading-style` | `heading-style(role=heading, font=…, size=…, bold=…, color=…, align=…, before=…, after=…)` | role=heading, font, size, bold, color, align, before, after |
 | Columns | `feature:columns` | `columns(count=2, gap=…)` | count=2, gap |
@@ -229,6 +230,8 @@ Every rule as a short string; trained sefer types are lists of these.
 | Inside (gutter) margin | `pageLayout.marginInsidePt` | `margins(inside=…)` |
 | Outside margin | `pageLayout.marginOutsidePt` | `margins(outside=…)` |
 | Mirrored margins (right / left pages) | `pageLayout.mirrorMargins` |  |
+| Line fill: a short last line on a page, when the text goes on, is spread to the end of the line | `pageLayout.lineFill.enabled` | `line-fill(on)` |
+| Line fill: only when the line is at least this full (%) | `pageLayout.lineFill.minFillPercent` | `line-fill(min=…)` |
 | Page width (geometry) | `pageLayout.geometry.pageWidth` |  |
 | Page height (geometry) | `pageLayout.geometry.pageHeight` |  |
 | Top margin (geometry) | `pageLayout.geometry.marginTop` |  |
