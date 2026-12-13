@@ -26,6 +26,12 @@ import { DesignSettingsEngine } from './design-settings-engine';
  * measured from the line's start: the opening word(s) plus the (justified)
  * space after each. Line 2 of a 'chalon_opening_word' paragraph starts there.
  */
+/** v0.10.51 — גמ׳ / מתני׳ (with or without nikud) opening a Gemara/Mishnah section. */
+export function isSectionMarkerWord(token: string): boolean {
+  const bare = token.replace(/[\u0591-\u05C7]/g, '').replace(/[:.,;]+$/, '');
+  return /^(גמ|מתני)['׳]$/.test(bare);
+}
+
 export function openingWordsIndentPt(line: Pick<TypesetLine, 'words' | 'extraSpacePerWord' | 'isJustified'>, count: number): number {
   const k = Math.max(1, Math.floor(count));
   const extra = line.isJustified ? line.extraSpacePerWord || 0 : 0;
@@ -198,6 +204,13 @@ export class TypesetterEngine {
     const openingFace = paraStyle?.openingWordsFontFamily;
     const openingScale = paraStyle?.openingWordsScale ?? 1;
     let inOpening = true;
+    // v0.10.51 — a "dibbur" run inside the Gemara/Mishnah (Word marks גמ׳ /
+    // מתני׳ that way) is a section marker, not a commentary lemma: it keeps
+    // the text's own font and size and is set bold, unless the book turns
+    // that off (ravText.sectionMarkersBold = false). The same holds for a
+    // bare גמ׳ / מתני׳ word that Word did not mark at all.
+    const isCommentaryUnit = /comment/.test(String(unit.role)) || unit.role === 'dibbur_hamatchil';
+    const markersBold = this.designSettings?.ravText?.sectionMarkersBold !== false;
 
     // Punctuation typed after a space ("כב א) :") stays on its word —
     // it may never start a line on its own.
@@ -223,7 +236,7 @@ export class TypesetterEngine {
 
         let resolvedChar = undefined;
         if (this.designSettings) {
-          const effRole = run.isDibbur ? 'dibbur_hamatchil' : unit.role;
+          const effRole = run.isDibbur && isCommentaryUnit ? 'dibbur_hamatchil' : unit.role;
           resolvedChar = DesignSettingsEngine.resolveRoleAndUnitStyle(
             this.designSettings,
             effRole,
@@ -274,9 +287,21 @@ export class TypesetterEngine {
         if (runFontFamily) this.shaper.setFontFamily(runFontFamily);
         if (runFontSizePt) this.shaper.setFontSize(runFontSizePt);
 
-        const effectiveIsBold = (resolvedChar
-          ? Boolean(resolvedChar.isBold || (!run.isDibbur && run.isBold) || globalWordIndex < openingBold)
-          : Boolean(run.isBold || run.isDibbur)) || rules.bold.has(globalWordIndex);
+        const isSectionMarker = !isCommentaryUnit && (Boolean(run.isDibbur) || (globalWordIndex === 0 && isSectionMarkerWord(token)));
+        const effectiveIsBold = isSectionMarker
+          ? markersBold || Boolean(resolvedChar?.isBold) || rules.bold.has(globalWordIndex)
+          : (resolvedChar
+              ? Boolean(resolvedChar.isBold || (!run.isDibbur && run.isBold) || globalWordIndex < openingBold)
+              : Boolean(run.isBold || run.isDibbur)) || rules.bold.has(globalWordIndex);
+        if (isSectionMarker && markersBold) {
+          // slightly larger than the text, as in the printed Shas
+          const scale = Number(this.designSettings?.ravText?.sectionMarkerScale ?? 1.2);
+          const base = runFontSizePt ?? resolvedChar?.fontSizePt;
+          if (base && Number.isFinite(scale) && scale > 0 && Math.abs(scale - 1) > 0.001) {
+            runFontSizePt = Number((base * scale).toFixed(2));
+            this.shaper.setFontSize(runFontSizePt);
+          }
+        }
         if (inOpening && (!effectiveIsBold || globalWordIndex >= 8)) inOpening = false;
         // the opening face and size: the paragraph's first word(s) only
         // (Word's bold run after it stays bold, at the body size)
@@ -290,7 +315,7 @@ export class TypesetterEngine {
         const shaped = this.shaper.shapeWord(token, {
           isBold: effectiveIsBold,
           isItalic: Boolean(run.isItalic || resolvedChar?.isItalic),
-          isDibbur: Boolean(run.isDibbur),
+          isDibbur: Boolean(run.isDibbur) && isCommentaryUnit,
           unitId: unit.id,
           baselineShiftPt: resolvedChar?.baselineShiftPt,
         });
@@ -301,7 +326,9 @@ export class TypesetterEngine {
           shaped.linkId = `link-${unit.id}-${unit.linkedSourceId}`;
         }
         shaped.isBold = effectiveIsBold;
-        if (run.isDibbur) shaped.isDibbur = true;
+        if (run.isDibbur && isCommentaryUnit) shaped.isDibbur = true;
+        else if (isSectionMarker) shaped.isDibbur = false;
+        if (isSectionMarker && effectiveIsBold) shaped.isSectionMarker = true;
         if (run.isCitation) shaped.isCitation = true;
         if (run.isRemaGloss) shaped.isRemaGloss = true;
         if (run.isItalic || resolvedChar?.isItalic) shaped.isItalic = true;

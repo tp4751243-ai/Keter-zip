@@ -238,6 +238,8 @@ export interface ShapedWord {
   isItalic?: boolean;
   isUnderline?: boolean;
   isDibbur?: boolean;
+  /** v0.10.51 — גמ׳ / מתני׳ opening a Gemara or Mishnah section (set extra bold). */
+  isSectionMarker?: boolean;
   /** v0.9.8 Phase 2 — word comes from a citation span (slightly smaller). */
   isCitation?: boolean;
   /** v0.9.8 Phase 2 — word comes from a Rema gloss (Rashi script). */

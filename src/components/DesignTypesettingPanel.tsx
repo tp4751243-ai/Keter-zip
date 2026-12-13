@@ -3400,6 +3400,23 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               </label>
 
               <label className="flex items-center justify-between p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer">
+                <span>{t("גמ׳ / מתני׳ בגמרא — מודגש ומעט גדול")}</span>
+                <input
+                  type="checkbox"
+                  checked={designSettings.ravText.sectionMarkersBold !== false}
+                  onChange={e => {
+                    const next = DesignSettingsEngine.updateRavTextSettings(
+                      designSettings,
+                      { sectionMarkersBold: e.target.checked },
+                      'user'
+                    );
+                    applyWithHardRuleGuard(next, t("הדגשת גמ׳ / מתני׳"));
+                  }}
+                  className="accent-[var(--ui-accent)]"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer">
                 <span>{t("שמור מפרש באותו עמוד עם המקור המקושר")}</span>
                 <input
                   type="checkbox"

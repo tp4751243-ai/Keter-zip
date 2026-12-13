@@ -2408,16 +2408,24 @@ export class DynamicKneeEngine {
     }
 
     const hasDibburOnLine = lineWords.some(w => w.isDibbur);
-    let lineFontFamily = firstRealWord?.fontFamily;
-    let lineFontSizePt = firstRealWord?.fontSizePt;
-    let lineFontWeight = firstRealWord?.fontWeight;
-    let lineIsItalic = firstRealWord?.isItalic;
-    let lineIsUnderline = firstRealWord?.isUnderline;
-    let lineTextColor = firstRealWord?.textColor;
-    let lineTrackingEm = firstRealWord?.trackingEm;
-    let lineWordSpacingRatio = firstRealWord?.wordSpacingRatio;
-    let lineHorizontalScalePercent = firstRealWord?.horizontalScalePercent;
-    let lineBaselineShiftPt = firstRealWord?.baselineShiftPt;
+    // v0.10.51 — the line takes its font and height from its text, not
+    // from a dibbur (or גמ׳ marker) that opens it: a dibbur set in larger
+    // square letters made the whole Rashi/Tosafot line taller than the
+    // grid, and the next line then skipped a whole slot (a blank line).
+    const lineStyleWord =
+      lineWords.find(w => !w.isSpace && !w.isDibbur && !w.isSectionMarker && w.text.trim().length > 0) ??
+      // a line that is all dibbur: the role's own style (below) when there is one
+      (engine.getDesignSettings() && firstRealWord?.isDibbur ? undefined : firstRealWord);
+    let lineFontFamily = lineStyleWord?.fontFamily;
+    let lineFontSizePt = lineStyleWord?.fontSizePt;
+    let lineFontWeight = lineStyleWord?.fontWeight;
+    let lineIsItalic = lineStyleWord?.isItalic;
+    let lineIsUnderline = lineStyleWord?.isUnderline;
+    let lineTextColor = lineStyleWord?.textColor;
+    let lineTrackingEm = lineStyleWord?.trackingEm;
+    let lineWordSpacingRatio = lineStyleWord?.wordSpacingRatio;
+    let lineHorizontalScalePercent = lineStyleWord?.horizontalScalePercent;
+    let lineBaselineShiftPt = lineStyleWord?.baselineShiftPt;
     let lineParagraphAlignment: TypesetLine['paragraphAlignment'] = isJustified ? 'justify' : 'right';
     let firstLineIndentPt = 0;
     let hangingIndentPt = 0;

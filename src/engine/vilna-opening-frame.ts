@@ -53,7 +53,9 @@ export function extractOpeningWord(units: ContentUnit[], wordCount = 1): Extract
   const unit = units[idx];
   const tokens = unit.rawText.trim().split(/\s+/);
   let i = 0;
-  while (i < tokens.length && MARKER.test(tokens[i])) i++;
+  // v0.10.51 — test without nikud/teamim: Word's מַתְנִי׳ is still מתני׳
+  const bare = (t: string) => t.replace(/[\u0591-\u05C7]/g, '');
+  while (i < tokens.length && MARKER.test(bare(tokens[i]))) i++;
   const take = Math.max(1, Math.min(4, wordCount));
   const framed = tokens.slice(i, i + take);
   if (framed.length === 0) return null;

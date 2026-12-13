@@ -1064,6 +1064,10 @@ export interface RavTextDesignSettings {
   dibburBold: boolean;
   dibburHamatchilFontSizeDeltaPt: number;
   dibburScalePercent: number;
+  /** v0.10.51 — גמ׳ / מתני׳ in the Gemara set bold (default true; false keeps them as typed). */
+  sectionMarkersBold?: boolean;
+  /** v0.10.51 — their size against the Gemara text (default 1.2). */
+  sectionMarkerScale?: number;
   /**
    * v0.8.0 Part C (§7): centred decorative Michtav box above the Gemara
    * on the first Vilna page. Off by default (existing books unchanged);

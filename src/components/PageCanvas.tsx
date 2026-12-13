@@ -2528,7 +2528,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   isBoldWord ? 'font-bold text-[#121214]' : ''
                 } ${
                   word.isDibbur
-                    ? 'font-extrabold text-[#121214] underline decoration-[#A39B8B]/70 decoration-1 underline-offset-3'
+                    ? 'font-extrabold text-[#121214]'
                     : ''
                 }`}
               >

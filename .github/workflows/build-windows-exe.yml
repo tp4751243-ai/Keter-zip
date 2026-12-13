@@ -75,6 +75,8 @@ jobs:
         run: npx tsx scripts/training/overlap-audit.ts
       - name: Talmud amud pages (each דף heading starts a page; Vilna page shape)
         run: npx tsx scripts/training/amud-page-test.ts
+      - name: Vilna Rashi / Tosafot run on, dibbur not underlined, גמ׳ bold, no מתני׳ in the box
+        run: npx tsx scripts/training/vilna-commentary-test.ts
       - name: Mikraot Gedolot page rules (Devarim 1–2)
         run: npx tsx scripts/training/chumash-harness.ts deuteronomy --no-render --min-score 100
       - name: Brace-tagged prose sefer (Mesilat Yesharim, two columns)
