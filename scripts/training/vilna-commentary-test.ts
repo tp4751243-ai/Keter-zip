@@ -49,7 +49,8 @@ let order = 0;
 const add = (file: number, role: ContentRole, text: string, textRuns?: TextRun[]) =>
   units.push({ id: `u${order}`, role, rawText: text, textRuns, styleName: role, order: order++, hierarchyLevel: 0, importFileIndex: file } as ContentUnit);
 const dibburRuns = (t: string): TextRun[] | undefined => {
-  const i = t.indexOf(' - ');
+  const m = / [-–] /.exec(t);
+  const i = m ? m.index : -1;
   if (i <= 0 || i > 60) return undefined;
   return [{ text: t.slice(0, i), isBold: true, isDibbur: true }, { text: t.slice(i), isBold: false, isDibbur: false }];
 };
@@ -74,7 +75,12 @@ for (const [file, title, role, key] of files) {
         // section opens with a גְּמָ׳ run marked as a dibbur
         if (gemaraSeg === 1) add(file, role, `מַתְנִי׳ ${t}`, [{ text: 'מַתְנִי׳ ' }, { text: t }]);
         else if (gemaraSeg === 4) add(file, role, `גְּמָ׳ ${t}`, [{ text: 'גְּמָ׳', isBold: true, isDibbur: true }, { text: ` ${t}` }]);
-        else add(file, role, t);
+        else if (gemaraSeg === 2 || gemaraSeg === 3) {
+          // modern punctuation as a Word file has it
+          const w = t.split(' ');
+          const p = `״${w[0]}״ – ב״${w[1]} ${w.slice(2, -1).join(' ')} ר״ה ${w[w.length - 1]}${gemaraSeg === 2 ? '?!' : '!'}`;
+          add(file, role, p);
+        } else add(file, role, t);
       } else add(file, role, t, dibburRuns(t));
     }
   }
@@ -130,6 +136,19 @@ const g2 = gemWord(run(off));
 check(!!g2 && !g2.w.isBold, '… unless the book turns that off');
 const box = (doc.pages[0] as any).openingWordBox?.text ?? '';
 check(box.length > 0 && !/מתני/.test(box.replace(/[֑-ׇ]/g, '')), `the page's opening box holds the word after מתני׳ ("${box}")`);
+
+// v0.10.52 — no modern punctuation in the Gemara (unless allowed)
+const gemaraText = (d: typeof doc) => d.pages.flatMap(p => p.sourceLines).filter(l => l.role === 'main_source').flatMap(l => l.words.filter(w => !w.isSpace).map(w => w.text));
+const wordsIn = gemaraText(doc);
+const modern = wordsIn.filter(w => /[?!–—]|^-$|^[״"“”]|[״"“”]$|[״"](?:[\u0591-\u05C7]*[\u05D0-\u05EA]){2}/.test(w));
+const sourceHas = units.some(u => u.role === 'main_source' && /[?!–—״"]/.test(u.rawText));
+check(sourceHas && wordsIn.length > 200 && modern.length === 0, `the Gemara is set without quotes, ? ! or dashes (${modern.length} left: ${modern.slice(0, 5).join(' ')})`);
+check(wordsIn.some(w => /\S״\S|\S"\S/.test(w)) || !units.some(u => u.role === 'main_source' && /[א-ת]["״][א-ת]/.test(u.rawText)), '… while abbreviations keep their gershayim (ר״ה)');
+const allow = applyRecipeToSettingsById('vilna-shas', DesignSettingsEngine.createDefaultSettings({ layoutType: 'rav_text' }));
+allow.ravText = { ...(allow.ravText as any), allowModernPunctuation: true };
+check(gemaraText(run(allow)).some(w => /[?!–—״"]/.test(w)), '… and the setting keeps them');
+const rashiDash = doc.pages.flatMap(p => p.rashiLines).some(l => l.words.some(w => /[-–]/.test(w.text)));
+check(rashiDash, 'Rashi / Tosafot are not touched');
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

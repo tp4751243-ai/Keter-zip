@@ -20,6 +20,7 @@ import {
 } from './typesetting-rules-engine';
 import { ParagraphStyleSettings, ProfessionalDesignSettings } from '../types/design-settings';
 import { DesignSettingsEngine } from './design-settings-engine';
+import { isTalmudFolio } from './sefer-type';
 
 /**
  * v0.10.50 — where the (k+1)-th word of a laid-out first line starts,
@@ -132,7 +133,7 @@ export function computeParagraphLineIndents(
 
 import { TEAMIM_FALLBACK_FONT, fontLacksTeamim, wordHasTeamim } from './font-analyzer';
 import { optimalBreaks, applyGlyphStretch } from './line-breaker';
-import { applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah } from './sefer-text-rules';
+import { stripModernPunctuation, applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah } from './sefer-text-rules';
 
 export class TypesetterEngine {
   private shaper: HarfBuzzShaperEngine;
@@ -214,10 +215,18 @@ export class TypesetterEngine {
 
     // Punctuation typed after a space ("כב א) :") stays on its word —
     // it may never start a line on its own.
+    // v0.10.52 — the Gemara text of a Talmud book is set without modern
+    // punctuation (quotes, ?, !, dashes) unless the book allows it.
+    const stripPunct =
+      unit.role === 'main_source' &&
+      !!this.designSettings &&
+      isTalmudFolio(this.designSettings, this.designSettings.layoutType) &&
+      this.designSettings.ravText?.allowModernPunctuation !== true;
     const runTokens = runs.map(run =>
       run.text
         .trim()
         .split(/\s+/)
+        .map(t => (stripPunct ? stripModernPunctuation(t) : t))
         .filter(Boolean)
         .reduce<string[]>((acc, t) => {
           if (acc.length > 0 && /^[:;,.!?׃\u05C3\u05C0)\]״"']+$/.test(t)) acc[acc.length - 1] += t;

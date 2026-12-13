@@ -3417,6 +3417,23 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               </label>
 
               <label className="flex items-center justify-between p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer">
+                <span>{t("השאר מרכאות, סימני שאלה וקריאה ומקפים בגמרא")}</span>
+                <input
+                  type="checkbox"
+                  checked={designSettings.ravText.allowModernPunctuation === true}
+                  onChange={e => {
+                    const next = DesignSettingsEngine.updateRavTextSettings(
+                      designSettings,
+                      { allowModernPunctuation: e.target.checked },
+                      'user'
+                    );
+                    applyWithHardRuleGuard(next, t("פיסוק בגמרא"));
+                  }}
+                  className="accent-[var(--ui-accent)]"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer">
                 <span>{t("שמור מפרש באותו עמוד עם המקור המקושר")}</span>
                 <input
                   type="checkbox"

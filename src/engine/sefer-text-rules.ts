@@ -198,3 +198,37 @@ export function noteNumberingActive(spec: Record<string, unknown> | undefined): 
   const b = spec['anchor.brackets'];
   return (typeof f === 'string' && f !== '' && f !== 'ספרות') || (typeof r === 'string' && r !== '' && r !== 'ללא') || (typeof b === 'string' && b !== '' && b !== 'ללא');
 }
+
+/**
+ * v0.10.52 — the printed Gemara has no modern punctuation: no quotation
+ * marks, no question or exclamation marks and no dashes. Strip them from
+ * one word for the page (the Word file is never changed):
+ *   - quotation marks (״ " “ ” „) at the word's edges or opening a
+ *     quotation after a prefix (בִּ״נְגִיפָה); the gershayim of an
+ *     abbreviation (ר״ה, אע״ג) stay;
+ *   - ? and ! wherever they are;
+ *   - dashes (– — and a free-standing -); the maqaf ־ stays, and so do
+ *     the geresh ׳ / ' of גמ׳, כו׳, and the period, comma, colon and
+ *     semicolon.
+ * Returns '' when nothing of the word is left (a lone "–").
+ */
+export function stripModernPunctuation(token: string): string {
+  const QUOTE = '״"“”„';
+  let t = token.replace(/[?!؟‽]/g, '').replace(/[–—]/g, '');
+  const isLetter = (c: string) => /[א-ת֑-ׇA-Za-z0-9]/.test(c);
+  // leading: quotes and hyphens before the first letter
+  let a = 0;
+  while (a < t.length && !isLetter(t[a])) a++;
+  const lead = t.slice(0, a).replace(new RegExp(`[${QUOTE}\\-]`, 'g'), '');
+  t = lead + t.slice(a);
+  // trailing: quotes and hyphens after the last letter (geresh kept)
+  let b = t.length;
+  while (b > 0 && !isLetter(t[b - 1])) b--;
+  const tail = t.slice(b).replace(new RegExp(`[${QUOTE}\\-]`, 'g'), '');
+  t = t.slice(0, b) + tail;
+  // inside the word: an abbreviation's gershayim stand before its LAST
+  // letter (ר״ה, אע״ג); a quote with two or more letters after it opens a
+  // quotation after a prefix (בִּ״נְגִיפָה → בִּנְגִיפָה)
+  t = t.replace(new RegExp(`[${QUOTE}](?=(?:[\u0591-\u05C7]*[\u05D0-\u05EA]){2})`, 'g'), '');
+  return /[א-תA-Za-z0-9]/.test(t) ? t : t.replace(/[^.,:;׃]/g, '');
+}

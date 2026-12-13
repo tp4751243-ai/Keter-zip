@@ -1068,6 +1068,8 @@ export interface RavTextDesignSettings {
   sectionMarkersBold?: boolean;
   /** v0.10.51 — their size against the Gemara text (default 1.2). */
   sectionMarkerScale?: number;
+  /** v0.10.52 — keep quotes, ? ! and dashes in the Gemara text (default false: removed, as in the printed Shas). */
+  allowModernPunctuation?: boolean;
   /**
    * v0.8.0 Part C (§7): centred decorative Michtav box above the Gemara
    * on the first Vilna page. Off by default (existing books unchanged);
