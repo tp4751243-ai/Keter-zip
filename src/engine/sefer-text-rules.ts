@@ -232,3 +232,9 @@ export function stripModernPunctuation(token: string): string {
   t = t.replace(new RegExp(`[${QUOTE}](?=(?:[\u0591-\u05C7]*[\u05D0-\u05EA]){2})`, 'g'), '');
   return /[א-תA-Za-z0-9]/.test(t) ? t : t.replace(/[^.,:;׃]/g, '');
 }
+
+/** v0.10.53 — dashes only (– — and a free-standing or edge -), for Rashi and Tosafot. */
+export function stripDashesOnly(token: string): string {
+  const t = token.replace(/[–—]/g, '').replace(/^-+|-+$/g, '');
+  return /[^\s.,:;׃]/.test(t) ? t : t.replace(/[^.,:;׃]/g, '');
+}

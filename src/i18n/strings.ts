@@ -1941,7 +1941,7 @@ export const EN_STRINGS: Record<string, string> = {
   'חזרה לסוג הספר': 'Back to the book type',
   'שלב 2: שם הספר וקבצי מקור (.docx)': 'Step 2: book name and source files (.docx)',
   // v0.10.50 — chalon as wide as the opening word
-  'השאר מרכאות, סימני שאלה וקריאה ומקפים בגמרא': 'Keep quotes, question and exclamation marks and dashes in the Gemara',
+  'השאר מרכאות, סימני שאלה וקריאה ומקפים בגמרא': 'Keep quotes, question and exclamation marks and dashes in the Gemara (and dashes in Rashi / Tosafot)',
   'פיסוק בגמרא': 'Gemara punctuation',
   'גמ׳ / מתני׳ בגמרא — מודגש ומעט גדול': 'גמ׳ / מתני׳ in the Gemara — bold and slightly larger',
   'הדגשת גמ׳ / מתני׳': 'Bold גמ׳ / מתני׳',

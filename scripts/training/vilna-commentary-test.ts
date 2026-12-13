@@ -147,8 +147,10 @@ check(wordsIn.some(w => /\S״\S|\S"\S/.test(w)) || !units.some(u => u.role === '
 const allow = applyRecipeToSettingsById('vilna-shas', DesignSettingsEngine.createDefaultSettings({ layoutType: 'rav_text' }));
 allow.ravText = { ...(allow.ravText as any), allowModernPunctuation: true };
 check(gemaraText(run(allow)).some(w => /[?!–—״"]/.test(w)), '… and the setting keeps them');
-const rashiDash = doc.pages.flatMap(p => p.rashiLines).some(l => l.words.some(w => /[-–]/.test(w.text)));
-check(rashiDash, 'Rashi / Tosafot are not touched');
+const comWords = (d: typeof doc) => d.pages.flatMap(p => [...p.rashiLines, ...p.tosafotLines]).flatMap(l => l.words.filter(w => !w.isSpace).map(w => w.text));
+const withDash = comWords(doc).filter(w => /[–—]|^-|-$/.test(w));
+check(units.some(u => /comment/.test(u.role) && / [-–] /.test(u.rawText)) && withDash.length === 0, `Rashi / Tosafot lose their dashes, the one after the dibbur too (${withDash.length} left)`);
+check(comWords(run(allow)).some(w => /[–-]/.test(w)), '… and the same setting keeps them');
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

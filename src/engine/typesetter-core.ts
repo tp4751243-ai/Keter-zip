@@ -133,7 +133,7 @@ export function computeParagraphLineIndents(
 
 import { TEAMIM_FALLBACK_FONT, fontLacksTeamim, wordHasTeamim } from './font-analyzer';
 import { optimalBreaks, applyGlyphStretch } from './line-breaker';
-import { stripModernPunctuation, applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah } from './sefer-text-rules';
+import { stripModernPunctuation, stripDashesOnly, applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah } from './sefer-text-rules';
 
 export class TypesetterEngine {
   private shaper: HarfBuzzShaperEngine;
@@ -217,16 +217,19 @@ export class TypesetterEngine {
     // it may never start a line on its own.
     // v0.10.52 — the Gemara text of a Talmud book is set without modern
     // punctuation (quotes, ?, !, dashes) unless the book allows it.
-    const stripPunct =
-      unit.role === 'main_source' &&
+    // v0.10.53 — Rashi and Tosafot lose their dashes (the one after the
+    // dibbur too): the square-letter dibbur already marks where it ends.
+    const talmudPlain =
       !!this.designSettings &&
       isTalmudFolio(this.designSettings, this.designSettings.layoutType) &&
       this.designSettings.ravText?.allowModernPunctuation !== true;
+    const stripPunct = talmudPlain && unit.role === 'main_source';
+    const stripDashes = talmudPlain && /comment/.test(String(unit.role));
     const runTokens = runs.map(run =>
       run.text
         .trim()
         .split(/\s+/)
-        .map(t => (stripPunct ? stripModernPunctuation(t) : t))
+        .map(t => (stripPunct ? stripModernPunctuation(t) : stripDashes ? stripDashesOnly(t) : t))
         .filter(Boolean)
         .reduce<string[]>((acc, t) => {
           if (acc.length > 0 && /^[:;,.!?׃\u05C3\u05C0)\]״"']+$/.test(t)) acc[acc.length - 1] += t;
