@@ -124,6 +124,50 @@ try {
 }
 `,
   );
-  console.log(`[protect] main: V8 bytecode for ${target} (${fs.statSync(path.join(OUT, 'main.jsc')).size} bytes)`);
+  const jsc = fs.readFileSync(path.join(OUT, 'main.jsc'));
+  console.log(
+    `[protect] main: V8 bytecode for ${target} (${jsc.length} bytes; header ${jsc.subarray(0, 16).toString('hex')}; ` +
+      `source hash field ${jsc.readUInt32LE(8)}, obfuscated JS ${mainJs.length} chars)`,
+  );
+  // Prove it loads: run the real loader + bytecode in an Electron main
+  // process (the unpackaged one from node_modules) with the self-test,
+  // against the dist/ built a moment ago. If the bytecode cannot be loaded
+  // on this machine, ship the obfuscated JS instead of a broken installer.
+  const check = await selfTestFromSource();
+  if (check.ok) {
+    console.log('[protect] main: bytecode loads and the self-test passes');
+  } else {
+    const msg = `V8 bytecode did not load on ${host} (${check.why}) — shipping the obfuscated main.js instead`;
+    console.warn(`[protect] WARNING ${msg}`);
+    if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Main process bytecode::${msg}`);
+    fs.rmSync(path.join(OUT, 'main.jsc'), { force: true });
+    fs.writeFileSync(path.join(OUT, 'main.cjs'), mainJs);
+  }
+}
+
+async function selfTestFromSource() {
+  const os = await import('node:os');
+  const { spawn } = await import('node:child_process');
+  const log = path.join(os.tmpdir(), 'keter-self-test.log');
+  fs.rmSync(log, { force: true });
+  if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) return { ok: false, why: 'dist/index.html missing — build the renderer first' };
+  return new Promise(resolve => {
+    const args = [path.join(OUT, 'main.cjs'), '--keter-self-test', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
+    const env = { ...process.env };
+    delete env.KETER_DEV;
+    delete env.ELECTRON_RUN_AS_NODE;
+    const child = spawn(require('electron'), args, { stdio: 'ignore', env });
+    const timer = setTimeout(() => {
+      child.kill();
+      finish('timeout');
+    }, 120000);
+    const finish = code => {
+      clearTimeout(timer);
+      const text = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '';
+      resolve(code === 0 ? { ok: true } : { ok: false, why: `exit ${code}; ${text.split('\n').slice(0, 3).join(' | ').slice(0, 600)}` });
+    };
+    child.on('exit', code => finish(code));
+    child.on('error', err => finish(`spawn error ${err.message}`));
+  });
 }
 console.log('[protect] preload: obfuscated JS');
