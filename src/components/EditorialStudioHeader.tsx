@@ -27,6 +27,9 @@ import {
   HelpCircle,
   LayoutTemplate,
   Lock,
+  XCircle,
+  RefreshCw,
+  LogOut,
 } from 'lucide-react';
 import { BookLayoutType, ContentUnit, RavTextLink } from '../types/typesetter';
 import { UiLanguage, useLanguage } from '../i18n/LanguageContext';
@@ -84,6 +87,11 @@ interface EditorialStudioHeaderProps {
   uiLang: UiLanguage;
   onToggleUiLang: () => void;
   onOpenGeminiKey: () => void;
+  /** v0.10.57 — File actions in the More menu */
+  onSaveProjectAs?: () => void;
+  onCloseProject?: () => void;
+  onExitApp?: () => void;
+  onCheckForUpdates?: () => void;
   // v0.6.0 Part A (§10) — open the title-page tab. Optional: the button
   // hides when the parent does not provide it.
   onOpenTitlePage?: () => void;
@@ -158,6 +166,10 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   uiLang,
   onToggleUiLang,
   onOpenGeminiKey,
+  onSaveProjectAs,
+  onCloseProject,
+  onExitApp,
+  onCheckForUpdates,
   onOpenTitlePage,
   onImportSecondaryDocument,
   secondaryImportUnits,
@@ -660,7 +672,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
               onClick={() => onWorkModeChange('export')}
               disabled={isExportingPdf}
               className="px-3 py-1.5 rounded-md bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 shadow-2xs transition-colors"
-              title={t('עבור למסך הייצוא והפקת הקובץ לדפוס (PDF / InDesign)')}
+              title={t('עבור למסך הייצוא והפקת הקובץ (PDF / Word)')}
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t('ייצוא לדפוס')}</span>
@@ -686,6 +698,60 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
 
           {openMenu === 'more' && (
             <div className="absolute inset-e-0 mt-1.5 w-64 bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg shadow-[var(--ui-floating-shadow)] py-1.5 z-50 text-xs">
+              {onSaveProjectAs && (
+                <button
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onSaveProjectAs();
+                  }}
+                  className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
+                  title={t('שמירת הספר לקובץ חדש (Ctrl+Shift+S)')}
+                >
+                  <Save className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
+                  <span>{t('שמירה בשם…')}</span>
+                </button>
+              )}
+              {onCloseProject && (
+                <button
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onCloseProject();
+                  }}
+                  className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
+                  title={t('סגירת הספר הפתוח; אם יש שינויים שלא נשמרו — אפשר לבחור לא לשמור')}
+                >
+                  <XCircle className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
+                  <span>{t('סגירת הספר בלי לשמור')}</span>
+                </button>
+              )}
+              {onCheckForUpdates && (
+                <button
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onCheckForUpdates();
+                  }}
+                  className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
+                  title={t('בדיקה אם יש גרסה חדשה של כתר, והתקנה מתוך התוכנה')}
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
+                  <span>{t('בדיקת עדכונים')}</span>
+                </button>
+              )}
+              {onExitApp && (
+                <button
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onExitApp();
+                  }}
+                  className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
+                  title={t('סגירת התוכנה')}
+                >
+                  <LogOut className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
+                  <span>{t('יציאה')}</span>
+                </button>
+              )}
+              <div className="my-1 border-t border-[var(--ui-border)]" />
+
               <button
                 onClick={() => {
                   setOpenMenu(null);

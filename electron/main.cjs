@@ -14,7 +14,7 @@
  * this file to V8 bytecode — see scripts/protect/. This source file stays
  * as it is; `electron .` runs it directly.
  */
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, shell } = require('electron');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
@@ -148,10 +148,115 @@ function createWindow() {
 
   if (selfTest) runSelfTest(mainWindow);
 
+  // Closing the window: the page decides (unsaved changes → its own
+  // Save / Don't save / Cancel dialog). Before v0.10.57 the page blocked
+  // the close with `beforeunload`, which Electron honours SILENTLY — the X
+  // button did nothing and the app had to be killed from Task Manager.
+  // If the page does not answer within a few seconds (busy or hung), the
+  // window closes anyway: the app must always be closable.
+  mainWindow.on('close', e => {
+    if (allowWindowClose || selfTest) return;
+    e.preventDefault();
+    if (closeRequestPending) return;
+    closeRequestPending = true;
+    try {
+      mainWindow.webContents.send('keter:close-requested');
+    } catch {
+      forceCloseWindow();
+      return;
+    }
+    clearTimeout(closeAnswerTimer);
+    closeAnswerTimer = setTimeout(forceCloseWindow, 4000);
+  });
+  // A `beforeunload` that still blocks must never trap the user.
+  mainWindow.webContents.on('will-prevent-unload', e => e.preventDefault());
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
+
+let allowWindowClose = false;
+let closeRequestPending = false;
+let closeAnswerTimer = null;
+function forceCloseWindow() {
+  clearTimeout(closeAnswerTimer);
+  allowWindowClose = true;
+  closeRequestPending = false;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+}
+
+// The page's answer to 'keter:close-requested':
+//   'close'   — close now (saved, or the user chose not to save)
+//   'pending' — the page is asking the user; wait (no timeout)
+//   'cancel'  — the user chose to keep working
+ipcMain.on('keter:close-reply', (event, answer) => {
+  if (!trustedSender(event)) return;
+  if (answer === 'close') return forceCloseWindow();
+  if (answer === 'pending') return clearTimeout(closeAnswerTimer);
+  if (answer === 'cancel') {
+    clearTimeout(closeAnswerTimer);
+    closeRequestPending = false;
+  }
+});
+// File > Exit from the page: the same path as the X button.
+ipcMain.on('keter:request-quit', event => {
+  if (!trustedSender(event) || !mainWindow) return;
+  mainWindow.close();
+});
+
+// --- The open project's file (Ctrl+S saves to it without a dialog) ---------
+// The path stays here in the main process: the page only learns the file
+// NAME, and can only write to the file the user picked in a dialog.
+let currentProjectPath = null;
+const KETER_FILTERS = [{ name: 'Keter project', extensions: ['keter'] }];
+
+ipcMain.handle('keter:project-save-as', async (event, options) => {
+  if (!trustedSender(event) || !mainWindow) return { canceled: true };
+  const { defaultName, data } = options && typeof options === 'object' ? options : {};
+  if (typeof data !== 'string' || data.length > MAX_SAVE_CHARS) return { canceled: true };
+  const name = isShortString(defaultName, 200) ? defaultName : 'project.keter';
+  const result = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: currentProjectPath ? path.join(path.dirname(currentProjectPath), name) : name,
+    filters: KETER_FILTERS,
+  });
+  if (result.canceled || !result.filePath) return { canceled: true };
+  const filePath = /\.keter$/i.test(result.filePath) ? result.filePath : `${result.filePath}.keter`;
+  await fs.writeFile(filePath, Buffer.from(data, 'base64'));
+  currentProjectPath = filePath;
+  return { canceled: false, name: path.basename(filePath) };
+});
+
+ipcMain.handle('keter:project-save', async (event, options) => {
+  if (!trustedSender(event)) return { saved: false };
+  const data = options && typeof options === 'object' ? options.data : undefined;
+  if (!currentProjectPath || typeof data !== 'string' || data.length > MAX_SAVE_CHARS) return { saved: false };
+  // write next to the file, then replace it: a failed write never leaves
+  // a half-written project behind
+  const tmp = `${currentProjectPath}.saving`;
+  await fs.writeFile(tmp, Buffer.from(data, 'base64'));
+  await fs.rename(tmp, currentProjectPath);
+  return { saved: true, name: path.basename(currentProjectPath) };
+});
+
+ipcMain.handle('keter:project-open', async event => {
+  if (!trustedSender(event) || !mainWindow) return { canceled: true };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    filters: [{ name: 'Keter project', extensions: ['keter', 'json'] }],
+  });
+  if (result.canceled || !result.filePaths[0]) return { canceled: true };
+  const filePath = result.filePaths[0];
+  const data = await fs.readFile(filePath);
+  currentProjectPath = /\.keter$/i.test(filePath) ? filePath : null; // a .json is "save as" next time
+  return { canceled: false, name: path.basename(filePath), data: data.toString('base64') };
+});
+
+ipcMain.handle('keter:project-forget', async event => {
+  if (!trustedSender(event)) return false;
+  currentProjectPath = null;
+  return true;
+});
 
 // --- File dialogs / saving (used by the app through window.keterDesktop) ---
 
@@ -416,6 +521,116 @@ if (selfTest) {
     app.exit(5);
   });
 }
+
+// --- Updates from GitHub Releases (v0.10.57) --------------------------------
+// The app asks GitHub for the latest release of its repository, shows its
+// notes, and on request downloads the installer, checks it against the
+// release's SHA512SUMS.txt, and runs it silently; the installer restarts
+// Keter on the new version (--force-run). Only assets of this repository's
+// releases on github.com are ever downloaded.
+const UPDATE_REPO = 'tp4751243-ai/Keter-zip';
+const RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+const ASSET_PREFIX = `https://github.com/${UPDATE_REPO}/releases/download/`;
+let latestRelease = null;
+
+function versionParts(v) {
+  return String(v || '')
+    .replace(/^v/i, '')
+    .split(/[.-]/)
+    .slice(0, 3)
+    .map(n => parseInt(n, 10) || 0);
+}
+function isNewer(a, b) {
+  const x = versionParts(a);
+  const y = versionParts(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+ipcMain.handle('keter:app-version', event => (trustedSender(event) ? app.getVersion() : ''));
+
+ipcMain.handle('keter:check-update', async event => {
+  const current = app.getVersion();
+  const empty = { current, latest: null, available: false, notes: '', url: null, publishedAt: null };
+  if (!trustedSender(event)) return empty;
+  try {
+    const res = await net.fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Keter-Typesetter-Updater' } });
+    if (!res.ok) return { ...empty, error: `GitHub ${res.status}` };
+    const rel = await res.json();
+    const latest = String(rel.tag_name || '').replace(/^v/i, '');
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const installer = assets.find(a => /\.exe$/i.test(a.name) && /setup/i.test(a.name));
+    const sums = assets.find(a => a.name === 'SHA512SUMS.txt');
+    latestRelease =
+      installer && typeof installer.browser_download_url === 'string' && installer.browser_download_url.startsWith(ASSET_PREFIX)
+        ? { version: latest, installer, sums }
+        : null;
+    return {
+      current,
+      latest,
+      available: !!latestRelease && process.platform === 'win32' && isNewer(latest, current),
+      notes: String(rel.body || '').slice(0, 20000),
+      url: typeof rel.html_url === 'string' ? rel.html_url : null,
+      publishedAt: rel.published_at || null,
+    };
+  } catch (err) {
+    return { ...empty, error: String(err && err.message ? err.message : err) };
+  }
+});
+
+ipcMain.handle('keter:install-update', async event => {
+  if (!trustedSender(event) || !mainWindow) return { started: false, error: 'not allowed' };
+  if (process.platform !== 'win32') return { started: false, error: 'updates install on Windows only' };
+  const rel = latestRelease;
+  if (!rel || !isNewer(rel.version, app.getVersion())) return { started: false, error: 'no newer version' };
+  const send = p => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send('keter:update-progress', p);
+  try {
+    const crypto = require('node:crypto');
+    const target = path.join(os.tmpdir(), `Keter-Typesetter-Setup-${rel.version}.exe`);
+    const res = await net.fetch(rel.installer.browser_download_url, { headers: { 'User-Agent': 'Keter-Typesetter-Updater' } });
+    if (!res.ok || !res.body) throw new Error(`download failed (${res.status})`);
+    const total = Number(res.headers.get('content-length')) || rel.installer.size || 0;
+    const hash = crypto.createHash('sha512');
+    const out = require('node:fs').createWriteStream(target);
+    let got = 0;
+    let lastPct = -1;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      hash.update(value);
+      if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+      const pct = total ? Math.floor((got / total) * 100) : 0;
+      if (pct !== lastPct) {
+        lastPct = pct;
+        send({ stage: 'downloading', percent: pct });
+      }
+    }
+    await new Promise((resolve, reject) => out.end(err => (err ? reject(err) : resolve())));
+    if (rel.sums && typeof rel.sums.browser_download_url === 'string' && rel.sums.browser_download_url.startsWith(ASSET_PREFIX)) {
+      const sumsRes = await net.fetch(rel.sums.browser_download_url, { headers: { 'User-Agent': 'Keter-Typesetter-Updater' } });
+      const text = sumsRes.ok ? await sumsRes.text() : '';
+      const digest = hash.digest('hex');
+      if (!text.toLowerCase().includes(digest)) throw new Error('the downloaded installer does not match the release checksum');
+    } else {
+      throw new Error('the release has no SHA512SUMS.txt — not installing an unverified file');
+    }
+    send({ stage: 'ready' });
+    // silent install into the same folder, then the installer starts Keter
+    const { spawn } = require('node:child_process');
+    spawn(target, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => {
+      allowWindowClose = true;
+      app.quit();
+    }, 800);
+    return { started: true };
+  } catch (err) {
+    const message = String(err && err.message ? err.message : err);
+    send({ stage: 'error', message });
+    return { started: false, error: message };
+  }
+});
 
 app.whenReady().then(() => {
   selfLog('app ready');

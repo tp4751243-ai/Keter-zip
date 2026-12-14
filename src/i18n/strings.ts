@@ -906,7 +906,7 @@ export const EN_STRINGS: Record<string, string> = {
 "עיצוב העמוד": "Page design",
 "עוזר AI — כתבו בעברית מה לשנות בעמוד": "AI assistant — write in Hebrew what to change on the page",
 "בחרו איך הספר מסודר": "Choose how the book is arranged",
-"עבור למסך הייצוא והפקת הקובץ לדפוס (PDF / InDesign)": "Go to the export screen and create the print file (PDF / InDesign)",
+"עבור למסך הייצוא והפקת הקובץ (PDF / Word)": "Go to the export screen and create the file (PDF / Word)",
 "חפשו מילה בספר והחליפו אותה": "Find a word in the book and replace it",
 "בדקו שגיאות כתיב וניקוד בספר": "Check spelling and nikud mistakes in the book",
 "בדקו שהעמוד נראה טוב לדפוס": "Check that the page looks good for print",

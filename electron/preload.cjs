@@ -32,4 +32,39 @@ contextBridge.exposeInMainWorld('keterDesktop', {
    * upload. Returns null for any name the scan did not list.
    */
   readSystemFont: (fileName) => ipcRenderer.invoke('keter:read-system-font', fileName),
+
+  /**
+   * v0.10.57 — the project file. The main process remembers the file the
+   * user opened or saved; `saveProject` writes to it with no dialog
+   * (Ctrl+S). The page never sees or names a path.
+   */
+  saveProjectAs: (options) => ipcRenderer.invoke('keter:project-save-as', options),
+  saveProject: (options) => ipcRenderer.invoke('keter:project-save', options),
+  openProject: () => ipcRenderer.invoke('keter:project-open'),
+  forgetProjectFile: () => ipcRenderer.invoke('keter:project-forget'),
+
+  /**
+   * v0.10.57 — closing the window. `onCloseRequested(cb)` runs cb when the
+   * user closes the window; the page answers with `replyClose('close' |
+   * 'pending' | 'cancel')`. `quit()` = File > Exit.
+   */
+  onCloseRequested: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const listener = () => cb();
+    ipcRenderer.on('keter:close-requested', listener);
+    return () => ipcRenderer.removeListener('keter:close-requested', listener);
+  },
+  replyClose: (answer) => ipcRenderer.send('keter:close-reply', answer),
+  quit: () => ipcRenderer.send('keter:request-quit'),
+
+  /** v0.10.57 — updates from the GitHub releases of this app. */
+  appVersion: () => ipcRenderer.invoke('keter:app-version'),
+  checkForUpdate: () => ipcRenderer.invoke('keter:check-update'),
+  installUpdate: () => ipcRenderer.invoke('keter:install-update'),
+  onUpdateProgress: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const listener = (_event, p) => cb(p);
+    ipcRenderer.on('keter:update-progress', listener);
+    return () => ipcRenderer.removeListener('keter:update-progress', listener);
+  },
 });

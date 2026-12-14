@@ -166,6 +166,12 @@ import {
 import { useLanguage } from './i18n/LanguageContext';
 import { clearInkCache } from './engine/ink-clearance';
 import { HarfBuzzShaperEngine } from './engine/harfbuzz-emulator';
+import { desktopBridge, type UpdateInfo } from './engine/desktop-bridge';
+import { UpdateDialog } from './components/UpdateDialog';
+
+/** v0.10.57 — the notes of each release (release-notes/<version>.md), shown after an update. */
+const RELEASE_NOTES = import.meta.glob('../release-notes/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const releaseNotesFor = (version: string): string => RELEASE_NOTES[`../release-notes/${version}.md`] ?? '';
 
 // v0.3.1 (slim/fast): heavy panels are code-split out of the first-paint
 // bundle and load on demand only when the user opens them. The main editor,
@@ -558,6 +564,8 @@ export default function App() {
   const [pendingProtectedAction, setPendingProtectedAction] = useState<{
     descriptionHe: string;
     execute: () => void;
+    /** v0.10.57 — runs when the user picks Cancel (closing the window: keep it open) */
+    onCancel?: () => void;
   } | null>(null);
 
   // Hidden file input fallback for importing native .keter.json project files
@@ -759,6 +767,10 @@ export default function App() {
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (autosaveTimerRef.current !== null) flushAutosave();
+      // v0.10.57 — in the desktop app closing goes through
+      // 'keter:close-requested' below; a blocked unload there made the
+      // window impossible to close.
+      if (desktopBridge()) return;
       if (isDirty) {
         e.preventDefault();
         e.returnValue = '';
@@ -1469,7 +1481,7 @@ export default function App() {
 
   // Save/Export native .keter project file using real desktop file operation
   const handleSaveProjectFile = useCallback(
-    async (suggestedName?: string): Promise<boolean> => {
+    async (suggestedName?: string, options: { saveAs?: boolean } = {}): Promise<boolean> => {
       const snapshot = UndoRedoHistoryManager.toProjectSnapshot(
         { ...currentSnapshotState, currentPageIndex: currentPageIndexRef.current },
         tf('שמירה יזומה: {title}', { title: documentTitle })
@@ -1478,14 +1490,18 @@ export default function App() {
       ProjectPersistenceEngine.saveAutosave(snapshot);
       const result = await ProjectPersistenceEngine.saveProjectFileDesktop(
         snapshot,
-        suggestedName
+        suggestedName,
+        options
       );
       if (result.saved) {
         markCleanNow();
         setBaselineVersion(v => v + 1);
         setLastAutosaveTimestamp(snapshot.timestamp);
         setRecentProjects(ProjectPersistenceEngine.getRecentProjects());
-        showToast(tf('קובץ הפרויקט ({file}) נשמר בהצלחה!', { file: result.fileName }), 'success');
+        showToast(
+          result.silent ? tf('נשמר: {file}', { file: result.fileName }) : tf('קובץ הפרויקט ({file}) נשמר בהצלחה!', { file: result.fileName }),
+          'success'
+        );
         return true;
       }
       return false;
@@ -1590,11 +1606,12 @@ export default function App() {
 
   // Guard helper that prompts UnsavedChangesModal if current project is dirty
   const runWithUnsavedChangesGuard = useCallback(
-    (descriptionHe: string, action: () => void) => {
+    (descriptionHe: string, action: () => void, onCancel?: () => void) => {
       if (isDirty) {
         setPendingProtectedAction({
           descriptionHe,
           execute: action,
+          onCancel,
         });
       } else {
         action();
@@ -1602,6 +1619,101 @@ export default function App() {
     },
     [isDirty]
   );
+
+  /**
+   * v0.10.57 — close the book WITHOUT saving: unsaved changes and the
+   * autosave copy are dropped, the next save asks for a file, and the
+   * Home screen opens. (Item 3 of the client list.)
+   */
+  const closeProjectWithoutSaving = useCallback(() => {
+    ProjectPersistenceEngine.clearAutosave();
+    ProjectPersistenceEngine.forgetCurrentProjectFile();
+    loadProjectSnapshotIntoWorkspace(ProjectPersistenceEngine.createBlankProjectSnapshot(t('ספר חדש')), true);
+    setEditingUnitId(null);
+    setSelectedUnitId(null);
+    setActiveWorkMode('home');
+    showToast(t('הספר נסגר בלי לשמור'), 'success');
+  }, [loadProjectSnapshotIntoWorkspace, showToast, t]);
+
+  /** "Close book": asks Save / Don't save / Cancel when there are unsaved changes. */
+  const handleCloseProject = useCallback(() => {
+    if (!isDirty) {
+      closeProjectWithoutSaving();
+      return;
+    }
+    setPendingProtectedAction({ descriptionHe: 'סגירת הספר', execute: closeProjectWithoutSaving });
+  }, [isDirty, closeProjectWithoutSaving]);
+
+  // v0.10.57 — closing the desktop window (X, Alt+F4, File > Exit): the
+  // main process asks; unsaved changes get the Save / Don't save / Cancel
+  // dialog, otherwise the window closes at once.
+  const closeGuardRef = useRef({ isDirty, flushAutosave, save: handleSaveProjectFile });
+  closeGuardRef.current = { isDirty, flushAutosave, save: handleSaveProjectFile };
+  useEffect(() => {
+    const bridge = desktopBridge();
+    if (!bridge?.onCloseRequested || !bridge.replyClose) return;
+    const reply = bridge.replyClose;
+    return bridge.onCloseRequested(() => {
+      const g = closeGuardRef.current;
+      try {
+        if (autosaveTimerRef.current !== null) g.flushAutosave();
+      } catch {
+        // never block closing on the autosave
+      }
+      if (!g.isDirty) {
+        reply('close');
+        return;
+      }
+      reply('pending');
+      setPendingProtectedAction({
+        descriptionHe: 'סגירת התוכנה',
+        execute: () => reply('close'),
+        onCancel: () => reply('cancel'),
+      });
+    });
+  }, []);
+
+  // v0.10.57 — updates (client item 4). A few seconds after start the
+  // desktop app asks GitHub for a newer release and offers it once per
+  // version; "Check for updates" in the More menu asks any time. After an
+  // update, the new version's notes ("what's new") are shown once.
+  const [updateDialog, setUpdateDialog] = useState<{ initial: UpdateInfo | null; title?: string } | null>(null);
+  useEffect(() => {
+    const bridge = desktopBridge();
+    if (!bridge?.checkForUpdate) return;
+    let alive = true;
+    void bridge.appVersion?.().then(version => {
+      if (!alive || !version) return;
+      let previous: string | null = null;
+      try {
+        previous = localStorage.getItem('keter.lastRunVersion');
+        localStorage.setItem('keter.lastRunVersion', version);
+      } catch {
+        // storage unavailable: no "what's new"
+      }
+      const notes = releaseNotesFor(version);
+      if (previous && previous !== version && notes) {
+        setUpdateDialog({ initial: { current: version, latest: version, available: false, notes, url: null, publishedAt: null }, title: tf('מה חדש בגרסה {v}', { v: version }) });
+      }
+    });
+    const timer = window.setTimeout(() => {
+      void bridge.checkForUpdate!().then(info => {
+        if (!alive || !info.available || !info.latest) return;
+        let dismissed: string | null = null;
+        try {
+          dismissed = localStorage.getItem('keter.update.offered');
+          localStorage.setItem('keter.update.offered', info.latest);
+        } catch {
+          // offer every time
+        }
+        if (dismissed !== info.latest) setUpdateDialog(cur => cur ?? { initial: info });
+      });
+    }, 8000);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load/Import native .keter / .keter.json File object with strict validation & non-destructive error handling
   const loadValidatedProjectFile = useCallback(
@@ -1617,9 +1729,11 @@ export default function App() {
         setEditingUnitId(null);
         setActiveWorkMode('edit');
         showToast(tf('פרויקט "{title}" נטען ושוחזר במלואו!', { title: snapshot.documentTitle }), 'success');
+        return true;
       } catch (err: any) {
         // Never discard or corrupt the currently open project when loading fails
         showToast(err.message || t("שגיאה בטעינת קובץ פרויקט (.keter)"), 'error');
+        return false;
       }
     },
     [loadProjectSnapshotIntoWorkspace, showToast]
@@ -1630,6 +1744,9 @@ export default function App() {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
+      // a plain file input gives no handle to save back to: the next
+      // save asks where to save
+      ProjectPersistenceEngine.forgetCurrentProjectFile();
       await loadValidatedProjectFile(file);
     },
     [loadValidatedProjectFile]
@@ -1638,10 +1755,11 @@ export default function App() {
   // Trigger Open Project File (guarded for unsaved changes)
   const handleRequestOpenProjectFile = useCallback(() => {
     runWithUnsavedChangesGuard(t("פתיחת קובץ פרויקט אחר (.keter)"), async () => {
-      if (typeof (window as any).showOpenFilePicker === 'function') {
+      if (ProjectPersistenceEngine.hasProjectFilePicker()) {
         const file = await ProjectPersistenceEngine.openProjectFilePickerDesktop();
         if (file) {
-          await loadValidatedProjectFile(file);
+          const ok = await loadValidatedProjectFile(file);
+          if (!ok) ProjectPersistenceEngine.forgetCurrentProjectFile();
         }
       } else {
         projectFileInputRef.current?.click();
@@ -1683,6 +1801,7 @@ export default function App() {
    */
   const handleImportUnits = useCallback(
     (units: ContentUnit[], title: string, links?: RavTextLink[], autoLayout?: AutoLayoutImportInfo, setup?: ChosenSetup) => {
+      ProjectPersistenceEngine.forgetCurrentProjectFile();
       const rawDecision = autoLayout?.decision;
       // v0.9.9 — ONE explicit chosen setup, passed in by the caller
       // (Home / New Project). Only when no setup is passed does the
@@ -1850,6 +1969,8 @@ export default function App() {
   // Create New Project from NewProjectModal or Home Mode
   const handleCreateNewProject = useCallback(
     (title: string, nextLayoutType: BookLayoutType, mode: 'blank' | 'sample', setup?: ChosenSetup) => {
+      // a new book has no file yet: its first save asks where to save
+      ProjectPersistenceEngine.forgetCurrentProjectFile();
       // v0.10.43 — the custom spread studio hands over its text (each box's
       // .docx, or its sample text): the book is created from it in one step.
       if (setup?.units && (setup.customLayout || setup.autoLayout)) {
@@ -2045,8 +2166,10 @@ export default function App() {
           handleRedo();
           return;
         } else if (key === 's') {
+          // v0.10.57 — Ctrl+S saves to the project's file with no dialog
+          // (a new project asks where to save); Ctrl+Shift+S = Save As.
           e.preventDefault();
-          void handleSaveProjectFile();
+          void handleSaveProjectFile(undefined, { saveAs: e.shiftKey });
           return;
         } else if (key === 'k') {
           // v0.4.0 — command palette (checklist §4).
@@ -3713,6 +3836,10 @@ export default function App() {
         uiLang={lang}
         onToggleUiLang={toggleLanguage}
         onOpenGeminiKey={() => setIsGeminiKeyModalOpen(true)}
+        onSaveProjectAs={() => void handleSaveProjectFile(undefined, { saveAs: true })}
+        onCloseProject={handleCloseProject}
+        onExitApp={desktopBridge()?.quit ? () => desktopBridge()?.quit?.() : undefined}
+        onCheckForUpdates={() => setUpdateDialog({ initial: null })}
         // v0.5.0 Part C (Module 7): secondary .docx import — the header owns
         // the modal; the merge only sets state, so edits, formatting and
         // unsaved state survive.
@@ -4515,16 +4642,24 @@ export default function App() {
         />
       )}
 
+      {updateDialog && (
+        <UpdateDialog initial={updateDialog.initial} title={updateDialog.title} onClose={() => setUpdateDialog(null)} />
+      )}
+
       {pendingProtectedAction && (
         <UnsavedChangesModal
           documentTitle={documentTitle}
           actionDescriptionHe={t(pendingProtectedAction.descriptionHe)}
           onSaveAndContinue={async () => {
             const action = pendingProtectedAction.execute;
+            const cancel = pendingProtectedAction.onCancel;
             setPendingProtectedAction(null);
             const saved = await handleSaveProjectFile();
             if (saved) {
               action();
+            } else {
+              // the save dialog was cancelled: nothing happens (the window stays open)
+              cancel?.();
             }
           }}
           onDiscardAndContinue={() => {
@@ -4532,7 +4667,11 @@ export default function App() {
             setPendingProtectedAction(null);
             action();
           }}
-          onCancel={() => setPendingProtectedAction(null)}
+          onCancel={() => {
+            const cancel = pendingProtectedAction.onCancel;
+            setPendingProtectedAction(null);
+            cancel?.();
+          }}
         />
       )}
 

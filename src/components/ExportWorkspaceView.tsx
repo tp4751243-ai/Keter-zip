@@ -29,9 +29,6 @@ import { PdfExporter, PrintPdfOptions } from '../engine/pdf-exporter';
 import { buildTocFromBook, titlePageSettingsToCoverData, type TocEntry } from '../engine/toc-engine';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
 import { exportWord } from '../engine/word-exporter';
-import { exportEpub } from '../engine/epub-exporter';
-import { exportText } from '../engine/text-exporter';
-import { exportHtml } from '../engine/html-exporter';
 
 interface ExportWorkspaceViewProps {
   bookDoc: BookTypesetDocument;
@@ -117,7 +114,8 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
   const [exportFileName, setExportFileName] = useState<string>(() =>
     (bookDoc.title || 'keter_book').replace(/[<>:"/\\|?*]+/g, '_')
   );
-  const [selectedFormat, setSelectedFormat] = useState<'pdf' | 'idml' | 'keter'>('pdf');
+  // v0.10.57 — PDF, Word and the Keter project only (InDesign/EPUB/TXT/HTML removed for now)
+  const [selectedFormat, setSelectedFormat] = useState<'pdf' | 'docx' | 'keter'>('pdf');
   const [isExecutingExport, setIsExecutingExport] = useState<boolean>(false);
   const [exportSuccessNotice, setExportSuccessNotice] = useState<string | null>(null);
 
@@ -251,19 +249,13 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
     }
   };
 
-  const handleExtraExport = async (kind: 'docx' | 'epub' | 'txt' | 'html') => {
+  const handleExtraExport = async (kind: 'docx') => {
     setIsExportingExtra(true);
     setExtraExportNotice(null);
     try {
       const title = bookDoc.title || 'keter_book';
       if (kind === 'docx') {
         downloadBlob(await exportWord(bookDoc, title), `${getCleanBaseName()}.docx`);
-      } else if (kind === 'epub') {
-        downloadBlob(await exportEpub(bookDoc, title), `${getCleanBaseName()}.epub`);
-      } else if (kind === 'txt') {
-        downloadBlob(exportText(bookDoc, title), `${getCleanBaseName()}.txt`);
-      } else {
-        downloadBlob(exportHtml(bookDoc, title), `${getCleanBaseName()}.html`);
       }
       setExtraExportNotice(t('הייצוא הושלם בהצלחה!'));
     } catch (err: any) {
@@ -273,9 +265,9 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
     }
   };
 
-  const getCleanTargetFileName = (fmt: 'pdf' | 'idml' | 'keter') => {
+  const getCleanTargetFileName = (fmt: 'pdf' | 'docx' | 'keter') => {
     let base = exportFileName.trim() || 'keter_export';
-    base = base.replace(/\.(pdf|idml|keter|json)$/i, '');
+    base = base.replace(/\.(pdf|idml|docx|keter|json)$/i, '');
     return `${base}.${fmt}`;
   };
 
@@ -294,10 +286,10 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             tf('הפקת קובץ PDF הושלמה בהצלחה! הקובץ "{name}" הורד לתיקיית ההורדות.', { name: finalFileName })
           );
         }
-      } else if (selectedFormat === 'idml') {
-        await onExportIdml(finalFileName);
+      } else if (selectedFormat === 'docx') {
+        downloadBlob(await exportWord(bookDoc, bookDoc.title || 'keter_book'), finalFileName);
         setExportSuccessNotice(
-            tf('הפקת חבילת IDML הושלמה בהצלחה! הקובץ "{name}" הורד לתיקיית ההורדות.', { name: finalFileName })
+            tf('קובץ Word נוצר! הקובץ "{name}" הורד לתיקיית ההורדות.', { name: finalFileName })
         );
       } else {
         await onSaveProjectFile(finalFileName);
@@ -484,26 +476,26 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => setSelectedFormat('idml')}
+                onClick={() => setSelectedFormat('docx')}
                 className={`p-3 rounded-lg border text-start transition-all flex items-start gap-2.5 ${
-                  selectedFormat === 'idml'
+                  selectedFormat === 'docx'
                     ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)] ring-1 ring-[var(--ui-accent)]/20'
                     : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] hover:bg-[var(--ui-surface-hover)]'
                 }`}
               >
-                <FileCode2
+                <FileText
                   className={`w-4 h-4 mt-0.5 shrink-0 ${
-                    selectedFormat === 'idml' ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-secondary)]'
+                    selectedFormat === 'docx' ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-secondary)]'
                   }`}
                 />
                 <div>
                   <div className="text-xs font-bold text-[var(--ui-text-primary)]">
                     
-                    {t("קובץ InDesign")}
+                    {t("קובץ Word")}
                   </div>
                   <div className="text-[10px] text-[var(--ui-text-secondary)] mt-0.5">
                     
-                    {t("קובץ לפתיחה ב-Adobe InDesign (.idml)")}
+                    {t("מסמך לעריכה ב-Microsoft Word (.docx)")}
                   </div>
                 </div>
               </button>
@@ -549,7 +541,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             <div className="text-[11px] text-[var(--ui-text-secondary)]">
               {t("שם הקובץ:")}{' '}
               <span className="font-mono font-bold text-[var(--ui-text-primary)] inline-flex items-baseline" dir="ltr">
-                <bdi>{(exportFileName.trim() || 'keter_export').replace(/\.(pdf|idml|keter|json)$/i, '')}</bdi>
+                <bdi>{(exportFileName.trim() || 'keter_export').replace(/\.(pdf|idml|docx|keter|json)$/i, '')}</bdi>
                 <span>.{selectedFormat}</span>
               </span>
             </div>
@@ -635,41 +627,32 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             </div>
           </div>
 
-          {/* 2. Adobe InDesign IDML Export */}
+          {/* 2. Microsoft Word (.docx) — v0.10.57: replaces the InDesign card */}
           <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-xl p-5 shadow-xs flex flex-col justify-between space-y-4">
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <div className="w-9 h-9 rounded-lg bg-[var(--ui-selected-bg)] flex items-center justify-center">
-                  <FileCode2 className="w-4 h-4 text-[var(--ui-accent)]" />
+                  <FileText className="w-4 h-4 text-[var(--ui-accent)]" />
                 </div>
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[var(--ui-surface-subtle)] text-[var(--ui-text-secondary)]">
-                  
-                  {t("חבילת Adobe InDesign (.idml)")}
+                  {t("Microsoft Word (.docx)")}
                 </span>
               </div>
-              <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">
-                
-                {t("ייצוא IDML תקני ל-Adobe InDesign")}
-              </h2>
+              <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">{t("ייצוא ל-Word")}</h2>
               <p className="text-xs text-[var(--ui-text-secondary)] leading-relaxed">
-                
-                {t("הפקת ארכיון IDML תקני עם זרימת רב-טקסט (Stories), סגנונות פסקה ותו עבריים (ParagraphStyle / CharacterStyle), ותיבות טקסט מקושרות.")}
+                {t("מסמך Word מימין לשמאל עם הסגנונות והערות השוליים של הספר, לעריכה או לשליחה.")}
               </p>
             </div>
-
             <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
               <button
                 type="button"
-                onClick={() => void onExportIdml()}
-                className="w-full py-2.5 px-4 rounded-lg bg-[var(--ui-selected-bg)] hover:bg-[var(--ui-accent)] hover:text-white border border-[var(--ui-accent)]/35 text-[var(--ui-accent)] text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                disabled={isExportingExtra}
+                onClick={() => void handleExtraExport('docx')}
+                className="w-full py-2.5 px-4 rounded-lg bg-[var(--ui-selected-bg)] hover:bg-[var(--ui-accent)] hover:text-white border border-[var(--ui-accent)]/35 text-[var(--ui-accent)] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
-                <FileCode2 className="w-4 h-4" />
-                <span>{t("ייצא קובץ IDML ל-InDesign (")}{totalPages}  {t("עמודים)")}</span>
+                <FileText className="w-4 h-4" />
+                <span>{t("ייצא קובץ Word")}</span>
               </button>
-              <div className="text-[10px] text-[var(--ui-text-muted)] text-center">
-                
-                {t("תואם Adobe InDesign CC / CS6 עם תמיכת World-Ready Composer (RTL)")}
-              </div>
             </div>
           </div>
 
@@ -1038,59 +1021,12 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             </button>
           </div>
 
-          {/* Extra exporters */}
-          <div className="pt-2 border-t border-[var(--ui-border)] space-y-3">
-            <h3 className="text-xs font-bold text-[var(--ui-text-primary)]">
-              {t("ייצוא בפורמטים נוספים:")}
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <button
-                type="button"
-                disabled={isExportingExtra}
-                onClick={() => void handleExtraExport('docx')}
-                className="py-2.5 px-3 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs font-semibold text-[var(--ui-text-primary)] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-              >
-                <FileText className="w-4 h-4 text-[var(--ui-accent)]" />
-                <span>{t("Word (.docx)")}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isExportingExtra}
-                onClick={() => void handleExtraExport('epub')}
-                className="py-2.5 px-3 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs font-semibold text-[var(--ui-text-primary)] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-              >
-                <BookOpen className="w-4 h-4 text-[var(--ui-accent)]" />
-                <span>{t("EPUB (.epub)")}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isExportingExtra}
-                onClick={() => void handleExtraExport('txt')}
-                className="py-2.5 px-3 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs font-semibold text-[var(--ui-text-primary)] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-              >
-                <FileText className="w-4 h-4 text-[var(--ui-accent)]" />
-                <span>{t("טקסט (.txt)")}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isExportingExtra}
-                onClick={() => void handleExtraExport('html')}
-                className="py-2.5 px-3 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs font-semibold text-[var(--ui-text-primary)] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-              >
-                <FileCode2 className="w-4 h-4 text-[var(--ui-accent)]" />
-                <span>{t("HTML (.html)")}</span>
-              </button>
+          {extraExportNotice && (
+            <div className="p-3 rounded-lg bg-[var(--ui-success-bg)] border border-[var(--ui-success)]/30 text-[var(--ui-success)] text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{extraExportNotice}</span>
             </div>
-            <p className="text-[10px] text-[var(--ui-text-muted)]">
-              {t("ייצוא Word כולל הערות שוליים אמיתיות; EPUB מחולק לפרקים; HTML הוא קובץ עצמאי עם CSS מוטמע.")}
-            </p>
-            {extraExportNotice && (
-              <div className="p-3 rounded-lg bg-[var(--ui-success-bg)] border border-[var(--ui-success)]/30 text-[var(--ui-success)] text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{extraExportNotice}</span>
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
         {/* PREFLIGHT & QUALITY READINESS SUMMARY */}

@@ -6,6 +6,7 @@
  * - Application-wide Undo/Redo History Manager preserving units, links, designSettings, rules, and page state
  */
 
+import { desktopBridge, blobToBase64, base64ToBytes } from './desktop-bridge';
 import {
   BookLayoutType,
   ContentRole,
@@ -1592,15 +1593,37 @@ export class ProjectPersistenceEngine {
   }
 
   /**
-   * Saves a `.keter` project file using native Windows desktop File System Access API
-   * (`window.showSaveFilePicker`) when available, or falls back to direct file download.
-   * Produces a structured ZIP-based archive for `.keter` files, and raw JSON for `.keter.json`.
+   * v0.10.57 — the file the open project belongs to, so Ctrl+S saves to it
+   * without a dialog. Desktop: the main process holds the path (the page
+   * only knows the name). Browser: a File System Access handle. Null for a
+   * new project, or one opened from a plain file input (no handle) — the
+   * first save then asks where to save.
+   */
+  private static currentFile: { kind: 'desktop'; name: string } | { kind: 'handle'; handle: any; name: string } | null = null;
+
+  public static currentProjectFileName(): string | null {
+    return this.currentFile?.name ?? null;
+  }
+
+  /** New / closed project: the next save asks where to save. */
+  public static forgetCurrentProjectFile(): void {
+    this.currentFile = null;
+    void desktopBridge()?.forgetProjectFile?.();
+  }
+
+  /**
+   * Saves a `.keter` project. With `saveAs` false and a known file (the one
+   * opened or last saved), it writes straight to that file — no dialog
+   * (Ctrl+S). Otherwise it asks where to save: the desktop app's own
+   * dialog, the File System Access picker, or (plain browser) a download.
+   * Produces a ZIP archive for `.keter`, raw JSON for `.keter.json`.
    */
   public static async saveProjectFileToDisk(
     snapshot: ProjectSnapshot,
-    suggestedFileName?: string
-  ): Promise<{ saved: boolean; fileName: string }> {
-    const rawSuggested = (suggestedFileName || snapshot.documentTitle || 'project')
+    suggestedFileName?: string,
+    options: { saveAs?: boolean } = {}
+  ): Promise<{ saved: boolean; fileName: string; silent?: boolean }> {
+    const rawSuggested = (suggestedFileName || this.currentFile?.name || snapshot.documentTitle || 'project')
       .replace(/[<>:"/\\|?*]+/g, '_')
       .replace(/\s+/g, '_');
     const cleanName = /\.(keter\.json|keter|json)$/i.test(rawSuggested)
@@ -1617,6 +1640,45 @@ export class ProjectPersistenceEngine {
       fileBlob = await this.serializeKeterArchiveZip(snapshot);
     }
 
+    // 1. Ctrl+S on a project that already has a file: write it, no dialog.
+    if (!options.saveAs && this.currentFile) {
+      try {
+        if (this.currentFile.kind === 'desktop') {
+          const bridge = desktopBridge();
+          const r = await bridge?.saveProject?.({ data: await blobToBase64(fileBlob) });
+          if (r?.saved) {
+            this.recordRecentProject(snapshot, r.name ?? this.currentFile.name);
+            return { saved: true, fileName: r.name ?? this.currentFile.name, silent: true };
+          }
+        } else {
+          const handle = this.currentFile.handle;
+          if (typeof handle.requestPermission === 'function') {
+            const perm = await handle.requestPermission({ mode: 'readwrite' });
+            if (perm !== 'granted') throw new Error('no write permission');
+          }
+          const writable = await handle.createWritable();
+          await writable.write(fileBlob);
+          await writable.close();
+          this.recordRecentProject(snapshot, this.currentFile.name);
+          return { saved: true, fileName: this.currentFile.name, silent: true };
+        }
+      } catch {
+        // the file moved, became read-only, … — fall through to "save as"
+      }
+    }
+
+    // 2. Desktop app: its own Save dialog (the main process keeps the path).
+    const bridge = desktopBridge();
+    if (bridge?.saveProjectAs) {
+      const r = await bridge.saveProjectAs({ defaultName: cleanName, data: await blobToBase64(fileBlob) });
+      if (r.canceled) return { saved: false, fileName: cleanName };
+      const finalName = r.name ?? cleanName;
+      this.currentFile = { kind: 'desktop', name: finalName };
+      this.recordRecentProject(snapshot, finalName);
+      return { saved: true, fileName: finalName };
+    }
+
+    // 3. Browser with the File System Access API.
     const win = typeof window !== 'undefined' ? (window as any) : null;
     if (win && typeof win.showSaveFilePicker === 'function') {
       try {
@@ -1636,6 +1698,7 @@ export class ProjectPersistenceEngine {
         await writable.write(fileBlob);
         await writable.close();
         const finalName = handle.name || cleanName;
+        this.currentFile = { kind: 'handle', handle, name: finalName };
         this.recordRecentProject(snapshot, finalName);
         return { saved: true, fileName: finalName };
       } catch (err: any) {
@@ -1646,6 +1709,7 @@ export class ProjectPersistenceEngine {
       }
     }
 
+    // 4. Plain browser: a download (no file to save back to).
     const url = URL.createObjectURL(fileBlob);
     const a = document.createElement('a');
     a.href = url;
@@ -1658,12 +1722,31 @@ export class ProjectPersistenceEngine {
 
   public static async saveProjectFileDesktop(
     snapshot: ProjectSnapshot,
-    suggestedFileName?: string
-  ): Promise<{ saved: boolean; fileName: string }> {
-    return this.saveProjectFileToDisk(snapshot, suggestedFileName);
+    suggestedFileName?: string,
+    options: { saveAs?: boolean } = {}
+  ): Promise<{ saved: boolean; fileName: string; silent?: boolean }> {
+    return this.saveProjectFileToDisk(snapshot, suggestedFileName, options);
   }
 
+  /** Is there a picker to open a project with (desktop dialog or File System Access)? */
+  public static hasProjectFilePicker(): boolean {
+    return !!desktopBridge()?.openProject || (typeof window !== 'undefined' && typeof (window as any).showOpenFilePicker === 'function');
+  }
+
+  /**
+   * Asks for a project file and remembers it as the project's file, so a
+   * later Ctrl+S saves back to it. Call `forgetCurrentProjectFile` if
+   * loading it then fails.
+   */
   public static async openProjectFilePickerDesktop(): Promise<File | null> {
+    const bridge = desktopBridge();
+    if (bridge?.openProject) {
+      const r = await bridge.openProject();
+      if (r.canceled || !r.data) return null;
+      const name = r.name ?? 'project.keter';
+      this.currentFile = /\.keter$/i.test(name) ? { kind: 'desktop', name } : null;
+      return new File([base64ToBytes(r.data)], name);
+    }
     const win = typeof window !== 'undefined' ? (window as any) : null;
     if (win && typeof win.showOpenFilePicker === 'function') {
       try {
@@ -1679,7 +1762,9 @@ export class ProjectPersistenceEngine {
           ],
         });
         if (handle) {
-          return (await handle.getFile()) as File;
+          const file = (await handle.getFile()) as File;
+          this.currentFile = { kind: 'handle', handle, name: file.name };
+          return file;
         }
       } catch (err: any) {
         if (err && err.name === 'AbortError') {
