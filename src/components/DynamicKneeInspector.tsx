@@ -1,4 +1,5 @@
 import React from 'react';
+import { RangeInput } from './RangeInput';
 import { DynamicKneeContour, KneeCustomSettings } from '../types/typesetter';
 import { Sliders, X, ArrowLeft, ArrowRight, Minus } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -65,8 +66,8 @@ export const DynamicKneeInspector: React.FC<DynamicKneeInspectorProps> = ({
               {kneeSettings.upperKneeLines ?? 4}  {t("שורות")}
             </span>
           </div>
-          <input
-            type="range"
+          <RangeInput
+            
             min="0"
             max="8"
             value={kneeSettings.upperKneeLines ?? 4}
@@ -159,8 +160,8 @@ export const DynamicKneeInspector: React.FC<DynamicKneeInspectorProps> = ({
                   {kneeSettings.junctionPercent}%
                 </span>
               </div>
-              <input
-                type="range"
+              <RangeInput
+                
                 min="20"
                 max="80"
                 value={kneeSettings.junctionPercent}
@@ -178,8 +179,8 @@ export const DynamicKneeInspector: React.FC<DynamicKneeInspectorProps> = ({
                   {kneeSettings.lowerWidthPercent}%
                 </span>
               </div>
-              <input
-                type="range"
+              <RangeInput
+                
                 min="40"
                 max="95"
                 value={kneeSettings.lowerWidthPercent}
@@ -197,8 +198,8 @@ export const DynamicKneeInspector: React.FC<DynamicKneeInspectorProps> = ({
                   {kneeSettings.gutterWidth} pt
                 </span>
               </div>
-              <input
-                type="range"
+              <RangeInput
+                
                 min="6"
                 max="24"
                 value={kneeSettings.gutterWidth}

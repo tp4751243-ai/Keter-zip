@@ -48,6 +48,18 @@ const HIDDEN_IDS: ReadonlySet<string> = new Set([
   'special.abbrevTable',
   'special.dafTable',
   'special.haskamot',
+  // Decorations & frames: only the built-in frame designs stay (item 39)
+  'para.ruleAbove',
+  'para.ruleBelow',
+  'para.shading',
+  'para.border',
+  'num.pageDecoration',
+  'layout.separator',
+  'layout.openingWordSize',
+  'layout.openingFrame',
+  'layout.openingLines',
+  'layout.commentaryOpening',
+  'design.paragraphSeparator',
   // The multi-line chalon (item 35b)
   'para.chalonLines',
 ]);

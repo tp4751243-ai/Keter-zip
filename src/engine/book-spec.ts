@@ -311,6 +311,22 @@ const KETER_ITEMS: SpecItem[] = [
   // paragraph layout
   K('para.openingWords', 'paragraph_layout', 'מילות פתיחה מודגשות', 'Bold opening words', { type: 'number', unit: 'words', read: s => main(s).paragraph.openingWordsBold ?? 0, write: (s, v) => setMainPara(s, { openingWordsBold: num(v) }) }),
   K('para.openingWordsScale', 'paragraph_layout', 'הגדלת מילות הפתיחה', 'Opening words enlarged', { type: 'number', unit: '%', read: s => Math.round((main(s).paragraph.openingWordsScale ?? 1) * 100), write: (s, v) => setMainPara(s, { openingWordsScale: num(v) / 100 }) }),
+  // v0.10.59 (client item 35a) — the chalon's width in WORDS, for the whole
+  // book: line 2 starts under word N+1 of line 1. 0 = no chalon. Every role
+  // gets the same count; the main text switches to the opening-word chalon.
+  K('para.chalonWords', 'paragraph_layout', 'רוחב החלון (במילים)', 'Chalon width (words)', { type: 'number', unit: 'words', read: s => { const p = main(s).paragraph; return String(p.indentMode ?? '').startsWith('chalon') ? (p.chalonWordCount ?? p.openingWordsBold ?? 1) : 0; }, write: (s, v) => {
+    const n = Math.max(0, Math.min(8, Math.round(num(v))));
+    let next = s;
+    for (const role of Object.keys(s.roleStyles) as ContentRole[]) {
+      const para = E.resolveStyle(next, { role }).paragraph;
+      if (role === 'main_source') {
+        next = E.updateRoleParagraphStyle(next, role, n > 0 ? { indentMode: 'chalon_opening_word', chalonWordCount: n, firstLineIndentPt: 0, hangingIndentPt: 0 } : { indentMode: 'none' }, 'user');
+      } else if (n > 0 && String(para.indentMode ?? '').startsWith('chalon')) {
+        next = E.updateRoleParagraphStyle(next, role, { chalonWordCount: n }, 'user');
+      }
+    }
+    return next;
+  } }),
   K('para.chalonLines', 'paragraph_layout', 'שורות בחלון', 'Lines in the chalon', { type: 'number', unit: 'lines', read: s => main(s).paragraph.chalonLineCount ?? 1, write: (s, v) => setMainPara(s, num(v) > 1 ? { indentMode: 'chalon_window', chalonLineCount: num(v) } : { indentMode: 'chalon_opening_word' }) }),
   // header
   K('header.on', 'header', 'כותרת עליונה פעילה', 'Running head on', { type: 'boolean', read: s => s.pageElements.showRunningHeader, write: (s, v) => E.updatePageElementsSettings(s, { showRunningHeader: bool(v) }, 'user') }),

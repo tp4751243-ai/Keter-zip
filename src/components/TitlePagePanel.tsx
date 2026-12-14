@@ -11,6 +11,7 @@
  */
 
 import React, { useRef, useState } from 'react';
+import { RangeInput } from './RangeInput';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Hint } from './Hint';
 import { FontDropdown } from './FontDropdown';
@@ -38,6 +39,9 @@ import type {
   TitlePageFieldStyle,
   TitlePageSettings,
 } from '../types/design-settings';
+
+/** Display rounding for numeric inputs (no 680.3149606299213). */
+const r2 = <T,>(v: T): T => (typeof v === 'number' && Number.isFinite(v) ? (Math.round(v * 100) / 100) as unknown as T : v);
 
 interface TitlePagePanelProps {
   designSettings: ProfessionalDesignSettings;
@@ -359,7 +363,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                         max={60}
                         step={0.5}
                         data-testid="wraparound-spine-width"
-                        value={wc.spineWidthMm}
+                        value={r2(wc.spineWidthMm)}
                         onChange={e =>
                           updateWc(
                             { spineWidthMm: Math.max(2, Math.min(60, Number(e.target.value) || 14)) },
@@ -377,7 +381,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                         max={10}
                         step={0.5}
                         data-testid="wraparound-bleed"
-                        value={wc.bleedMm}
+                        value={r2(wc.bleedMm)}
                         onChange={e =>
                           updateWc(
                             { bleedMm: Math.max(0, Math.min(10, Number(e.target.value) || 0)) },
@@ -469,7 +473,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                           min={6}
                           max={72}
                           step={0.5}
-                          value={field.fontSizePt}
+                          value={r2(field.fontSizePt)}
                           onChange={e => updateField(def.id, { fontSizePt: Number(e.target.value) || 12 }, `${t(def.labelHe)} ${t('— גודל עודכן')}`)}
                           className={inputCls}
                         />
@@ -494,7 +498,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                             min={0}
                             max={72}
                             step={1}
-                            value={field.spaceAbovePt}
+                            value={r2(field.spaceAbovePt)}
                             title={t('מרווח מעל / מתחת')}
                             onChange={e => updateField(def.id, { spaceAbovePt: Math.max(0, Number(e.target.value) || 0) }, `${t(def.labelHe)} ${t('— מרווח עודכן')}`)}
                             className={inputCls}
@@ -504,7 +508,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                             min={0}
                             max={72}
                             step={1}
-                            value={field.spaceBelowPt}
+                            value={r2(field.spaceBelowPt)}
                             title={t('מרווח מעל / מתחת')}
                             onChange={e => updateField(def.id, { spaceBelowPt: Math.max(0, Number(e.target.value) || 0) }, `${t(def.labelHe)} ${t('— מרווח עודכן')}`)}
                             className={inputCls}
@@ -684,7 +688,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                         min={6}
                         max={72}
                         step={0.5}
-                        value={line.fontSizePt}
+                        value={r2(line.fontSizePt)}
                         onChange={e =>
                           update(next => {
                             next.extraLines = next.extraLines.map((l, j) => (j === i ? { ...l, fontSizePt: Number(e.target.value) || 12 } : l));
@@ -801,18 +805,20 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
               />
               <span className="font-semibold">{t('הצג מסגרת')}</span>
             </label>
-            {tp.border.enabled && !tp.customBorderImage && (
+            {/* v0.10.57 (client item 39) — frames are the built-in designs or an
+                imported image; the thickness / inset tuning is no longer offered. */}
+            {false && tp.border.enabled && !tp.customBorderImage && (
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>
                     {t('עובי המסגרת')} · {tp.border.thicknessPt}pt
                   </label>
-                  <input
-                    type="range"
+                  <RangeInput
+                    
                     min={0.5}
                     max={4}
                     step={0.25}
-                    value={tp.border.thicknessPt}
+                    value={r2(tp.border.thicknessPt)}
                     onChange={e =>
                       update(next => { next.border = { ...next.border, thicknessPt: Number(e.target.value) }; }, 'עובי מסגרת עמוד השער עודכן')
                     }
@@ -824,12 +830,12 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                     {t('מרחק מהקצה')} · {tp.border.insetMm}
                     {'mm'}
                   </label>
-                  <input
-                    type="range"
+                  <RangeInput
+                    
                     min={0}
                     max={25}
                     step={1}
-                    value={tp.border.insetMm}
+                    value={r2(tp.border.insetMm)}
                     onChange={e =>
                       update(next => { next.border = { ...next.border, insetMm: Number(e.target.value) }; }, 'מרחק מסגרת עמוד השער עודכן')
                     }
@@ -839,15 +845,16 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
               </div>
             )}
             {/* v0.6.0 Part C (§8): border fit — scale, padding and position,
-                for the stock frame and for an imported frame image alike. */}
-            {tp.border.enabled && (
+                for the stock frame and for an imported frame image alike.
+                v0.10.57 (item 39) — only for an imported frame, to fit it. */}
+            {tp.border.enabled && !!tp.customBorderImage && (
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>
                     {t('קנה מידה של המסגרת')} · {tp.border.scalePct ?? 100}%
                   </label>
-                  <input
-                    type="range"
+                  <RangeInput
+                    
                     min={50}
                     max={150}
                     step={5}
@@ -863,8 +870,8 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                     {t('ריפוד פנימי')} · {tp.border.paddingMm ?? 0}
                     {'mm'}
                   </label>
-                  <input
-                    type="range"
+                  <RangeInput
+                    
                     min={0}
                     max={25}
                     step={1}

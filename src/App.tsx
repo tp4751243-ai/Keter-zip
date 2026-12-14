@@ -1947,6 +1947,9 @@ export default function App() {
       if (chosen?.autoLabel) laidOutAs = chosen.autoLabel;
       setEditingUnitId(null);
       setActiveWorkMode('edit');
+      // v0.10.59 (client item 6) — Book Design is the first step after the
+      // template + Word upload: the design pane opens with the book.
+      setIsBookDesignOpen(true);
       const imported: { lineHe: string; lineEn: string } | null = laidOutAs;
       showToast(
         imported ? `${t("קובץ DOCX יובא בהצלחה ועומד לספר!")} ${lang === 'en' ? imported.lineEn : imported.lineHe}` : t("קובץ DOCX יובא בהצלחה ועומד לספר!"),
@@ -2080,6 +2083,7 @@ export default function App() {
       setRecentProjects(ProjectPersistenceEngine.recordRecentProject(newSnapshot));
       setEditingUnitId(null);
       setActiveWorkMode('edit');
+      setIsBookDesignOpen(true); // client item 6 — Book Design first
       showToast(tf('פרויקט חדש "{title}" נוצר בהצלחה!', { title }), 'success');
     },
     [loadProjectSnapshotIntoWorkspace, showToast, handleImportUnits]
@@ -2143,6 +2147,116 @@ export default function App() {
       }
     },
     [contentUnits, ravTextLinks, showToast]
+  );
+
+  // v0.10.59 (client item 21) — Enter / Backspace in the inline editor:
+  // split a paragraph at the caret, or join it to the paragraph before, as
+  // in a word processor. The edited page slice is folded into the whole
+  // unit first, so words on other pages are untouched.
+  const [editCaretHint, setEditCaretHint] = useState<{ unitId: string; caret: 'start' | 'all' | { fromEnd: number } } | null>(null);
+  const sliceWords = (s: string) => s.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const handleSplitInPlaceUnit = useCallback(
+    (
+      unitId: string,
+      beforeSlice: string,
+      afterSlice: string,
+      options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
+    ): boolean => {
+      const target = contentUnits.find(u => u.id === unitId);
+      if (!target) return false;
+      const orig = sliceWords(target.rawText);
+      const prefix = orig.slice(0, Math.max(0, options.pageWordStartIndex));
+      const suffix = orig.slice(Math.min(orig.length, options.pageWordEndIndexExclusive));
+      // a caret inside a word splits the word
+      const before = sliceWords(beforeSlice);
+      const after = sliceWords(afterSlice);
+      const firstCount = prefix.length + before.length;
+      let all = [...prefix, ...before, ...after, ...suffix];
+      let placeholder = false;
+      if (firstCount === 0) return false; // Enter at the very start of the paragraph
+      if (firstCount === all.length) {
+        // Enter at the end: a new paragraph to type into (its text starts
+        // selected, so the first keystroke replaces it)
+        all = [...all, t('פסקה חדשה')];
+        placeholder = true;
+      }
+      const edited = ProjectPersistenceEngine.updateContentUnitText(contentUnits, ravTextLinks, unitId, all.join(' '));
+      const split = ProjectPersistenceEngine.splitContentUnit(edited.units, unitId, firstCount);
+      if (!split.newUnitId) return false;
+      lastActionLabelRef.current = { label: `פיצול פסקה (${unitId})`, key: `split-${unitId}-${Date.now()}`, coalesce: false };
+      setContentUnits(split.units);
+      setRavTextLinks(edited.links);
+      setEditCaretHint({ unitId: split.newUnitId, caret: placeholder ? 'all' : 'start' });
+      setSelectedUnitId(split.newUnitId);
+      setEditingUnitId(split.newUnitId);
+      return true;
+    },
+    [contentUnits, ravTextLinks, t]
+  );
+  const handleMergeInPlaceUnitBackward = useCallback(
+    (
+      unitId: string,
+      sliceText: string,
+      options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
+    ): boolean => {
+      const idx = contentUnits.findIndex(u => u.id === unitId);
+      if (idx <= 0) return false;
+      const prev = contentUnits[idx - 1];
+      const cur = contentUnits[idx];
+      if (prev.role !== cur.role) return false;
+      const orig = sliceWords(cur.rawText);
+      const typed = sliceWords(sliceText);
+      const curText = [...orig.slice(0, options.pageWordStartIndex), ...typed, ...orig.slice(options.pageWordEndIndexExclusive)].join(' ');
+      const base = curText
+        ? ProjectPersistenceEngine.updateContentUnitText(contentUnits, ravTextLinks, unitId, curText)
+        : { units: contentUnits, links: ravTextLinks };
+      const merged = ProjectPersistenceEngine.mergeContentUnitWithPrevious(base.units, unitId);
+      if (!merged.mergedIntoId) return false;
+      lastActionLabelRef.current = { label: `איחוד פסקאות (${prev.id})`, key: `merge-${prev.id}-${Date.now()}`, coalesce: false };
+      setContentUnits(merged.units);
+      setRavTextLinks(base.links);
+      setEditCaretHint({ unitId: merged.mergedIntoId, caret: { fromEnd: typed.join(' ').length + 1 } });
+      setSelectedUnitId(merged.mergedIntoId);
+      setEditingUnitId(merged.mergedIntoId);
+      return true;
+    },
+    [contentUnits, ravTextLinks]
+  );
+
+  // v0.10.59 (client item 20) — the paragraph type of the selected unit
+  // (main text, heading, subheading, commentary, footnote, quote).
+  const bookMainRole = useMemo<ContentUnit['role']>(() => {
+    let main = 0;
+    let regular = 0;
+    for (const u of contentUnits) {
+      if (u.role === 'main_source') main++;
+      else if (u.role === 'regular_paragraph') regular++;
+    }
+    return regular > main ? 'regular_paragraph' : 'main_source';
+  }, [contentUnits]);
+  const handleChangeUnitRole = useCallback(
+    (unitId: string, role: ContentUnit['role']) => {
+      const u = contentUnits.find(x => x.id === unitId);
+      if (!u || u.role === role) return;
+      const isHeading = role === 'heading' || role === 'subheading' || role === 'chapter';
+      lastActionLabelRef.current = { label: `סוג פסקה: ${role} (${unitId})`, key: `role-${unitId}-${Date.now()}`, coalesce: false };
+      setContentUnits(prev =>
+        prev.map(x =>
+          x.id !== unitId
+            ? x
+            : {
+                ...x,
+                role,
+                styleName: isHeading ? (role === 'subheading' ? 'Heading 2' : 'Heading 1') : x.styleName,
+                hierarchyLevel: role === 'heading' || role === 'chapter' ? 1 : role === 'subheading' ? 2 : Math.max(3, x.hierarchyLevel),
+                // a commentary keeps no dibbur from another role
+                dibburHamatchil: role === 'primary_comment' ? x.dibburHamatchil : undefined,
+                textRuns: x.textRuns?.map(r => ({ ...r, isDibbur: role === 'primary_comment' ? r.isDibbur : false })),
+              }
+        )
+      );
+    },
+    [contentUnits]
   );
 
   // Global keyboard shortcuts for Undo, Redo, Save, New Project, and Page Up/Down navigation
@@ -3678,6 +3792,13 @@ export default function App() {
   // apply a role's attributes to the selected unit; Links jumps to a real
   // rav-text link. Style assignment is also reachable from the design
   // drawer (footer button) and the right-click context menu.
+  // Item 29 — the style lists show ONLY styles the book actually uses
+  // (a blank document has none). The engine keeps every role style.
+  const usedStyleRoles = useMemo<SemanticStyleRole[]>(() => {
+    const present = new Set<string>();
+    for (const u of contentUnits) if (u.role) present.add(u.role);
+    return (Object.keys(designSettings.roleStyles) as SemanticStyleRole[]).filter(r => present.has(r));
+  }, [contentUnits, designSettings.roleStyles]);
   const dockPanelBodies: Partial<Record<import('./engine/workspace-layout').PanelId, React.ReactNode>> = {
     paragraph_styles: (
       <div className="text-xs space-y-1">
@@ -3686,7 +3807,7 @@ export default function App() {
             ? t('לחצו על סגנון כדי להחיל אותו על היחידה הנבחרת')
             : t('בחרו יחידת טקסט בעמוד כדי להחיל סגנון')}
         </div>
-        {(Object.keys(designSettings.roleStyles) as SemanticStyleRole[]).map(roleKey => {
+        {usedStyleRoles.map(roleKey => {
           const resolved = DesignSettingsEngine.resolveRoleAndUnitStyle(designSettings, roleKey);
           const isOwnRole = selectedUnit?.role === roleKey;
           return (
@@ -3705,6 +3826,7 @@ export default function App() {
             </button>
           );
         })}
+        {usedStyleRoles.length === 0 && <div className="text-[var(--ui-muted)] px-1">{t('אין עדיין סגנונות — הם יופיעו כשיהיה תוכן בספר')}</div>}
         <button type="button" className="px-2 py-1 rounded border border-[var(--ui-border)] hover:bg-[var(--ui-hover)]" onClick={() => toggleRightDrawer('design')}>{t('עריכת סגנונות בעיצוב')}</button>
       </div>
     ),
@@ -3715,7 +3837,7 @@ export default function App() {
             ? t('לחצו על סגנון כדי להחיל אותו על היחידה הנבחרת')
             : t('בחרו יחידת טקסט בעמוד כדי להחיל סגנון')}
         </div>
-        {(Object.keys(designSettings.roleStyles) as SemanticStyleRole[]).map(roleKey => {
+        {usedStyleRoles.map(roleKey => {
           const resolved = DesignSettingsEngine.resolveRoleAndUnitStyle(designSettings, roleKey);
           const isOwnRole = selectedUnit?.role === roleKey;
           return (
@@ -3734,6 +3856,7 @@ export default function App() {
             </button>
           );
         })}
+        {usedStyleRoles.length === 0 && <div className="text-[var(--ui-muted)] px-1">{t('אין עדיין סגנונות — הם יופיעו כשיהיה תוכן בספר')}</div>}
         <button type="button" className="px-2 py-1 rounded border border-[var(--ui-border)] hover:bg-[var(--ui-hover)]" onClick={() => toggleRightDrawer('design')}>{t('עריכת סגנונות בעיצוב')}</button>
       </div>
     ),
@@ -3811,7 +3934,7 @@ export default function App() {
           setEditingUnitId(null);
           setActiveWorkMode('edit');
           setInspectorMainTab('title_page');
-          setRightDrawerMode('design');
+          setIsBookDesignOpen(true);
           if (designSettings?.titlePage?.enabled) {
             setCurrentPageIndex(0);
           }
@@ -4074,6 +4197,8 @@ export default function App() {
                 onToggleKneeGuide={() => setShowKneeGuide(!showKneeGuide)}
                 onOpenInspectorTab={tab => toggleRightDrawer('design', tab)}
                 onEditSelectedUnit={unitId => setEditingUnitId(unitId)}
+                onChangeUnitRole={handleChangeUnitRole}
+                mainRole={bookMainRole}
                 onAutoCenterBlock={handleAutoCenterSelectedBlock}
                 // v0.9.8 Phase 5: push / pull line micro-adjustments.
                 onPushLineToNextPage={handlePushLineToNextPage}
@@ -4262,6 +4387,9 @@ export default function App() {
               onStartEditUnit={unitId => setEditingUnitId(unitId)}
               onCancelEditUnit={() => setEditingUnitId(null)}
               onCommitEditUnit={handleCommitInPlaceUnitEdit}
+              onSplitEditUnit={handleSplitInPlaceUnit}
+              onMergeEditUnitBackward={handleMergeInPlaceUnitBackward}
+              editCaretHint={editCaretHint}
               onPageSplitRequest={handlePageSplitRequest}
               onAddBreakInstruction={instr => setBreakInstructions(prev => [...prev, instr])}
               activeFrameTool={activeTool}

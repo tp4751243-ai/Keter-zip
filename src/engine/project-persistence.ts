@@ -18,6 +18,7 @@ import {
   PageGeometry,
   ProjectSnapshot,
   RavTextLink,
+  TextRun,
 } from '../types/typesetter';
 import {
   LocalRuleOverride,
@@ -1328,6 +1329,117 @@ export class ProjectPersistenceEngine {
    * `fontSizePt`, `fontFamily`, `textColor`), footnote anchors (`footnoteMarker`, `footnoteUnitId`,
    * `footnoteAnchorWordIndex`), and RavTextLink relationships (including `isUserLocked`).
    */
+  /**
+   * v0.10.59 (client item 21) — Enter inside a paragraph splits it in two at
+   * the caret, as in a word processor. `wordIndex` is the number of words of
+   * the WHOLE unit that stay in the first paragraph. Inline formatting and
+   * footnote markers stay on their words; the new paragraph keeps the
+   * original's role and style. Returns the new unit's id.
+   */
+  public static splitContentUnit(
+    units: ContentUnit[],
+    unitId: string,
+    wordIndex: number
+  ): { units: ContentUnit[]; newUnitId?: string } {
+    const idx = units.findIndex(u => u.id === unitId);
+    if (idx < 0) return { units };
+    const u = units[idx];
+    const words = u.rawText.trim().split(/\s+/).filter(Boolean);
+    const cut = Math.max(0, Math.min(words.length, Math.round(wordIndex)));
+    if (cut === 0 || cut === words.length) {
+      // Enter at the very start / end: an empty paragraph is not inserted —
+      // the engine has no empty units; nothing to split.
+      return { units };
+    }
+    const runs = u.textRuns && u.textRuns.length > 0
+      ? u.textRuns
+      : DocxImporter.buildRunsFromRawText(u.rawText, u.role, u.dibburHamatchil);
+    // one run per word, keeping every property; the footnote marker rides
+    // on the run's last word (as updateContentUnitText does)
+    const perWord: TextRun[] = [];
+    for (const r of runs) {
+      const toks = r.text.trim().split(/\s+/).filter(Boolean);
+      toks.forEach((tok, ti) => {
+        const last = ti === toks.length - 1;
+        perWord.push({
+          ...r,
+          text: tok,
+          footnoteMarker: last ? r.footnoteMarker : undefined,
+          footnoteUnitId: last ? r.footnoteUnitId : undefined,
+          footnoteAnchorWordIndex: undefined,
+          footnoteAnchorCharOffset: undefined,
+        });
+      });
+    }
+    const merge = (list: TextRun[]): TextRun[] => {
+      const out: TextRun[] = [];
+      for (const w of list) {
+        const prev = out[out.length - 1];
+        const same =
+          prev &&
+          prev.footnoteMarker === undefined &&
+          prev.isBold === w.isBold && prev.isItalic === w.isItalic && prev.isUnderline === w.isUnderline &&
+          prev.isDibbur === w.isDibbur && prev.isCitation === w.isCitation && prev.isRemaGloss === w.isRemaGloss &&
+          prev.fontSizePt === w.fontSizePt && prev.fontFamily === w.fontFamily;
+        if (same) out[out.length - 1] = { ...prev, text: `${prev.text} ${w.text}`, footnoteMarker: w.footnoteMarker, footnoteUnitId: w.footnoteUnitId };
+        else out.push({ ...w });
+      }
+      // word spacing between runs, as the importer writes them
+      return out.map((r, i) => (i < out.length - 1 ? { ...r, text: `${r.text} ` } : r));
+    };
+    const aligned = perWord.length === words.length;
+    const firstRuns = aligned ? merge(perWord.slice(0, cut)) : undefined;
+    const secondRuns = aligned ? merge(perWord.slice(cut).map(r => ({ ...r, isDibbur: false }))) : undefined;
+    const used = new Set(units.map(x => x.id));
+    let n = 1;
+    while (used.has(`${unitId}-p${n}`)) n++;
+    const newUnitId = `${unitId}-p${n}`;
+    const first: ContentUnit = { ...u, rawText: words.slice(0, cut).join(' '), textRuns: firstRuns };
+    const second: ContentUnit = {
+      ...u,
+      id: newUnitId,
+      rawText: words.slice(cut).join(' '),
+      textRuns: secondRuns,
+      dibburHamatchil: undefined,
+      dibburNode: undefined,
+      anchorLink: undefined,
+      anchoredCommentaryIds: undefined,
+      childIds: undefined,
+      chapterTitle: undefined,
+    };
+    const next = [...units.slice(0, idx), first, second, ...units.slice(idx + 1)].map((x, i) => (x.order === i ? x : { ...x, order: i }));
+    return { units: next, newUnitId };
+  }
+
+  /**
+   * v0.10.59 — Backspace at the start of a paragraph joins it to the one
+   * before (the reverse of splitContentUnit). Only units of the same role.
+   */
+  public static mergeContentUnitWithPrevious(
+    units: ContentUnit[],
+    unitId: string
+  ): { units: ContentUnit[]; mergedIntoId?: string } {
+    const idx = units.findIndex(u => u.id === unitId);
+    if (idx <= 0) return { units };
+    const prev = units[idx - 1];
+    const cur = units[idx];
+    if (prev.role !== cur.role) return { units };
+    const runsOf = (x: ContentUnit) =>
+      x.textRuns && x.textRuns.length > 0 ? x.textRuns : DocxImporter.buildRunsFromRawText(x.rawText, x.role, x.dibburHamatchil);
+    const a = runsOf(prev);
+    const b = runsOf(cur).map(r => ({ ...r, isDibbur: false, footnoteAnchorWordIndex: undefined, footnoteAnchorCharOffset: undefined }));
+    const joinedRuns = [...a.slice(0, -1), { ...a[a.length - 1], text: `${a[a.length - 1].text.trimEnd()} ` }, ...b];
+    const merged: ContentUnit = {
+      ...prev,
+      rawText: `${prev.rawText.trim()} ${cur.rawText.trim()}`.trim(),
+      textRuns: joinedRuns,
+      anchoredCommentaryIds: [...(prev.anchoredCommentaryIds ?? []), ...(cur.anchoredCommentaryIds ?? [])],
+    };
+    if (!merged.anchoredCommentaryIds?.length) merged.anchoredCommentaryIds = prev.anchoredCommentaryIds;
+    const next = [...units.slice(0, idx - 1), merged, ...units.slice(idx + 1)].map((x, i) => (x.order === i ? x : { ...x, order: i }));
+    return { units: next, mergedIntoId: prev.id };
+  }
+
   public static updateContentUnitText(
     units: ContentUnit[],
     links: RavTextLink[],

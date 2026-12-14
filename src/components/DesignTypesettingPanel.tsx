@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { RangeInput } from './RangeInput';
 import { FeatureStringsEditor } from './FeatureStringsEditor';
 import { BookSpecEditor } from './BookSpecEditor';
 import { TabSpecSettings } from './TabSpecSettings';
@@ -88,6 +89,9 @@ import { VILNA_SHAS_PRESET, vilnaPresetToDesignPatch } from '../engine/vilna-pre
 import { SEFER_TYPE_LABELS, type SeferType } from '../engine/sefer-type';
 import type { CustomLayoutBox } from '../types/design-settings';
 import { getFontLibraryFamilies, isFontEmbeddableInPdf } from '../engine/font-library';
+
+/** Display rounding for numeric inputs (no 680.3149606299213). */
+const r2 = <T,>(v: T): T => (typeof v === 'number' && Number.isFinite(v) ? (Math.round(v * 100) / 100) as unknown as T : v);
 
 export type InspectorMainTab =
   | 'quick_tune'
@@ -743,7 +747,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   min={6}
                   max={72}
                   step={0.5}
-                  value={charStyle.fontSizePt}
+                  value={r2(charStyle.fontSizePt)}
                   onChange={e =>
                     handleUpdateChar(
                       { fontSizePt: Number(e.target.value) },
@@ -840,8 +844,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {charStyle.trackingEm.toFixed(2)} em
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={-0.04}
                   max={0.2}
                   step={0.01}
@@ -866,8 +870,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {Math.round(charStyle.wordSpacingRatio * 100)}%
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={0.75}
                   max={1.5}
                   step={0.05}
@@ -892,8 +896,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {charStyle.horizontalScalePercent}%
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={90}
                   max={110}
                   step={1}
@@ -919,6 +923,41 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
         {currentTab === 'paragraph' && (
           <div className="space-y-4">
             <Hint>{t("יישור ומרווחים קובעים איך הטקסט נראה בעמוד. ברוב הספרים מתאים יישור מלא ומרווח רגיל.")}</Hint>
+            {/* v0.10.59 (client item 22) — space before / after headings, for
+                the whole book, without having to select a heading first. */}
+            <div className="space-y-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)]" data-testid="design-heading-spacing">
+              <div className="text-[11px] font-semibold text-[var(--ui-text-primary)]">{t("ריווח סביב כותרות")}</div>
+              {(['heading', 'subheading'] as const).map(role => {
+                const p = DesignSettingsEngine.resolveRoleAndUnitStyle(designSettings, role).paragraph;
+                const set = (patch: Partial<ParagraphStyleSettings>, label: string) =>
+                  applyWithHardRuleGuard(applyParagraphStyleChange(designSettings, { role }, patch), label);
+                const name = role === 'heading' ? t("כותרת") : t("כותרת משנה");
+                return (
+                  <div key={role} className="grid grid-cols-2 gap-3" data-testid={`design-${role}-spacing`}>
+                    <div>
+                      <div className="text-[10px] text-[var(--ui-text-secondary)] mb-0.5">{name} — {t("רווח לפני (pt)")}</div>
+                      <RangeInput
+                        min={0} max={72} step={1}
+                        data-testid={`design-${role}-space-before`}
+                        value={p.spaceBeforePt ?? 0}
+                        onChange={e => set({ spaceBeforePt: Number(e.target.value) }, tf('{name}: רווח לפני {v}pt', { name, v: e.target.value }))}
+                        className="w-full accent-[var(--ui-accent)]"
+                      />
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[var(--ui-text-secondary)] mb-0.5">{name} — {t("רווח אחרי (pt)")}</div>
+                      <RangeInput
+                        min={0} max={72} step={1}
+                        data-testid={`design-${role}-space-after`}
+                        value={p.spaceAfterPt ?? 0}
+                        onChange={e => set({ spaceAfterPt: Number(e.target.value) }, tf('{name}: רווח אחרי {v}pt', { name, v: e.target.value }))}
+                        className="w-full accent-[var(--ui-accent)]"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
             {/* v0.10.54 — line fill */}
             <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer">
               <span className="text-[11px]">
@@ -1052,8 +1091,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                       <span>{t("גודל ההזחה:")}</span>
                       <span className="font-mono" data-testid="design-para-indent-value">{Math.round(paraStyle.chalonIndentPt ?? (paraStyle.firstLineIndentPt || paraStyle.hangingIndentPt || 18))} pt</span>
                     </div>
-                    <input
-                      type="range" min={0} max={72} step={1}
+                    <RangeInput
+                       min={0} max={72} step={1}
                       data-testid="design-para-indent-amount"
                       value={paraStyle.chalonIndentPt ?? (paraStyle.firstLineIndentPt || paraStyle.hangingIndentPt || 18)}
                       onChange={e => {
@@ -1077,8 +1116,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                         <span>{t("שורות בחלון:")}</span>
                         <span className="font-mono">{paraStyle.chalonLineCount ?? 2}</span>
                       </div>
-                      <input
-                        type="range" min={1} max={6} step={1}
+                      <RangeInput
+                         min={1} max={6} step={1}
                         value={paraStyle.chalonLineCount ?? 2}
                         onChange={e => handleUpdatePara({ chalonLineCount: Number(e.target.value) }, t("שורות בחלון"))}
                         className="w-full accent-[var(--ui-accent)]"
@@ -1099,8 +1138,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     <span>{t("מילים מודגשות:")}</span>
                     <span className="font-mono" data-testid="design-para-opening-count-value">{paraStyle.openingWordsBold ?? 0}</span>
                   </div>
-                  <input
-                    type="range" min={0} max={6} step={1}
+                  <RangeInput
+                     min={0} max={6} step={1}
                     data-testid="design-para-opening-count"
                     value={paraStyle.openingWordsBold ?? 0}
                     onChange={e => handleUpdatePara({ openingWordsBold: Number(e.target.value) }, t("מילות פתיחה מודגשות"))}
@@ -1112,8 +1151,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     <span>{t("הגדלה:")}</span>
                     <span className="font-mono">{Math.round((paraStyle.openingWordsScale ?? 1) * 100)}%</span>
                   </div>
-                  <input
-                    type="range" min={1} max={1.6} step={0.02}
+                  <RangeInput
+                     min={1} max={1.6} step={0.02}
                     data-testid="design-para-opening-scale"
                     value={paraStyle.openingWordsScale ?? 1}
                     onChange={e => handleUpdatePara({ openingWordsScale: Number(e.target.value) }, t("הגדלת מילות הפתיחה"))}
@@ -1167,7 +1206,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   min={0}
                   max={24}
                   step={0.5}
-                  value={paraStyle.spaceAfterPt}
+                  value={r2(paraStyle.spaceAfterPt)}
                   onChange={e =>
                     handleUpdatePara(
                       { spaceAfterPt: Number(e.target.value) },
@@ -1191,7 +1230,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   min={0}
                   max={48}
                   step={1}
-                  value={paraStyle.firstLineIndentPt}
+                  value={r2(paraStyle.firstLineIndentPt)}
                   onChange={e =>
                     handleUpdatePara(
                       { firstLineIndentPt: Number(e.target.value) },
@@ -1211,7 +1250,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   min={0}
                   max={48}
                   step={1}
-                  value={paraStyle.rightIndentPt}
+                  value={r2(paraStyle.rightIndentPt)}
                   onChange={e =>
                     handleUpdatePara(
                       { rightIndentPt: Number(e.target.value) },
@@ -1231,7 +1270,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   min={0}
                   max={48}
                   step={1}
-                  value={paraStyle.leftIndentPt}
+                  value={r2(paraStyle.leftIndentPt)}
                   onChange={e =>
                     handleUpdatePara(
                       { leftIndentPt: Number(e.target.value) },
@@ -1366,12 +1405,12 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {marginUnit}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={0}
                   max={72}
                   step={1}
-                  value={paraStyle.rightIndentPt}
+                  value={r2(paraStyle.rightIndentPt)}
                   onChange={e =>
                     handleUpdateBlockSpacing({ marginRightPt: Number(e.target.value) })
                   }
@@ -1389,12 +1428,12 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {marginUnit}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={0}
                   max={72}
                   step={1}
-                  value={paraStyle.leftIndentPt}
+                  value={r2(paraStyle.leftIndentPt)}
                   onChange={e =>
                     handleUpdateBlockSpacing({ marginLeftPt: Number(e.target.value) })
                   }
@@ -1412,12 +1451,12 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {marginUnit}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={0}
                   max={48}
                   step={0.5}
-                  value={paraStyle.spaceBeforePt}
+                  value={r2(paraStyle.spaceBeforePt)}
                   onChange={e =>
                     handleUpdateBlockSpacing({
                       marginTopPt: Number(e.target.value),
@@ -1438,12 +1477,12 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {marginUnit}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={0}
                   max={48}
                   step={0.5}
-                  value={paraStyle.spaceAfterPt}
+                  value={r2(paraStyle.spaceAfterPt)}
                   onChange={e =>
                     handleUpdateBlockSpacing({
                       marginBottomPt: Number(e.target.value),
@@ -1559,8 +1598,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                       {Math.round((designSettings.ravText.paragraphSeparator?.widthRatio ?? 0.35) * 100)}%
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <RangeInput
+                    
                     min={15}
                     max={90}
                     step={5}
@@ -1772,7 +1811,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                             min={6}
                             max={36}
                             step={0.5}
-                            value={resolved.character.fontSizePt}
+                            value={r2(resolved.character.fontSizePt)}
                             onChange={e => {
                               const next = applyCharacterStyleChange(
                                 designSettings,
@@ -1972,33 +2011,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
 
         {currentTab === 'page_geometry' && (
           <div className="space-y-4">
-            {/* Layout training T5 — the kind of sefer decides which
-                type-specific rules apply (daf folios, Vilna head, masechta
-                frame, גמ׳, marginal apparatus are Talmud only). */}
-            <div>
-              <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1">
-                {t("סוג הספר:")}
-              </label>
-              <select
-                data-testid="sefer-type-select"
-                value={designSettings.pageLayout.seferType ?? (designSettings.layout.layoutType === 'rav_text' ? 'talmud' : '')}
-                onChange={e => {
-                  const v = e.target.value as SeferType;
-                  if (!v) return;
-                  applyWithHardRuleGuard(DesignSettingsEngine.applySeferType(designSettings, v), t("סוג הספר עודכן"));
-                }}
-                className="w-full px-2 py-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[12px]"
-              >
-                {!designSettings.pageLayout.seferType && designSettings.layout.layoutType !== 'rav_text' && <option value="">{t("—")}</option>}
-                {(Object.keys(SEFER_TYPE_LABELS) as SeferType[]).map(k => (
-                  <option key={k} value={k}>
-                    {lang === 'en' ? SEFER_TYPE_LABELS[k].en : SEFER_TYPE_LABELS[k].he}
-                  </option>
-                ))}
-              </select>
-              <Hint>{t("כל סוג ספר מקבל רק את הכללים שלו: מספור דף ועמוד, כותרת וילנא, מסגרת פתיחה, גמ׳ ועמודות עין משפט — רק בגמרא.")}</Hint>
-            </div>
-            <Hint>{t("השוליים הם הרווח הלבן מסביב לטקסט. שוליים קטנים יותר = יותר טקסט בכל עמוד.")}</Hint>
+            <div data-testid="pages-sec-size" className="text-[12px] font-bold text-[var(--ui-text-primary)]">{t("גודל הדף")}</div>
             {/* v0.4.0 — checklist §2: named page-size presets (Pocket … Gemara). */}
             <div>
               <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1">
@@ -2044,7 +2057,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   type="number"
                   min={320}
                   max={900}
-                  value={designSettings.pageLayout.pageWidthPt}
+                  value={r2(designSettings.pageLayout.pageWidthPt)}
                   onChange={e => {
                     const res = DesignSettingsEngine.updatePageLayout(
                       designSettings,
@@ -2066,7 +2079,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   type="number"
                   min={420}
                   max={1200}
-                  value={designSettings.pageLayout.pageHeightPt}
+                  value={r2(designSettings.pageLayout.pageHeightPt)}
                   onChange={e => {
                     const res = DesignSettingsEngine.updatePageLayout(
                       designSettings,
@@ -2081,6 +2094,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               </div>
             </div>
 
+            <div data-testid="pages-sec-margins" className="pt-3 mt-1 border-t-2 border-[var(--ui-border)] text-[12px] font-bold text-[var(--ui-text-primary)]">{t("שוליים ורוחב שורה")}</div>
+            <Hint>{t("השוליים הם הרווח הלבן מסביב לטקסט. שוליים קטנים יותר = יותר טקסט בכל עמוד.")}</Hint>
             {/* v0.6.0 Part B: page-frame margins in the same unit (pt/mm/in)
                 as the paragraph margins above, with sliders as well as
                 number fields. Values are stored in points. */}
@@ -2112,136 +2127,104 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1">
-                  {t("שוליים למעלה:")} ({marginUnit})
-                </label>
-                <input
-                  type="number"
-                  min={marginUnit === 'pt' ? 20 : 0}
-                  max={marginUnit === 'pt' ? 140 : DesignSettingsEngine.marginUnitStep(marginUnit).max * 2}
-                  step={DesignSettingsEngine.marginUnitStep(marginUnit).step}
-                  value={DesignSettingsEngine.ptToMarginUnit(designSettings.pageLayout.marginTopPt, marginUnit)}
-                  onChange={e => {
-                    const res = DesignSettingsEngine.updatePageLayout(
-                      designSettings,
-                      { marginTopPt: DesignSettingsEngine.marginUnitToPt(Number(e.target.value), marginUnit) },
-                      'user'
-                    );
-                    applyWithHardRuleGuard(res.settings, t("שוליים עליונים"));
-                  }}
-                  className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1">
-                  {t("שוליים למטה:")} ({marginUnit})
-                </label>
-                <input
-                  type="number"
-                  min={marginUnit === 'pt' ? 20 : 0}
-                  max={marginUnit === 'pt' ? 140 : DesignSettingsEngine.marginUnitStep(marginUnit).max * 2}
-                  step={DesignSettingsEngine.marginUnitStep(marginUnit).step}
-                  value={DesignSettingsEngine.ptToMarginUnit(designSettings.pageLayout.marginBottomPt, marginUnit)}
-                  onChange={e => {
-                    const res = DesignSettingsEngine.updatePageLayout(
-                      designSettings,
-                      { marginBottomPt: DesignSettingsEngine.marginUnitToPt(Number(e.target.value), marginUnit) },
-                      'user'
-                    );
-                    applyWithHardRuleGuard(res.settings, t("שוליים תחתונים"));
-                  }}
-                  className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1">
-                  {t("שוליים פנימיים:")} ({marginUnit})
-                </label>
-                <input
-                  type="number"
-                  min={marginUnit === 'pt' ? 20 : 0}
-                  max={marginUnit === 'pt' ? 120 : DesignSettingsEngine.marginUnitStep(marginUnit).max * 2}
-                  step={DesignSettingsEngine.marginUnitStep(marginUnit).step}
-                  value={DesignSettingsEngine.ptToMarginUnit(designSettings.pageLayout.marginInsidePt, marginUnit)}
-                  onChange={e => {
-                    const res = DesignSettingsEngine.updatePageLayout(
-                      designSettings,
-                      { marginInsidePt: DesignSettingsEngine.marginUnitToPt(Number(e.target.value), marginUnit) },
-                      'user'
-                    );
-                    applyWithHardRuleGuard(res.settings, t("שוליים פנימיים"));
-                  }}
-                  className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1">
-                  {t("שוליים חיצוניים:")} ({marginUnit})
-                </label>
-                <input
-                  type="number"
-                  min={marginUnit === 'pt' ? 20 : 0}
-                  max={marginUnit === 'pt' ? 120 : DesignSettingsEngine.marginUnitStep(marginUnit).max * 2}
-                  step={DesignSettingsEngine.marginUnitStep(marginUnit).step}
-                  value={DesignSettingsEngine.ptToMarginUnit(designSettings.pageLayout.marginOutsidePt, marginUnit)}
-                  onChange={e => {
-                    const res = DesignSettingsEngine.updatePageLayout(
-                      designSettings,
-                      { marginOutsidePt: DesignSettingsEngine.marginUnitToPt(Number(e.target.value), marginUnit) },
-                      'user'
-                    );
-                    applyWithHardRuleGuard(res.settings, t("שוליים חיצוניים"));
-                  }}
-                  className="w-full bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              {(
-                [
-                  ['top', t("שוליים למעלה:"), designSettings.pageLayout.marginTopPt, 140, 'marginTopPt'],
-                  ['bottom', t("שוליים למטה:"), designSettings.pageLayout.marginBottomPt, 140, 'marginBottomPt'],
-                  ['inside', t("שוליים פנימיים:"), designSettings.pageLayout.marginInsidePt, 120, 'marginInsidePt'],
-                  ['outside', t("שוליים חיצוניים:"), designSettings.pageLayout.marginOutsidePt, 120, 'marginOutsidePt'],
-                ] as Array<[string, string, number, number, 'marginTopPt' | 'marginBottomPt' | 'marginInsidePt' | 'marginOutsidePt']>
-              ).map(([key, label, valuePt, maxPt, field]) => (
-                <div key={key}>
-                  <div className="flex justify-between text-[11px] mb-1">
-                    <span className="font-semibold text-[var(--ui-text-primary)]">{label}</span>
-                    <span className="font-mono text-[var(--ui-text-secondary)]">
-                      {DesignSettingsEngine.ptToMarginUnit(valuePt, marginUnit)}
-                      {marginUnit}
-                    </span>
+            {/* v0.10.59 (client items 9, 30, 31) — ONE control per margin:
+                a slider + number box both in the chosen unit (before, a
+                number grid in mm sat above sliders whose box showed pt),
+                plus the line width (measure) itself: changing it moves the
+                inside and outside margins together, keeping their ratio. */}
+            {(() => {
+              const pl = designSettings.pageLayout;
+              const u = marginUnit;
+              const toU = (pt: number) => DesignSettingsEngine.ptToMarginUnit(pt, u);
+              const toPt = (v: number) => DesignSettingsEngine.marginUnitToPt(v, u);
+              const st = DesignSettingsEngine.marginUnitStep(u).step;
+              const measurePt = pl.pageWidthPt - pl.marginInsidePt - pl.marginOutsidePt;
+              const minMeasurePt = Math.max(72, pl.pageWidthPt - 240);
+              const maxMeasurePt = pl.pageWidthPt - 40;
+              const setMeasure = (pt: number) => {
+                const target = Math.max(minMeasurePt, Math.min(maxMeasurePt, pt));
+                const sideTotal = pl.pageWidthPt - target;
+                const ratio = pl.marginInsidePt + pl.marginOutsidePt > 0
+                  ? pl.marginInsidePt / (pl.marginInsidePt + pl.marginOutsidePt)
+                  : 0.5;
+                const inside = Math.round(sideTotal * ratio * 100) / 100;
+                const outside = Math.round((sideTotal - inside) * 100) / 100;
+                const res = DesignSettingsEngine.updatePageLayout(
+                  designSettings,
+                  { marginInsidePt: inside, marginOutsidePt: outside },
+                  'user'
+                );
+                applyWithHardRuleGuard(res.settings, t('רוחב שורה'));
+              };
+              const rows: Array<[string, string, number, number, 'marginTopPt' | 'marginBottomPt' | 'marginInsidePt' | 'marginOutsidePt']> = [
+                ['top', t("שוליים למעלה:"), pl.marginTopPt, 140, 'marginTopPt'],
+                ['bottom', t("שוליים למטה:"), pl.marginBottomPt, 140, 'marginBottomPt'],
+                ['inside', t("שוליים פנימיים:"), pl.marginInsidePt, 120, 'marginInsidePt'],
+                ['outside', t("שוליים חיצוניים:"), pl.marginOutsidePt, 120, 'marginOutsidePt'],
+              ];
+              return (
+                <div className="space-y-2">
+                  <div data-testid="design-measure" className="rounded-lg border border-[var(--ui-border)] p-2 bg-[var(--ui-surface-subtle)]">
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="font-semibold text-[var(--ui-text-primary)]" title={t('רוחב גוש הטקסט בדף (המידה). שינוי כאן מזיז את השוליים הפנימיים והחיצוניים יחד.')}>
+                        {t('רוחב שורה (מידה):')}
+                      </span>
+                      <span className="text-[var(--ui-text-secondary)]">{u}</span>
+                    </div>
+                    <RangeInput
+                      data-testid="design-measure-range"
+                      min={toU(minMeasurePt)}
+                      max={toU(maxMeasurePt)}
+                      step={st}
+                      value={toU(measurePt)}
+                      onChange={e => setMeasure(toPt(Number(e.target.value)))}
+                      className="w-full accent-[var(--ui-accent)]"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min={20}
-                    max={maxPt}
-                    step={1}
-                    value={valuePt}
-                    onChange={e => {
-                      const patch: Partial<PageLayoutDesignSettings> = {
-                        [field]: Number(e.target.value),
-                      };
-                      const res = DesignSettingsEngine.updatePageLayout(
-                        designSettings,
-                        patch,
-                        'user'
-                      );
-                      applyWithHardRuleGuard(res.settings, label);
-                    }}
-                    className="w-full accent-[var(--ui-accent)]"
-                  />
+                  {rows.map(([key, label, valuePt, maxPt, field]) => (
+                    <div key={key}>
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span className="font-semibold text-[var(--ui-text-primary)]">{label}</span>
+                        <span className="text-[var(--ui-text-secondary)]">{u}</span>
+                      </div>
+                      <RangeInput
+                        data-testid={`design-margin-${key}`}
+                        min={toU(20)}
+                        max={toU(maxPt)}
+                        step={st}
+                        value={toU(valuePt)}
+                        onChange={e => {
+                          const patch: Partial<PageLayoutDesignSettings> = {
+                            [field]: toPt(Number(e.target.value)),
+                          };
+                          const res = DesignSettingsEngine.updatePageLayout(designSettings, patch, 'user');
+                          applyWithHardRuleGuard(res.settings, label);
+                        }}
+                        className="w-full accent-[var(--ui-accent)]"
+                      />
+                    </div>
+                  ))}
                 </div>
-              ))}
+              );
+            })()}
+
+            {/* ── v0.5.0 Part B (Module 5): centre the text frame ── */}
+            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
+              <Hint>{t("מרכוז המסגרת משווה בין השוליים העליונים והתחתונים, ובין הפנימיים והחיצוניים — כך מסגרת הטקסט יושבת במרכז הדף.")}</Hint>
+              <button
+                onClick={() => {
+                  const res = DesignSettingsEngine.autoCenterPageFrame(designSettings, 'user');
+                  applyWithHardRuleGuard(res.settings, t('מרכוז מסגרת הטקסט בעמוד'));
+                }}
+                className="w-full py-2 px-3 rounded-lg border border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)] hover:bg-[var(--ui-accent)] hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                title={t("שוליים עליונים = תחתונים, פנימיים = חיצוניים")}
+              >
+                <AlignCenter className="w-3.5 h-3.5" />
+                <span>{t("מרכז את מסגרת הטקסט בעמוד")}</span>
+              </button>
             </div>
 
+            <div data-testid="pages-sec-columns" className="pt-3 mt-1 border-t-2 border-[var(--ui-border)] text-[12px] font-bold text-[var(--ui-text-primary)]">{t("טורים")}</div>
             {/* v0.9.7 Part 4 — Column gap (Gutter): a RECIPE setting
                 made general. Recipes carry page.gutterMm, applied as
                 pageLayout.columnGutterPt; the paginator reads it (via
@@ -2265,8 +2248,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {designSettings.pageLayout.columnGutterPt ?? 16} pt
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={6}
                   max={48}
                   step={1}
@@ -2320,8 +2303,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   <span>{t("גודל כותרת הדף (ביחס לגוף הטקסט):")}</span>
                   <span className="font-mono" data-testid="design-header-scale-value">{Math.round((designSettings.pageElements.headerScale ?? 1.3) * 100)}%</span>
                 </div>
-                <input
-                  type="range" min={0.8} max={2.2} step={0.05}
+                <RangeInput
+                   min={0.8} max={2.2} step={0.05}
                   data-testid="design-header-scale"
                   value={designSettings.pageElements.headerScale ?? 1.3}
                   onChange={e => {
@@ -2333,22 +2316,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               </div>
             </div>
 
-            {/* ── v0.5.0 Part B (Module 5): centre the text frame ── */}
-            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
-              <Hint>{t("מרכוז המסגרת משווה בין השוליים העליונים והתחתונים, ובין הפנימיים והחיצוניים — כך מסגרת הטקסט יושבת במרכז הדף.")}</Hint>
-              <button
-                onClick={() => {
-                  const res = DesignSettingsEngine.autoCenterPageFrame(designSettings, 'user');
-                  applyWithHardRuleGuard(res.settings, t('מרכוז מסגרת הטקסט בעמוד'));
-                }}
-                className="w-full py-2 px-3 rounded-lg border border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)] hover:bg-[var(--ui-accent)] hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                title={t("שוליים עליונים = תחתונים, פנימיים = חיצוניים")}
-              >
-                <AlignCenter className="w-3.5 h-3.5" />
-                <span>{t("מרכז את מסגרת הטקסט בעמוד")}</span>
-              </button>
-            </div>
-
+            <div data-testid="pages-sec-header" className="pt-3 mt-1 border-t-2 border-[var(--ui-border)] text-[12px] font-bold text-[var(--ui-text-primary)]">{t("כותרת עליונה ומספרי עמודים")}</div>
             <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
               {/* ── v0.5.0 Part B (Module 6): top header line toggle ── */}
               <Hint>{t("שורת הכותרת העליונה מוסתרת כברירת מחדל. הפעלה מציגה אותה בראש כל עמוד; כיבוי מעלים אותה והרווח נסגר. מספר הדף נשלט בנפרד בתיבה הבאה.")}</Hint>
@@ -3184,6 +3152,33 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 />
               )}
             </div>
+            <div data-testid="pages-sec-type" className="pt-3 mt-1 border-t-2 border-[var(--ui-border)] text-[12px] font-bold text-[var(--ui-text-primary)]">{t("סוג הספר")}</div>
+            {/* Layout training T5 — the kind of sefer decides which
+                type-specific rules apply (daf folios, Vilna head, masechta
+                frame, גמ׳, marginal apparatus are Talmud only). */}
+            <div>
+              <label className="block text-[11px] font-semibold text-[var(--ui-text-primary)] mb-1">
+                {t("סוג הספר:")}
+              </label>
+              <select
+                data-testid="sefer-type-select"
+                value={designSettings.pageLayout.seferType ?? (designSettings.layout.layoutType === 'rav_text' ? 'talmud' : '')}
+                onChange={e => {
+                  const v = e.target.value as SeferType;
+                  if (!v) return;
+                  applyWithHardRuleGuard(DesignSettingsEngine.applySeferType(designSettings, v), t("סוג הספר עודכן"));
+                }}
+                className="w-full px-2 py-1.5 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[12px]"
+              >
+                {!designSettings.pageLayout.seferType && designSettings.layout.layoutType !== 'rav_text' && <option value="">{t("—")}</option>}
+                {(Object.keys(SEFER_TYPE_LABELS) as SeferType[]).map(k => (
+                  <option key={k} value={k}>
+                    {lang === 'en' ? SEFER_TYPE_LABELS[k].en : SEFER_TYPE_LABELS[k].he}
+                  </option>
+                ))}
+              </select>
+              <Hint>{t("כל סוג ספר מקבל רק את הכללים שלו: מספור דף ועמוד, כותרת וילנא, מסגרת פתיחה, גמ׳ ועמודות עין משפט — רק בגמרא.")}</Hint>
+            </div>
           </div>
         )}
 
@@ -3257,8 +3252,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     {t("שורות")}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={0}
                   max={10}
                   step={1}
@@ -3291,8 +3286,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     pt
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={8}
                   max={24}
                   step={1}
@@ -3325,8 +3320,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     %
                   </span>
                 </div>
-                <input
-                  type="range"
+                <RangeInput
+                  
                   min={30}
                   max={80}
                   step={2}
@@ -3640,9 +3635,9 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                           <option value="none">{t("ללא")}</option>
                           <option value="first_line">{t("שורה ראשונה")}</option>
                           <option value="hanging">{t("תלויה (כל השורות שאחרי הראשונה)")}</option>
-                          <option value="chalon_opening_word">{t("חלון — כרוחב מילת הפתיחה (כמו בספרים)")}</option>
+                          <option value="chalon_opening_word">{t("חלון — ברוחב מילות הפתיחה (כמו בספרים)")}</option>
                           <option value="chalon_second_line">{t("חלון — שורה שנייה בלבד")}</option>
-                          <option value="chalon_window">{t("חלון — שורות 2 עד N")}</option>
+                          {mode === 'chalon_window' && <option value="chalon_window">{t("חלון — שורות 2 עד N")}</option>}
                           <option value="chalon_all">{t("חלון — משורה שנייה ואילך")}</option>
                         </select>
                       </div>
@@ -3663,6 +3658,33 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                         </select>
                       </div>
                     </div>
+                    {mode === 'chalon_opening_word' && (
+                      <div data-testid="chalon-word-count">
+                        <label className="block text-[10px] font-semibold text-[var(--ui-text-secondary)] mb-0.5" title={t("השורה השנייה מתחילה מתחת למילה שאחרי מילות החלון — לכל הספר.")}>
+                          {t("רוחב החלון (במילים):")}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={8}
+                          step={1}
+                          data-testid="chalon-word-count-input"
+                          value={mainPara?.chalonWordCount ?? mainPara?.openingWordsBold ?? 1}
+                          onChange={e => {
+                            const n = Math.max(1, Math.min(8, Math.round(Number(e.target.value) || 1)));
+                            let next = designSettings;
+                            // globally: every role that uses a chalon gets the same count
+                            for (const role of Object.keys(designSettings.roleStyles) as ContentRole[]) {
+                              if (role === 'main_source' || isChalon(readMode(role))) {
+                                next = DesignSettingsEngine.updateRoleStyle(next, role, { paragraph: { chalonWordCount: n } }, 'user', t("רוחב החלון")).settings;
+                              }
+                            }
+                            applyWithHardRuleGuard(next, t("רוחב החלון"));
+                          }}
+                          className="w-24 bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-md px-2 py-1 text-xs font-mono"
+                        />
+                      </div>
+                    )}
                     {mode !== 'none' && mode !== 'chalon_opening_word' && (
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -3675,7 +3697,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                             max={72}
                             step={1}
                             data-testid="vilna-chalon-indent-input"
-                            value={indentPt}
+                            value={r2(indentPt)}
                             onChange={e => applyChalon(mode, Math.max(0, Math.min(72, Number(e.target.value) || 0)), lineCount, scope)}
                             className="w-full bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-md px-2 py-1 text-xs font-mono"
                           />
@@ -3811,7 +3833,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                             min={0}
                             max={24}
                             step={1}
-                            value={od.paddingPt}
+                            value={r2(od.paddingPt)}
                             onChange={e => {
                               const val = Math.max(0, Math.min(24, Number(e.target.value) || 0));
                               const next = DesignSettingsEngine.updateRavTextSettings(
@@ -4175,7 +4197,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                                 max={14}
                                 step={0.5}
                                 disabled={!st.enabled}
-                                value={st.fontSizePt}
+                                value={r2(st.fontSizePt)}
                                 onChange={e => {
                                   const val = Math.max(6, Math.min(14, Number(e.target.value) || 8.5));
                                   const updated = streams.map(item =>
@@ -4242,7 +4264,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   min={7}
                   max={16}
                   step={0.5}
-                  value={designSettings.footnotes.fontSizePt}
+                  value={r2(designSettings.footnotes.fontSizePt)}
                   onChange={e => {
                     const next = DesignSettingsEngine.updateFootnoteSettings(
                       designSettings,
@@ -4265,7 +4287,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   min={9}
                   max={22}
                   step={0.5}
-                  value={designSettings.footnotes.lineSpacingPt}
+                  value={r2(designSettings.footnotes.lineSpacingPt)}
                   onChange={e => {
                     const next = DesignSettingsEngine.updateFootnoteSettings(
                       designSettings,
@@ -4316,8 +4338,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                       {Math.round((designSettings.footnotes.separatorWidthRatio ?? 0.25) * 100)}%
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <RangeInput
+                    
                     min={10}
                     max={100}
                     step={5}
@@ -4344,8 +4366,8 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                       {designSettings.footnotes.separatorSpacingBelowPt ?? 4} pt
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <RangeInput
+                    
                     min={0}
                     max={16}
                     step={1}

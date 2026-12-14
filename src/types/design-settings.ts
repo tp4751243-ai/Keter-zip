@@ -178,6 +178,10 @@ export interface ParagraphStyleSettings {
   chalonIndentPt?: number;
   /** Number of indented lines for 'chalon_window' (1..6, default 2) */
   chalonLineCount?: number;
+  /** v0.10.59 (client item 35a) — chalon width in WORDS: line 2 of a
+   *  'chalon_opening_word' paragraph starts under word N+1 of line 1.
+   *  Falls back to openingWordsBold, then 1. */
+  chalonWordCount?: number;
   tabStopsPt: number[];
   /**
    * Layout training T8 — number of opening words of each paragraph set

@@ -117,6 +117,21 @@ interface PageCanvasProps {
       silent?: boolean;
     }
   ) => void;
+  /** v0.10.59 — Enter in the inline editor: split the unit at the caret. */
+  onSplitEditUnit?: (
+    unitId: string,
+    beforeSlice: string,
+    afterSlice: string,
+    options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
+  ) => boolean;
+  /** v0.10.59 — Backspace at the start: join the unit to the one before. */
+  onMergeEditUnitBackward?: (
+    unitId: string,
+    sliceText: string,
+    options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
+  ) => boolean;
+  /** v0.10.59 — where the inline editor puts the caret for this unit. */
+  editCaretHint?: { unitId: string; caret: 'start' | 'all' | { fromEnd: number } } | null;
 
   // --- v0.5.0 Part C — Module 8 (In-Page Editing & Shortcuts) ---------------
   // --- BEGIN Part C PageCanvas props (single delimited hunk) ----------------
@@ -323,6 +338,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onStartEditUnit,
   onCancelEditUnit,
   onCommitEditUnit,
+  onSplitEditUnit,
+  onMergeEditUnitBackward,
+  editCaretHint = null,
   // v0.5.0 Part C — Module 8 (see the props block above).
   enableContentEditableEditing = false,
   onInlineFormatChange,
@@ -533,10 +551,16 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           initialUnitBaselineTextRef.current = { unitId: editingUnitId, rawText: u.rawText };
         }
         setPendingSpaceEdit(null);
+        // v0.10.59 — after Enter / Backspace split or join paragraphs, the
+        // caret goes where the text continues (start of the new paragraph,
+        // the join point, or the placeholder selected).
+        const len = map.unitPageText.length;
+        const hint = editCaretHint && editCaretHint.unitId === editingUnitId ? editCaretHint.caret : 'end';
+        const at = hint === 'start' || hint === 'all' ? 0 : typeof hint === 'object' ? Math.max(0, Math.min(len, len - hint.fromEnd)) : len;
         setInPlaceSelection({
           unitId: editingUnitId,
-          anchorOffset: map.unitPageText.length,
-          focusOffset: map.unitPageText.length,
+          anchorOffset: hint === 'all' ? 0 : at,
+          focusOffset: hint === 'all' ? len : at,
         });
         setTimeout(() => {
           if (!enableContentEditableEditingRef.current) {
@@ -1738,6 +1762,15 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       e.stopPropagation();
       if (isCtrlOrMeta) {
         exitInPlaceEditing(true);
+      } else if (!e.shiftKey && onSplitEditUnit) {
+        // v0.10.59 (client item 21) — Enter splits the paragraph at the
+        // caret (a selection is replaced first), like a word processor.
+        const { start, end } = InPlaceEditEngine.getNormalizedRange(inPlaceSelection);
+        const done = onSplitEditUnit(inPlaceSelection.unitId, currentText.slice(0, start), currentText.slice(end), {
+          pageWordStartIndex: activeUnitMap.pageWordStartIndex ?? 0,
+          pageWordEndIndexExclusive: activeUnitMap.pageWordEndIndexExclusive ?? (activeUnitMap.totalUnitWords ?? 0),
+        });
+        if (done) setPendingSpaceEdit(null);
       } else {
         // Insert a space inside the paragraph flow (paragraphs in ContentUnit are single units)
         const { nextText, nextSelection } = InPlaceEditEngine.applyInsertText(
@@ -1797,6 +1830,21 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     if (e.key === 'Backspace') {
       e.preventDefault();
       e.stopPropagation();
+      // v0.10.59 — Backspace at the very start joins the paragraph to the
+      // one before it.
+      if (
+        onMergeEditUnitBackward &&
+        inPlaceSelection.anchorOffset === 0 &&
+        inPlaceSelection.focusOffset === 0 &&
+        (activeUnitMap.pageWordStartIndex ?? 0) === 0 &&
+        onMergeEditUnitBackward(inPlaceSelection.unitId, currentText, {
+          pageWordStartIndex: 0,
+          pageWordEndIndexExclusive: activeUnitMap.pageWordEndIndexExclusive ?? (activeUnitMap.totalUnitWords ?? 0),
+        })
+      ) {
+        setPendingSpaceEdit(null);
+        return;
+      }
       const { nextText, nextSelection } = InPlaceEditEngine.applyBackspace(
         currentText,
         inPlaceSelection,
@@ -2478,28 +2526,15 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     ws => ws.lineKey === lineKey && ws.wordIndexInLine === wIdx
                   );
                   if (map && wSpan) {
-                    const alreadyEditing =
-                      prevEditState.tool === 'type' || prevEditState.unitId === targetUnitId;
+                    // v0.10.59 (client item 19) — a double-click selects the
+                    // word, as in every editor (it used to only place a caret
+                    // when editing had not started yet).
                     setPendingSpaceEdit(null);
-                    if (alreadyEditing) {
-                      setInPlaceSelection({
-                        unitId: targetUnitId,
-                        anchorOffset: wSpan.charStart,
-                        focusOffset: wSpan.charEnd,
-                      });
-                    } else {
-                      const hitOffset = resolvePointerToUnitCharOffset(
-                        targetUnitId,
-                        wSpan,
-                        e.currentTarget,
-                        e.clientX
-                      );
-                      setInPlaceSelection({
-                        unitId: targetUnitId,
-                        anchorOffset: hitOffset,
-                        focusOffset: hitOffset,
-                      });
-                    }
+                    setInPlaceSelection({
+                      unitId: targetUnitId,
+                      anchorOffset: wSpan.charStart,
+                      focusOffset: wSpan.charEnd,
+                    });
                     setIsDraggingTextSelection(false);
                     setTimeout(() => {
                       if (!enableContentEditableEditingRef.current) {
@@ -3323,6 +3358,25 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                         }}
                         onFormatChange={patch =>
                           onInlineFormatChange?.(activeEditUnit.id, patch)
+                        }
+                        initialCaret={editCaretHint?.unitId === activeEditUnit.id ? editCaretHint.caret : 'end'}
+                        onSplit={
+                          onSplitEditUnit
+                            ? (before, after) =>
+                                onSplitEditUnit(activeEditUnit.id, before, after, {
+                                  pageWordStartIndex: activeUnitMap?.pageWordStartIndex ?? 0,
+                                  pageWordEndIndexExclusive: activeUnitMap?.pageWordEndIndexExclusive ?? (activeUnitMap?.totalUnitWords ?? 0),
+                                })
+                            : undefined
+                        }
+                        onMergeBackward={
+                          onMergeEditUnitBackward && (activeUnitMap?.pageWordStartIndex ?? 0) === 0
+                            ? text =>
+                                onMergeEditUnitBackward(activeEditUnit.id, text, {
+                                  pageWordStartIndex: activeUnitMap?.pageWordStartIndex ?? 0,
+                                  pageWordEndIndexExclusive: activeUnitMap?.pageWordEndIndexExclusive ?? (activeUnitMap?.totalUnitWords ?? 0),
+                                })
+                            : undefined
                         }
                       />
                     </div>

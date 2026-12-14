@@ -566,7 +566,7 @@ export class TypesetterEngine {
           const start = unitStartIdx.get(candUnit);
           if (lineIndexInUnit === 1 && st.paragraph.indentMode === 'chalon_opening_word' && start !== undefined && (start > from || from === 0 || words[from - 1]?.unitId !== candUnit)) {
             // line 2 starts under line 1's second word (natural spacing here)
-            const k = Math.max(1, Math.floor(st.paragraph.openingWordsBold ?? 1));
+            const k = Math.max(1, Math.floor(st.paragraph.chalonWordCount ?? st.paragraph.openingWordsBold ?? 1));
             let nat = 0;
             let n = 0;
             for (let j = start; j < to && n < k; j++) {
@@ -723,7 +723,7 @@ export class TypesetterEngine {
         if (this.designSettings && u) {
           const para = styleOf(last.role ?? defaultRole, u).paragraph;
           if (para.indentMode === 'chalon_opening_word') {
-            openingIndent.set(u, openingWordsIndentPt(last, para.openingWordsBold ?? 1));
+            openingIndent.set(u, openingWordsIndentPt(last, para.chalonWordCount ?? para.openingWordsBold ?? 1));
           }
         }
       }
@@ -1046,7 +1046,7 @@ export class TypesetterEngine {
         const l2 = finished[i];
         const para = styleOf(l2.role ?? defaultRole, l2.unitId ?? defaultUnitId).paragraph;
         if (para.indentMode !== 'chalon_opening_word') continue;
-        const newInd = openingWordsIndentPt(l1, para.openingWordsBold ?? 1);
+        const newInd = openingWordsIndentPt(l1, para.chalonWordCount ?? para.openingWordsBold ?? 1);
         const delta = newInd - (l2.hangingIndentPt ?? 0);
         if (Math.abs(delta) <= 0.01) continue;
         l2.hangingIndentPt = newInd;

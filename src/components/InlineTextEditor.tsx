@@ -44,6 +44,14 @@ interface InlineTextEditorProps {
   onCancel: () => void;
   /** Live formatting changes (font size / bold / alignment) for the block. */
   onFormatChange?: (patch: InlineFormatPatch) => void;
+  /** v0.10.59 — Enter: split the paragraph at the caret (text before / after). */
+  onSplit?: (before: string, after: string) => boolean;
+  /** v0.10.59 — Backspace at the very start: join with the paragraph before. */
+  onMergeBackward?: (text: string) => boolean;
+  /** v0.10.59 — where the caret starts: 'end' (default), 'start', 'all'
+   *  (the whole text selected, so typing replaces it), or N characters from
+   *  the end. */
+  initialCaret?: 'end' | 'start' | 'all' | { fromEnd: number };
 }
 
 /**
@@ -77,6 +85,9 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
   onCommit,
   onCancel,
   onFormatChange,
+  onSplit,
+  onMergeBackward,
+  initialCaret = 'end',
 }) => {
   const { t } = useLanguage();
   const editorRef = useRef<HTMLDivElement>(null);
@@ -124,7 +135,13 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
     el.focus({ preventScroll: true });
     const range = document.createRange();
     range.selectNodeContents(el);
-    range.collapse(false);
+    if (initialCaret === 'start') range.collapse(true);
+    else if (typeof initialCaret === 'object' && el.firstChild) {
+      const len = el.firstChild.textContent?.length ?? 0;
+      const at = Math.max(0, Math.min(len, len - initialCaret.fromEnd));
+      range.setStart(el.firstChild, at);
+      range.collapse(true);
+    } else if (initialCaret !== 'all') range.collapse(false);
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
@@ -150,7 +167,50 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
     if (clean) document.execCommand('insertText', false, clean);
   };
 
+  // v0.10.59 — the caret's character offset inside the box (null when the
+  // selection is not a collapsed caret inside it).
+  const caretOffset = (): number | null => {
+    const el = editorRef.current;
+    const sel = window.getSelection();
+    if (!el || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+    const r = sel.getRangeAt(0);
+    if (!el.contains(r.startContainer)) return null;
+    const pre = document.createRange();
+    pre.selectNodeContents(el);
+    pre.setEnd(r.startContainer, r.startOffset);
+    return pre.toString().length;
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // v0.10.59 (client item 21) — Enter splits the paragraph at the caret,
+    // like a word processor; Shift+Enter / Esc finish editing.
+    if (e.key === 'Enter' && !e.shiftKey && onSplit) {
+      e.preventDefault();
+      const text = editorRef.current?.textContent ?? latestTextRef.current ?? '';
+      const at = caretOffset() ?? text.length;
+      committedRef.current = true;
+      // the split already saved this text: the unit switch that follows
+      // must not write it back over the first paragraph
+      const session = editSessionRef.current;
+      editSessionRef.current = null;
+      // false = nothing to split here: keep editing in this box
+      if (!onSplit(text.slice(0, at), text.slice(at))) {
+        committedRef.current = false;
+        editSessionRef.current = session;
+      }
+      return;
+    }
+    if (e.key === 'Backspace' && onMergeBackward && caretOffset() === 0) {
+      e.preventDefault();
+      committedRef.current = true;
+      const session = editSessionRef.current;
+      editSessionRef.current = null;
+      if (!onMergeBackward(editorRef.current?.textContent ?? latestTextRef.current ?? '')) {
+        committedRef.current = false;
+        editSessionRef.current = session;
+      }
+      return;
+    }
     if (e.key === 'Escape' || e.key === 'Enter') {
       e.preventDefault();
       commit();
@@ -311,7 +371,7 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
         role="textbox"
         data-keter-inline-editor={unitId}
         aria-label={t('עריכת טקסט ישירה על הדף')}
-        aria-multiline="false"
+        aria-multiline={onSplit ? 'true' : 'false'}
         onInput={handleInput}
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}

@@ -2898,6 +2898,9 @@ export class DesignSettingsEngine {
       if (p.chalonLineCount !== undefined) {
         p.chalonLineCount = Math.round(clampNum(p.chalonLineCount, 1, 6, `שורות חלון (${roleLabel})`));
       }
+      if (p.chalonWordCount !== undefined) {
+        p.chalonWordCount = Math.round(clampNum(p.chalonWordCount, 1, 8, `רוחב חלון במילים (${roleLabel})`));
+      }
       if (p.minFollowingLines !== undefined) {
         p.minFollowingLines = Math.round(
           clampNum(p.minFollowingLines, 1, 8, `מינימום שורות המשך (${roleLabel})`)

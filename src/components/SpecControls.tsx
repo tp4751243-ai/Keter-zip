@@ -71,7 +71,7 @@ export const SpecValueControl: React.FC<{
     case 'number':
       return (
         <span className="flex items-center gap-1">
-          <input type="number" step="any" data-testid={tid} value={v === undefined ? '' : String(v)} onChange={e => e.target.value !== '' && onChange(it.id, Number(e.target.value))} className={`${input.replace('w-full ', '')} ${roomy ? 'w-28' : 'w-24'}`} />
+          <input type="number" step="any" data-testid={tid} value={v === undefined ? '' : String(typeof v === 'number' ? Math.round(v * 100) / 100 : v)} onChange={e => e.target.value !== '' && onChange(it.id, Number(e.target.value))} className={`${input.replace('w-full ', '')} ${roomy ? 'w-28' : 'w-24'}`} />
           {it.unit && <span className="text-[10px] text-[var(--ui-text-muted)] shrink-0">{he ? UNIT_HE[it.unit] ?? it.unit : it.unit}</span>}
         </span>
       );

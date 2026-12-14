@@ -116,6 +116,7 @@ export const SPEC_EXPLAIN: Readonly<Record<string, readonly [he: string, en: str
   'para.basedOn': ['על איזה סגנון אחר הסגנון הזה מבוסס.', 'Which other style this style is based on.'],
   'para.openingWords': ['כמה מילים בתחילת כל פסקה מודגשות.', 'How many words at each paragraph\'s start are bold.'],
   'para.openingWordsScale': ['כמה גדולות מילות הפתיחה ביחס לטקסט (100% = אותו גודל).', 'How large the opening words are vs. the text (100% = the same).'],
+  'para.chalonWords': ['כמה מילים רוחב החלון: השורה השנייה מתחילה מתחת למילה שאחריהן. חל על כל הספר. 0 = בלי חלון.', 'How many words wide the chalon is: line 2 starts under the word after them. Applies to the whole book. 0 = no chalon.'],
   'para.chalonLines': ['כמה שורות אחרי הראשונה זזות פנימה בחלון.', 'How many lines after the first are indented by the chalon.'],
   // spacing and justification
   'just.wordSpaceMin': ['הרווח הקטן ביותר שמותר בין מילים בשורה מיושרת.', 'The smallest word space allowed in a justified line.'],

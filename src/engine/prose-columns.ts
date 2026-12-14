@@ -80,6 +80,12 @@ const lineH = (l: TypesetLine, i: number, lines: TypesetLine[]): number => {
   return base + (first ? l.spaceBeforePt ?? 0 : 0) + (last ? l.spaceAfterPt ?? 0 : 0);
 };
 
+/** v0.10.59 — the space before a paragraph's first line: it sits ABOVE the
+ *  line (it was added after it, so a heading's "space before" showed up
+ *  below the heading and a paragraph's between its first two lines). */
+const spaceAbove = (l: TypesetLine, i: number, lines: TypesetLine[]): number =>
+  i === 0 || lines[i - 1].unitId !== l.unitId ? l.spaceBeforePt ?? 0 : 0;
+
 export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocument {
   const { geometry, designSettings, rulesConfig } = input;
   const contentW = geometry.pageWidth - geometry.marginInside - geometry.marginOutside;
@@ -346,7 +352,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           break;
         }
         rest.forEach((l, i) => {
-          placed.push(place(l, 0, contentW, y));
+          placed.push(place(l, 0, contentW, y + spaceAbove(l, i, rest)));
           y += lineH(l, i, rest);
           if (pageChapter === undefined && l.role === 'chapter') pageChapter = chapterOfUnit.get(l.unitId);
         });
@@ -471,10 +477,10 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         if (startUnit(i)) commitFootnotes(l.unitId);
         if (pageChapter === undefined) pageChapter = chapterOfUnit.get(l.unitId);
         if (i < takeRight) {
-          placed.push(place(l, contentW - colW, contentW, yr));
+          placed.push(place(l, contentW - colW, contentW, yr + spaceAbove(l, i, rest)));
           yr += hs[i];
         } else {
-          placed.push(place(l, 0, colW, yl));
+          placed.push(place(l, 0, colW, yl + spaceAbove(l, i, rest)));
           yl += hs[i];
         }
       }

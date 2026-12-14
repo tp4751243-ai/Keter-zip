@@ -69,7 +69,21 @@ interface FloatingContextToolbarProps {
   onPullLineToThisPage?: () => void;
   canPushLine?: boolean;
   canPullLine?: boolean;
+  /** v0.10.59 (client item 20) — change the selected paragraph's type. */
+  onChangeUnitRole?: (unitId: string, role: ContentUnit['role']) => void;
+  /** The book's main body role (main_source or regular_paragraph). */
+  mainRole?: ContentUnit['role'];
 }
+
+/** v0.10.59 — the paragraph types offered in the toolbar (item 20). */
+const PARAGRAPH_TYPES: ReadonlyArray<{ key: string; he: string; en: string; role: (main: ContentUnit['role']) => ContentUnit['role'] }> = [
+  { key: 'main', he: 'טקסט ראשי', en: 'Main text', role: main => main },
+  { key: 'heading', he: 'כותרת', en: 'Heading', role: () => 'heading' },
+  { key: 'subheading', he: 'כותרת משנה', en: 'Subheading', role: () => 'subheading' },
+  { key: 'commentary', he: 'פירוש', en: 'Commentary', role: () => 'primary_comment' },
+  { key: 'footnote', he: 'הערת שוליים', en: 'Footnote', role: () => 'footnote' },
+  { key: 'quote', he: 'ציטוט / פסוק', en: 'Quote / verse', role: () => 'verse' },
+];
 
 export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
   designSettings,
@@ -89,6 +103,8 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
   onPullLineToThisPage,
   canPushLine = false,
   canPullLine = false,
+  onChangeUnitRole,
+  mainRole = 'main_source',
 }) => {
   const { t, dir, lang } = useLanguage();
   const activeRole = selectedUnit?.role ?? 'main_source';
@@ -191,6 +207,25 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
               : 'bg-[var(--ui-text-muted)]'
           }`}
         />
+        {selectedUnit && !selectedWordInfo && onChangeUnitRole && selectedUnit.role !== 'continuation' ? (
+          <select
+            data-testid="paragraph-type-select"
+            value={PARAGRAPH_TYPES.find(p => p.role(mainRole) === selectedUnit.role)?.key ?? ''}
+            onChange={e => {
+              const pt = PARAGRAPH_TYPES.find(p => p.key === e.target.value);
+              if (pt) onChangeUnitRole(selectedUnit.id, pt.role(mainRole));
+            }}
+            title={t('סוג הפסקה')}
+            className="text-[11px] bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded px-1 py-0.5 max-w-[150px]"
+          >
+            {!PARAGRAPH_TYPES.some(p => p.role(mainRole) === selectedUnit.role) && (
+              <option value="">{roleLabel}</option>
+            )}
+            {PARAGRAPH_TYPES.map(p => (
+              <option key={p.key} value={p.key}>{lang === 'en' ? p.en : p.he}</option>
+            ))}
+          </select>
+        ) : (
         <span className="text-[11px] font-medium text-[var(--ui-text-primary)] max-w-[165px] truncate">
           {selectedWordInfo
             ? `מילה: "${selectedWordInfo.wordText}"`
@@ -198,6 +233,7 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
             ? `יחידה: ${roleLabel.split(' ')[0]}`
             : `סגנון: ${roleLabel.split(' ')[0]}`}
         </span>
+        )}
         {(selectedUnit || selectedWordInfo) && (
           <button
             onClick={onClearSelection}
