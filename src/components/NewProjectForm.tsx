@@ -17,6 +17,10 @@ import {
   HistoricalLayoutSummary,
 } from '../engine/historical-layouts';
 import { START_BOOK_OPTIONS, startOptionForSetup, type StartBookOption } from '../engine/layout-presets';
+
+// v0.10.57 (client item 47) — the Siddur template is not offered for now
+// (the recipe stays in the engine).
+const HIDDEN_START_BOOK_IDS: ReadonlySet<string> = new Set(['siddur']);
 // v0.9.8 Phase 1 — Sefer Wizard Step 1: archetype presets. An archetype
 // is a SELECTION of an existing core layout / historical recipe (see
 // engine/sefer-wizard.ts) — never a parallel preset table.
@@ -201,7 +205,9 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   const { t, lang } = useLanguage();
   const [title, setTitle] = useState<string>(initialTitle);
   const [selectedLayout, setSelectedLayout] = useState<BookLayoutType>(initialLayout);
-  const [mode, setMode] = useState<'blank' | 'sample'>(initialMode);
+  // v0.10.57 (client item 34) — always an empty start; no sample text.
+  void initialMode;
+  const mode: 'blank' | 'sample' = 'blank';
   // v0.9.8 Phase 1 — wizard Step 1: the picked archetype. Picking one
   // selects the mapped core layout + historical recipe in the EXISTING
   // state below (no second form state); clearing it (picking a core
@@ -352,7 +358,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
           data-testid={`${testId}-core-layouts`}
           className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
         >
-          {START_BOOK_OPTIONS.filter(o => o.id !== 'custom_layout').map((option) => {
+          {START_BOOK_OPTIONS.filter(o => o.id !== 'custom_layout' && !HIDDEN_START_BOOK_IDS.has(o.id)).map((option) => {
             const isSelected = optionId === option.id;
             const tid = option.archetypeId
               ? `${testId}-wizard-archetype-${option.archetypeId}`
@@ -417,61 +423,8 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         />
       )}
 
-      {/* Initial Content Mode */}
-      {studioMode === 'templates' && wizardStep !== 1 && (
-      <div className="space-y-2.5">
-        <label className="block font-semibold text-[var(--ui-text-secondary)]">
-          {t("תוכן התחלתי לפרויקט")}
-        </label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            data-testid={`${testId}-starter-blank`}
-            onClick={() => setMode('blank')}
-            className={`p-3.5 rounded-xl border text-start transition-all ${
-              mode === 'blank'
-                ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-selected-border)] text-[var(--ui-selected-text)]'
-                : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-            }`}
-          >
-            <div className="font-bold flex items-center justify-between">
-              <span>{t("מסמך חדש נקי (מוכן להקלדה / ייבוא וורד)")}</span>
-              {mode === 'blank' && (
-                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-              )}
-            </div>
-            <p className="text-[11px] text-[var(--ui-text-secondary)] mt-1">
-              {t("מתחיל עם פסקת פתיחה נקייה שניתן לערוך מיד או להחליף בייבוא DOCX.")}
-            </p>
-          </button>
-
-          <button
-            type="button"
-            data-testid={`${testId}-starter-sample`}
-            onClick={() => setMode('sample')}
-            className={`p-3.5 rounded-xl border text-start transition-all ${
-              mode === 'sample'
-                ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-selected-border)] text-[var(--ui-selected-text)]'
-                : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-            }`}
-          >
-            <div className="font-bold flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                <span>{t("טקסט לדוגמה בסוג הספר שנבחר")}</span>
-              </span>
-              {mode === 'sample' && (
-                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-              )}
-            </div>
-            <p className="text-[11px] text-[var(--ui-text-secondary)] mt-1">
-              {t("פותח את הספר עם טקסט לדוגמה המתאים לסוג הספר (גמרא, חומש, משניות, סידור…) כדי לראות את העימוד מיד.")}
-            </p>
-          </button>
-        </div>
-      </div>
-
-      )}
+      {/* v0.10.57 (client item 34) — no sample text: a new book starts empty
+          and is filled from the user's own Word file. */}
 
       {/* Footer (hidden when the parent owns the actions — Home's Step 2;
           the custom studio has its own Create button) */}

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { isSpecItemOffered } from '../engine/settings-visibility';
 import { Lock, Star } from 'lucide-react';
 import { specItemsIn, type SpecCategoryId, type SpecItem, type SpecValue } from '../engine/book-spec';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -118,7 +119,8 @@ export const SpecControls: React.FC<{
   const he = lang !== 'en';
   const [query, setQuery] = useState('');
   const items = useMemo(
-    () => specItemsIn(category).filter(i => (!liveOnly || i.status !== 'planned') && (!itemFilter || itemFilter(i))),
+    // v0.10.57 — settings no longer offered stay in the engine, not here.
+    () => specItemsIn(category).filter(i => isSpecItemOffered(i) && (!liveOnly || i.status !== 'planned') && (!itemFilter || itemFilter(i))),
     [category, liveOnly, itemFilter]
   );
   const shown = items.filter(i => !query.trim() || `${i.he} ${i.en} ${i.id}`.toLowerCase().includes(query.trim().toLowerCase()));

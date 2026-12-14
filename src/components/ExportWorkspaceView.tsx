@@ -126,7 +126,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
   const specBleed = Number(designSettings?.bookSpec?.['page.bleed']);
   const [printBleedMm, setPrintBleedMm] = useState<number>(Number.isFinite(specBleed) && specBleed >= 0 && specBleed <= 10 ? specBleed : 3);
   const [printTextBlack, setPrintTextBlack] = useState<boolean>(designSettings?.bookSpec?.['output.textBlack'] === true);
-  const [printBleedEnabled, setPrintBleedEnabled] = useState<boolean>(true);
+  const [printBleedEnabled, setPrintBleedEnabled] = useState<boolean>(false); // v0.10.57: bleed no longer offered — off
   const [printPageFrom, setPrintPageFrom] = useState<string>('');
   const [printPageTo, setPrintPageTo] = useState<string>('');
   const [printSpreads, setPrintSpreads] = useState<boolean>(false);
@@ -760,35 +760,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
               </label>
             </div>
 
-            {/* Bleed */}
-            <div>
-              <label className="block text-xs font-semibold text-[var(--ui-text-primary)] mb-1.5">
-                {t("בליד — רווח לחיתוך (מ״מ):")}
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={printBleedEnabled}
-                  onChange={e => setPrintBleedEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-[var(--ui-accent)]"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  step={0.5}
-                  dir="ltr"
-                  value={printBleedMm}
-                  disabled={!printBleedEnabled || printPurpose === 'screen'}
-                  onChange={e => setPrintBleedMm(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-20 bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded-lg px-2 py-2 text-xs text-[var(--ui-text-primary)] focus:outline-none focus:border-[var(--ui-accent)] disabled:opacity-50"
-                />
-                <span className="text-[10px] text-[var(--ui-text-muted)]">
-                  {t("ברירת מחדל 3 מ״מ")}
-                </span>
-              </div>
-            </div>
-
+            {/* v0.10.57 (client item 40) — the bleed control is no longer offered. */}
             {/* Page range */}
             <div>
               <label className="block text-xs font-semibold text-[var(--ui-text-primary)] mb-1.5">
@@ -1029,204 +1001,9 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
           )}
         </div>
 
-        {/* PREFLIGHT & QUALITY READINESS SUMMARY */}
-        <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--ui-border)] pb-3">
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-5 h-5 text-[var(--ui-success)]" />
-              <div>
-                <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">
-                  דו״ח בקרת איכות קדם-דפוס (Preflight & Layout QA)
-                </h2>
-                <p className="text-[11px] text-[var(--ui-text-secondary)]">
-                  
-                  {t("בדיקת שלמות טקסט, אפס חפיפות גאומטריות, עמידה בחוקי מנוע קשיחים (Level 0) ואיזון עמודים")}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onOpenRulesModal}
-              className="px-3 py-1.5 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs font-medium text-[var(--ui-text-primary)]"
-            >
-              
-              {t("הגדרות חוקי עימוד")}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)]">
-              <span className="text-[11px] text-[var(--ui-text-secondary)] block">
-                
-                {t("ציון איכות עימוד ממוצע")}
-              </span>
-              <span className="text-base font-bold text-[var(--ui-text-primary)] mt-0.5 block">
-                {bookDoc.averageQualityScore ?? qaScore}/100
-              </span>
-            </div>
-
-            <div className="p-3 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)]">
-              <span className="text-[11px] text-[var(--ui-text-secondary)] block">
-                
-                {t("התנגשויות / חפיפות טקסט")}
-              </span>
-              <span
-                className={`text-base font-bold mt-0.5 block ${
-                  totalCollisions === 0
-                    ? 'text-[var(--ui-success)]'
-                    : 'text-[var(--ui-danger)]'
-                }`}
-              >
-                {totalCollisions === 0 ? t("0 (תקין לחלוטין)") : totalCollisions === 1 ? tf('{count} חפיפה', { count: totalCollisions }) : tf('{count} חפיפות', { count: totalCollisions })}
-              </span>
-            </div>
-
-            {/* v0.8.0 Part E — PDF font preflight tile: a scanned system
-                font without an uploaded binary fails the PDF export, so
-                flag it here, where the user is about to export. */}
-            <div className="p-3 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)]" title={pdfFontCheck.nonEmbeddable.length > 0 ? pdfFontCheck.nonEmbeddable.join('\n') : undefined}>
-              <span className="text-[11px] text-[var(--ui-text-secondary)] block">
-                {t("גופנים ב-PDF")}
-              </span>
-              <span
-                className={`text-base font-bold mt-0.5 block ${
-                  pdfFontCheck.nonEmbeddable.length === 0
-                    ? 'text-[var(--ui-success)]'
-                    : 'text-[var(--ui-warning)]'
-                }`}
-              >
-                {pdfFontCheck.nonEmbeddable.length === 0
-                  ? t("הכל ניתן להטמעה")
-                  : `${pdfFontCheck.nonEmbeddable.length} ${t('גופנים לא ניתנים להטמעה')}`}
-              </span>
-              {pdfFontCheck.nonEmbeddable.length > 0 && (
-                <span className="text-[10px] text-[var(--ui-warning)] block mt-0.5 leading-snug">
-                  {t('העלה קובץ TTF/OTF במנהל הגופנים, אחרת ייצוא ה-PDF ייכשל.')}
-                </span>
-              )}
-            </div>
-
-            <div className="p-3 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)]">
-              <span className="text-[11px] text-[var(--ui-text-secondary)] block">
-                
-                {t("חוקי מנוע קשיחים (Level 0)")}
-              </span>
-              <span
-                className={`text-base font-bold mt-0.5 block ${
-                  hardRuleViolations === 0
-                    ? 'text-[var(--ui-success)]'
-                    : 'text-[var(--ui-warning)]'
-                }`}
-              >
-                {hardRuleViolations === 0 ? t("עובר במלואו") : hardRuleViolations === 1 ? tf('{count} התראה', { count: hardRuleViolations }) : tf('{count} התראות', { count: hardRuleViolations })}
-              </span>
-            </div>
-
-            <div className="p-3 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)]">
-              <span className="text-[11px] text-[var(--ui-text-secondary)] block">
-                
-                {t("שלמות יחידות וקישורים")}
-              </span>
-              <span className="text-base font-bold text-[var(--ui-text-primary)] mt-0.5 block">
-                {validationReport.totalUnits}  {t("יח׳ ·")} {validationReport.totalLinks}  {t("קישורים")}
-              </span>
-            </div>
-          </div>
-
-          {/* Page-by-page quick selector & inspection */}
-          <div className="pt-2">
-            <div className="text-xs font-semibold text-[var(--ui-text-primary)] mb-2 flex items-center gap-1.5">
-              <BookOpen className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-              <span>{t("עמודי הספר המוכנים לייצוא (")}{totalPages}  {t("עמודים):")}</span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {bookDoc.pages.map((p, idx) => {
-                const isSelected = idx === currentPageIndex;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => onSelectPage(idx)}
-                    className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-2 transition-all ${
-                      isSelected
-                        ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)] text-[var(--ui-accent)] font-semibold'
-                        : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]'
-                    }`}
-                  >
-                    <span>{t("דף")} {p.pageNumberHebrew}</span>
-                    <span className="text-[10px] opacity-75 font-mono">
-                      ({p.layoutScore?.totalScore ?? 95}%)
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Active Page QA Details */}
-          {criticalIssues.length === 0 && warningIssues.length === 0 ? (
-            <div className="p-3 rounded-lg bg-[var(--ui-success-bg)] border border-[var(--ui-success)]/30 text-[var(--ui-success)] text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>
-                
-                {t("דף")} {activePage?.pageNumberHebrew ?? 'א׳'}  {t("עבר את כל בדיקות הקדם-דפוס ללא שגיאות או אזהרות. מוכן להפקה!")}
-              </span>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {[...criticalIssues, ...warningIssues].map(issue => (
-                <div
-                  key={issue.id}
-                  className="p-2.5 rounded-lg bg-[var(--ui-warning-bg)] border border-[var(--ui-warning)]/30 text-[var(--ui-warning)] text-xs flex items-center gap-2"
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>{issue.message}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Engine Structured Diagnostics */}
-          {bookDoc.diagnostics && bookDoc.diagnostics.length > 0 && (
-            <div className="space-y-1.5 pt-2 border-t border-[var(--ui-border)]" data-testid="export-structured-diagnostics">
-              <div className="text-xs font-semibold text-[var(--ui-text-primary)]">
-                {t("אבחוני מנוע קדם-דפוס")} ({bookDoc.diagnostics.length})
-              </div>
-              {bookDoc.diagnostics.slice(0, 10).map(diag => (
-                <div
-                  key={diag.id}
-                  className="p-2.5 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-xs flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle
-                      className={`w-4 h-4 shrink-0 ${
-                        diag.severity === 'critical'
-                          ? 'text-[var(--ui-danger)]'
-                          : diag.severity === 'warning'
-                            ? 'text-[var(--ui-warning)]'
-                            : 'text-[var(--ui-accent)]'
-                      }`}
-                    />
-                    <span>{lang === 'en' ? diag.messageEn : diag.messageHe}</span>
-                  </div>
-                  {diag.fixAction && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (onDiagnosticAction) onDiagnosticAction(diag);
-                        else onReturnToEdit();
-                      }}
-                      className="shrink-0 px-2.5 py-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)] text-[11px] font-medium"
-                    >
-                      {lang === 'en' ? diag.fixAction.labelEn : diag.fixAction.labelHe}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        {/* v0.10.57 (client item 15) — the pre-press QC report is gone; real
+            problems (overlaps, overflow) are flagged in the editor where they
+            are, and nothing is shown when there are none. */}
       </div>
     </div>
   );

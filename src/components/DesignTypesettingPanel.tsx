@@ -100,6 +100,8 @@ export type InspectorMainTab =
   | 'features'
   | 'book_spec';
 
+const HIDDEN_INSPECTOR_TABS: ReadonlySet<InspectorMainTab> = new Set<InspectorMainTab>(['book_spec', 'rav_text']);
+
 interface DesignTypesettingPanelProps {
   /** v0.10.49 — the streams (roles) on the current page: hover outlines one on the page, click designs it. */
   pageRoles?: string[];
@@ -191,7 +193,11 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
   // The engine stores points; values are converted both ways on the fly.
   const [marginUnit, setMarginUnit] = useState<MarginUnit>('pt');
   const [internalTab, setInternalTab] = useState<InspectorMainTab>(activeMainTab);
-  const currentTab = onMainTabChange ? activeMainTab : internalTab;
+  // v0.10.57 (client items 10, 36) — "Settings by category" and
+  // "Gemara and commentaries" are no longer offered as tabs; a request for
+  // either opens Quick-Tune. The settings themselves are unchanged.
+  const requestedTab = onMainTabChange ? activeMainTab : internalTab;
+  const currentTab: InspectorMainTab = HIDDEN_INSPECTOR_TABS.has(requestedTab) ? 'quick_tune' : requestedTab;
   const setTab = (t: InspectorMainTab) => {
     setInternalTab(t);
     if (onMainTabChange) onMainTabChange(t);
@@ -408,12 +414,10 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     // v0.10.39 — the editor by the user's sixteen categories, first: every
     // book (trained presets too) shows and changes its settings here; the
     // detailed tabs after it stay for the fine tools (knee, tiers …).
-    { id: 'book_spec', label: t("הגדרות לפי קטגוריה"), icon: FolderKanban },
     { id: 'quick_tune', label: t("כוונון מהיר"), icon: Sliders },
     { id: 'typography', label: t("אותיות וגופן"), icon: Type },
     { id: 'paragraph', label: t("פסקה וריווח"), icon: AlignJustify },
     { id: 'page_geometry', label: t("עמוד ושוליים"), icon: Columns },
-    { id: 'rav_text', label: t("גמרא ומפרשים"), icon: Layers },
     { id: 'footnotes', label: t("הערות שוליים"), icon: FileText },
     // v0.5.0 (Title Page / Shaar Blat builder).
     { id: 'title_page', label: t("עמוד שער"), icon: BookOpen },
@@ -780,7 +784,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 
                 {t("הדגשה וסגנון תו:")}
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() =>
                     handleUpdateChar(
@@ -821,22 +825,6 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   <span>{t("נטוי")}</span>
                 </button>
 
-                <button
-                  onClick={() =>
-                    handleUpdateChar(
-                      { isUnderline: !charStyle.isUnderline },
-                      !charStyle.isUnderline ? t("קו תחתון") : t("ביטול קו תחתון")
-                    )
-                  }
-                  className={`py-1.5 px-2 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-medium transition-colors ${
-                    charStyle.isUnderline
-                      ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)] text-[var(--ui-accent)] font-bold'
-                      : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] text-[var(--ui-text-secondary)]'
-                  }`}
-                >
-                  <Underline className="w-3.5 h-3.5" />
-                  <span>{t("קו תחתון")}</span>
-                </button>
               </div>
             </div>
 
@@ -921,59 +909,9 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               </div>
             </div>
 
-            {/* OpenType Hebrew Diacritics & Taamim Controls */}
-            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
-              <div className="text-[11px] font-semibold text-[var(--ui-text-primary)]">
-                
-                {t("ניקוד וטעמים:")}
-              </div>
-              <Hint>{t("האפשרויות האלה קובעות איך הניקוד והטעמים יושבים על האותיות. ברוב הספרים — הכול מסומן.")}</Hint>
-              {(
-                [
-                  {
-                    key: 'markPositioning',
-                    label: t("ניקוד יושב בדיוק מעל האות"),
-                  },
-                  {
-                    key: 'markToMark',
-                    label: t("ניקוד וטעמים אחד על השני"),
-                  },
-                  {
-                    key: 'ligatures',
-                    label: t("חיבור אותיות (אל״ף-למ״ד)"),
-                  },
-                  {
-                    key: 'kerning',
-                    label: t("רווח נכון בין אותיות צמודות"),
-                  },
-                ] as const
-              ).map(feat => (
-                <label
-                  key={feat.key}
-                  className="flex items-center justify-between p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer"
-                >
-                  <span className="text-[11px] text-[var(--ui-text-primary)]">
-                    {feat.label}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(charStyle.openTypeFeatures?.[feat.key])}
-                    onChange={e =>
-                      handleUpdateChar(
-                        {
-                          openTypeFeatures: {
-                            ...charStyle.openTypeFeatures,
-                            [feat.key]: e.target.checked,
-                          },
-                        },
-                        feat.label
-                      )
-                    }
-                    className="accent-[var(--ui-accent)]"
-                  />
-                </label>
-              ))}
-            </div>
+            {/* v0.10.57 (client items 32, 36) — underline and the nikud /
+                OpenType switches are no longer offered; the font features stay
+                at the engine defaults. */}
           </div>
         )}
 
@@ -1102,7 +1040,9 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 <option value="first_line">{t("הזחת שורה ראשונה")}</option>
                 <option value="hanging">{t("הזחה תלויה")}</option>
                 <option value="chalon_second_line">{t("חלון — מהשורה השנייה")}</option>
-                <option value="chalon_window">{t("חלון — מספר שורות")}</option>
+                {/* v0.10.57 (client item 35b) — the multi-line chalon is no longer
+                    offered; a book that already uses it still shows it. */}
+                {paraStyle.indentMode === 'chalon_window' && <option value="chalon_window">{t("חלון — מספר שורות")}</option>}
                 <option value="chalon_all">{t("חלון — כל השורות")}</option>
               </select>
               {(paraStyle.indentMode ?? 'none') !== 'none' && (
@@ -1758,8 +1698,13 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   </div>
                 ))}
               </div>
-              <label className="flex items-center justify-between p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer">
-                <span>{t("שוליים ממורכזים")}</span>
+              {/* v0.10.57 (client item 27) — was "centered margins"; it is the
+                  mirror switch for facing pages, so it is named for that. */}
+              <label
+                className="flex items-center justify-between p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer"
+                title={t("בספר מודפס משני הצדדים: השוליים הפנימיים (ליד הכריכה) מתחלפים בין עמוד ימין לעמוד שמאל, כך שתמיד יהיו בצד הכריכה. כבוי = אותם שוליים בכל העמודים.")}
+              >
+                <span>{t("שוליים פנימיים מתחלפים (ספר דו-צדדי)")}</span>
                 <input
                   type="checkbox"
                   data-testid="quick-tune-mirror-margins"
@@ -1777,7 +1722,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                 />
               </label>
               <p className="text-[10px] text-[var(--ui-text-secondary)]">
-                {t("שוליים פנימיים וחיצוניים נפרדים; כבוי = שני הצדדים שווים לשוליים הפנימיים.")}
+                {t("פועל: השוליים ליד הכריכה מתחלפים בין עמוד ימין לשמאל. כבוי: שני הצדדים שווים לשוליים הפנימיים.")}
               </p>
             </div>
 

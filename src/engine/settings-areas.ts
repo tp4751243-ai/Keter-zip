@@ -16,13 +16,13 @@ export interface SettingsArea { id: SettingsAreaId; he: string; en: string; desc
 export const SETTINGS_AREAS: ReadonlyArray<SettingsArea> = Object.freeze([
   { id: 'page', he: 'עמוד ופריסה', en: 'Page and layout', descHe: 'גודל העמוד, השוליים והטורים: איפה הטקסט יושב בדף.', descEn: 'Page size, margins and columns: where the text sits on the page.' },
   { id: 'text', he: 'טקסט ואותיות', en: 'Text and letters', descHe: 'גופן, גודל, צבע, פיסוק ותווים מיוחדים.', descEn: 'Font, size, colour, punctuation and special characters.' },
-  { id: 'para', he: 'פסקאות ושבירות', en: 'Paragraphs and breaks', descHe: 'יישור, הזחות, רווחים, ואיך שורות ועמודים נשברים.', descEn: 'Alignment, indents, spacing, and how lines and pages break.' },
+  { id: 'para', he: 'פסקאות ושבירות', en: 'Paragraphs and breaks', descHe: 'יישור, הזחות, רווחים, ואיך שורות נשברות.', descEn: 'Alignment, indents, spacing, and how lines break.' },
   { id: 'niq', he: 'ניקוד, טעמים ושמות קודש', en: 'Nikud, taamim and Divine Names', descHe: 'איך מוצגים ניקוד וטעמים, ואיך מוצגים שמות קודש.', descEn: 'How nikud and taamim are shown, and how Divine Names are written.' },
   { id: 'streams', he: 'גמרא, מפרשים וזרמים', en: 'Gemara, commentaries and streams', descHe: 'המפרשים סביב הטקסט, דיבור המתחיל, וצורת הדף בספרי ש״ס ומפרשים.', descEn: 'Commentaries around the text, dibbur hamatchil, and the shape of a Shas-style page.' },
-  { id: 'notes', he: 'הערות, ציונים ומראי מקום', en: 'Notes, markers and references', descHe: 'הערות שוליים והערות צד, סימני הפניה ומראי מקום.', descEn: 'Footnotes and side notes, reference marks and cross-references.' },
+  { id: 'notes', he: 'הערות, ציונים ומראי מקום', en: 'Notes, markers and references', descHe: 'הערות שוליים, סימני הפניה ומראי מקום.', descEn: 'Footnotes, reference marks and cross-references.' },
   { id: 'head', he: 'כותרות ומספור', en: 'Headings and numbering', descHe: 'כותרות רצות, מספרי עמודים, דף ועמוד וגימטריה.', descEn: 'Running heads, page numbers, daf and amud, and gematria.' },
   { id: 'designs', he: 'עיטורים ומסגרות', en: 'Ornaments and frames', descHe: 'מסגרות, עיטורים, קווים מפרידים ותיבת המילה הראשונה.', descEn: 'Frames, ornaments, separator rules and the first-word box.' },
-  { id: 'front', he: 'שער, הקדמה ומפתחות', en: 'Title, introduction and indexes', descHe: 'עמוד השער, הסכמות, הקדמה, תוכן עניינים, קרדיטים ושדרה.', descEn: 'Title page, approbations, introduction, contents, credits and spine.' },
+  { id: 'front', he: 'שער, הקדמה ומפתחות', en: 'Title, introduction and indexes', descHe: 'עמוד השער, הקדמה, תוכן עניינים, קרדיטים ושדרה.', descEn: 'Title page, introduction, contents, credits and spine.' },
   { id: 'export', he: 'הדפסה וייצוא', en: 'Print and export', descHe: 'קובץ PDF להדפסה, סימני דפוס, ובדיקה לפני שליחה.', descEn: 'The print PDF, printer marks, and checks before sending.' },
 ]);
 

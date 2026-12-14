@@ -105,7 +105,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
   // form through onSetupChange. No localStorage seam any more.
   const [homeSetup, setHomeSetup] = useState<ChosenSetup>({ baseLayout: 'rav_text' });
   const [homeTitle, setHomeTitle] = useState<string>('');
-  const [homeMode, setHomeMode] = useState<'blank' | 'sample'>('sample');
+  const [homeMode, setHomeMode] = useState<'blank' | 'sample'>('blank'); // v0.10.57: no sample text
   const [stagedFileCount, setStagedFileCount] = useState<number>(0);
   // v0.10.47 — the new-book wizard really is two steps now: type, then name + files.
   const [wizardStep, setWizardStep] = useState<1 | 2>(1);
@@ -482,7 +482,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
           <NewProjectForm
             initialTitle=""
             initialLayout="rav_text"
-            initialMode="sample"
+            initialMode="blank"
             submitLabel={t("צור פרויקט חדש")}
             testId="home-new-project"
             footerMode="none"

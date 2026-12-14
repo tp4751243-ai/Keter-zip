@@ -79,10 +79,15 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
   void libraryEntries; // re-render on library changes (isFontAvailable reads it)
   const missing = !!value && !availableFonts.some(f => f.family.toLowerCase() === value.trim().toLowerCase()) && !isFontAvailable(value);
 
-  const merged = useMemo(
-    () => mergeEntries(libraryEntries, availableFonts),
-    [libraryEntries, availableFonts]
-  );
+  // v0.10.57 (client item 28) — only the fonts installed on this computer
+  // are offered; the fonts bundled with Keter stay in the engine (templates
+  // and old books still use them) but are listed only when the computer's
+  // fonts could not be read at all, so the list is never empty.
+  const merged = useMemo(() => {
+    const all = mergeEntries(libraryEntries, availableFonts);
+    const installed = all.filter(f => f.source !== 'built-in');
+    return installed.length > 0 ? installed : all;
+  }, [libraryEntries, availableFonts]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();

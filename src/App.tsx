@@ -418,7 +418,7 @@ export default function App() {
   const [navigatorWidth, setNavigatorWidth] = useState<number>(272);
 
   const [rightDrawerMode, setRightDrawerMode] = useState<RightDrawerMode>(null);
-  const [inspectorMainTab, setInspectorMainTab] = useState<InspectorMainTab>('book_spec');
+  const [inspectorMainTab, setInspectorMainTab] = useState<InspectorMainTab>('quick_tune');
   const [rightDockWidth, setRightDockWidth] = useState<number>(360);
 
   // Resizing interaction state
@@ -468,8 +468,10 @@ export default function App() {
   // section, the status-bar QA button, the Automated Test panel, the
   // architecture-report modal and the QA-fix list are all hidden AND
   // unreachable. Toggle: Ctrl+Shift+D or the header-menu switch.
+  // v0.10.57 (client item 11) — Developer Mode exists only in the
+  // development build; the installed app never turns it on.
   const [developerMode, setDeveloperMode] = useState<boolean>(() =>
-    isDeveloperModeEnabled()
+    import.meta.env.DEV && isDeveloperModeEnabled()
   );
   const handleToggleDeveloperMode = useCallback(() => {
     setDeveloperMode(prev => {
@@ -484,7 +486,7 @@ export default function App() {
   // never interferes with editing shortcuts.)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
+      if (import.meta.env.DEV && e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
         e.preventDefault();
         handleToggleDeveloperMode();
       }
@@ -512,9 +514,9 @@ export default function App() {
   // frame drawing outside custom layouts, the frame-geometry bar, the
   // secondary tool buttons; advanced shows everything as before.
   const [isBookDesignOpen, setIsBookDesignOpen] = useState<boolean>(false);
-  const [advancedUi, setAdvancedUi] = useState<boolean>(() => {
-    try { return localStorage.getItem('keter-ui-advanced') === '1'; } catch { return false; }
-  });
+  // v0.10.57 (client item 13) — Advanced mode (frame/shape drawing) is no
+  // longer offered; the flag stays so the code paths behind it remain.
+  const [advancedUi, setAdvancedUi] = useState<boolean>(false);
   const toggleAdvancedUi = useCallback(() => {
     setAdvancedUi(v => {
       try { localStorage.setItem('keter-ui-advanced', v ? '0' : '1'); } catch { /* private mode */ }
@@ -2287,7 +2289,8 @@ export default function App() {
     canRedo,
     onUndo: handleUndo,
     onRedo: handleRedo,
-    onOpenFindReplace: () => setIsSearchOpen(true),
+    // v0.10.57 (client item 16) — Search & Replace is no longer offered.
+    onOpenFindReplace: () => undefined,
     getActiveEditableElement: () =>
       document.querySelector<HTMLElement>('[data-keter-inline-editor]'),
   });
@@ -3518,8 +3521,6 @@ export default function App() {
       { id: 'docx', label: t('ייבוא קובץ Word (DOCX)…'), hint: 'Ctrl+O', run: handleRequestOpenDocx },
       { id: 'open-keter', label: t('פתיחת קובץ פרויקט (.keter)…'), run: handleRequestOpenProjectFile },
       { id: 'save', label: t('שמירת הפרויקט'), hint: 'Ctrl+S', run: () => void handleSaveProjectFile() },
-      { id: 'search', label: t('חיפוש והחלפה'), run: () => { setActiveWorkMode('edit'); setIsSearchOpen(true); } },
-      { id: 'proof', label: t('הגהה'), run: () => { setActiveWorkMode('edit'); setIsProofingOpen(true); } },
       { id: 'pages', label: t('דפים'), hint: t('מעבר לעמוד'), run: () => { setActiveWorkMode('edit'); setIsNavigatorOpen(true); setNavigatorTab('pages'); } },
       { id: 'export', label: t('מעבר לשלב הייצוא'), run: () => setActiveWorkMode('export') },
       { id: 'design', label: t('פתיחת חלונית העיצוב'), run: () => { setActiveWorkMode('edit'); setRightDrawerMode('design'); } },
@@ -4123,17 +4124,13 @@ export default function App() {
               {layoutType !== 'custom_layout' && !advancedUi && (
                 <button type="button" data-testid="simple-type-tool" aria-pressed={activeTool === 'type'} onClick={() => handleFrameToolChange(activeTool === 'type' ? 'select' : 'type')} title={t('כלי עריכת טקסט (T) — לחיצה על טקסט בדף עורכת ישירות במקום')} className={`px-2.5 py-1 rounded-md border whitespace-nowrap ${activeTool === 'type' ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'}`}>{t("עריכת טקסט")}</button>
               )}
-              <button type="button" onClick={() => setIsSearchOpen(v => !v)} title={t("חפשו מילה בספר והחליפו אותה")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("חיפוש והחלפה")}</button>
-              <button type="button" onClick={() => setIsProofingOpen(v => !v)} title={t("בדקו שגיאות כתיב וניקוד בספר")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("הגהה")} ({textIssues.length})</button>
               <button type="button" onClick={() => { setActiveWorkMode('edit'); setIsNavigatorOpen(true); setNavigatorTab('pages'); }} title={t("ראו את כל העמודים בבת אחת")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("דפים")}</button>
               {(advancedUi || showMoreTools) && (<button type="button" onClick={() => setIsPaletteOpen(true)} title={t("כל הפעולות במקום אחד (Ctrl+K)")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">⌘K {t("פקודות")}</button>)}
-              {(advancedUi || showMoreTools) && (<button ref={workspaceMenuButtonRef} type="button" onClick={openWorkspaceMenu} title={t("שמור את סידור הלוחות הנוכחי כסביבת עבודה, או טען סביבה שמורה")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("סביבות עבודה")}</button>)}
-              {(advancedUi || showMoreTools) && (<button type="button" onClick={() => setShowShasPanel(v => !v)} title={t("אימות דיבור המתחיל, רצף דפים ופגמי עימוד ש״ס")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("בדיקת ש״ס")}</button>)}
               {/* v0.5.0 (integrator — simplification): the secondary tools
                   (page fixes, suggestions, print version, local library,
                   anchors) sit behind this disclosure instead of crowding
                   the toolbar — nothing was removed, only tucked away. */}
-              <button type="button" onClick={() => setShowMoreTools(v => !v)} title={t("כלים נוספים: תיקוני עמוד, הצעות, גרסת דפוס, ספרייה מקומית, סימני ניקוד")} aria-expanded={showMoreTools} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("אפשרויות נוספות")} {showMoreTools ? '▴' : '▾'}</button>
+              <button type="button" onClick={() => setShowMoreTools(v => !v)} title={t("כלים נוספים: פקודות והצעות")} aria-expanded={showMoreTools} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("אפשרויות נוספות")} {showMoreTools ? '▴' : '▾'}</button>
               {showMoreTools && (
                 <>
               {/* v0.9.8 Phase 1 — Developer Mode OFF hides the QA-audit
@@ -4143,40 +4140,9 @@ export default function App() {
               <button type="button" onClick={() => setShowQaFixList(v => !v)} title={t("בדקו שהעמוד נראה טוב לדפוס")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("תיקוני עמוד")}</button>
               )}
               <button type="button" onClick={() => setShowSuggestions(v => !v)} title={t("הצעות לשיפור מהמערכת")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("הצעות")} ({suggestions.filter(x => x.status === 'pending').length})</button>
-              <button type="button" onClick={handleFreezePrintVersion} title={t("שמרו גרסה קפואה להדפסה, שלא תשתנה")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("גרסת דפוס")} ({printVersions.length})</button>
-              <button type="button" onClick={() => libraryFileInputRef.current?.click()} title={t("פתחו קבצי Word מהספרייה שלכם")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("ספרייה מקומית")}</button>
-              {/* v0.9.8 Uniformity Audit — renamed "עוגנים" → "סימני
-                  ניקוד": the old label read as dibbur-anchor links next
-                  to the "קישורי ד״ה" button. These are the small marks
-                  that show where nikud/taamim attach on the page. */}
-              <button
-                type="button"
-                onClick={() => setShowAnchors(v => !v)}
-                title={t("הצג סימני ניקוד וטעמים על העמוד")}
-                className={`px-2.5 py-1 rounded-md border whitespace-nowrap ${showAnchors ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'}`}
-              >
-                {t("סימני ניקוד")}
-              </button>
-              {/* v0.9.8 Phase 5 — "Show Anchor Links": draws the Phase 3
-                  AnchorLinks as connector lines between the real rendered
-                  dibbur word and its target phrase; a click on a dibbur
-                  word while it is on arms click-to-re-anchor. */}
-              <button
-                type="button"
-                data-testid="toggle-anchor-links"
-                onClick={() => {
-                  setShowAnchorLinks(v => !v);
-                  setReAnchorPendingUnitId(null);
-                }}
-                title={t("הצג קישורי דיבור המתחיל על העמוד")}
-                className={`px-2.5 py-1 rounded-md border whitespace-nowrap ${showAnchorLinks ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'}`}
-              >
-                {t("קישורי ד״ה")}
-              </button>
                 </>
               )}
               <span className="flex-1" />
-              <button type="button" data-testid="toggle-advanced-ui" aria-pressed={advancedUi} onClick={toggleAdvancedUi} title={t("מצב מתקדם מציג את כל סרגלי הכלים: כלי מסגרת, גאומטריית מסגרת, פקודות ובדיקות")} className={`px-2.5 py-1 rounded-md border whitespace-nowrap ${advancedUi ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]' : 'border-transparent text-[var(--ui-text-secondary)] hover:bg-[var(--ui-hover)]'}`}>{advancedUi ? t("מצב מתקדם ✓") : t("מצב מתקדם")}</button>
             </div>
             {/* v0.4.0 — the balancing pass's unfixable notes were computed
                 and then thrown away; show them so a page that needs

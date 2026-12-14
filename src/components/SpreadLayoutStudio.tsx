@@ -246,20 +246,8 @@ export const SpreadLayoutStudio: React.FC<{
           </span>
         </label>
         <span className="flex items-center gap-1 text-[11px] text-[var(--ui-text-secondary)] ms-auto">
-          {he ? 'התחלה מ:' : 'Start from:'}
-          <select
-            value={base}
-            data-testid={`${testId}-base`}
-            onChange={e => {
-              const next = e.target.value as BookLayoutType;
-              setBase(next);
-              setSpread(prev => ({ ...defaultSpread(next), mirrorMode: prev.mirrorMode, ravTextConfig: prev.ravTextConfig, gridSizePt: prev.gridSizePt }));
-              setSelected(null);
-            }}
-            className="bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded px-1.5 py-0.5 text-[11px] text-[var(--ui-text-primary)]"
-          >
-            {BASES.map(b => <option key={b.id} value={b.id}>{he ? b.he : b.en}</option>)}
-          </select>
+          {/* v0.10.57 (client item 7) — no "Start from" picker: the book's own
+              file is uploaded first, then the spread is designed. */}
           <button type="button" className={btn} title={he ? 'איפוס התיבות' : 'Reset the boxes'} data-testid={`${testId}-reset`} onClick={() => { setSpread(defaultSpread(base)); setSelected(null); }}>
             <RotateCcw className="w-3 h-3" />
           </button>

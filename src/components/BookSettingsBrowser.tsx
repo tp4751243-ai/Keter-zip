@@ -1,11 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ListChecks, Search, Star, X } from 'lucide-react';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
-import { SPEC_ITEMS, readSpec, writeSpec, applySpecValues, specValueLabel, type SpecItem, type SpecValue } from '../engine/book-spec';
+import { SPEC_ITEMS as ALL_SPEC_ITEMS, readSpec, writeSpec, applySpecValues, specValueLabel, type SpecItem, type SpecValue } from '../engine/book-spec';
 import { specExplanation } from '../engine/book-spec-explain';
 import { BOOK_TYPE_LOCKED_SPEC_IDS } from '../engine/settings-tabs';
 import { DesignSettingsEngine } from '../engine/design-settings-engine';
-import { SETTINGS_AREAS, settingsAreaOf, type SettingsAreaId } from '../engine/settings-areas';
+import { SETTINGS_AREAS as ALL_SETTINGS_AREAS, settingsAreaOf, type SettingsAreaId } from '../engine/settings-areas';
+import { isSettingsAreaOffered, isSpecItemOffered } from '../engine/settings-visibility';
+
+// v0.10.57 — only the areas and settings the screens still offer
+// (engine/settings-visibility.ts); the engine keeps every setting.
+const SETTINGS_AREAS = ALL_SETTINGS_AREAS.filter(a => isSettingsAreaOffered(a.id));
+const SPEC_ITEMS = ALL_SPEC_ITEMS.filter(isSpecItemOffered);
 import { SpecValueControl } from './SpecControls';
 import { BookDesignQuick } from './BookDesignQuick';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -242,7 +248,7 @@ export const BookSettingsBrowser: React.FC<{
           {hits.map(it => (
             <div key={it.id}>
               <div className="px-4 pt-2.5 text-[11px] text-[var(--ui-accent)]">
-                {(() => { const a = SETTINGS_AREAS.find(x => x.id === settingsAreaOf(it))!; return `${he ? a.he : a.en} · ${groupOf(it, he)}`; })()}
+                {(() => { const a = ALL_SETTINGS_AREAS.find(x => x.id === settingsAreaOf(it))!; return `${he ? a.he : a.en} · ${groupOf(it, he)}`; })()}
               </div>
               {row(it)}
             </div>

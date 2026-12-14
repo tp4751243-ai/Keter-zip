@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
 import { SPEC_CATEGORIES, readSpec, writeSpec, type SpecValue } from '../engine/book-spec';
 import { BOOK_TYPE_LOCKED_SPEC_IDS, SETTINGS_TAB_SECTIONS, sectionItems, tabItems, type SettingsTabId } from '../engine/settings-tabs';
+import { isSpecItemOffered } from '../engine/settings-visibility';
 import { SpecControls } from './SpecControls';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -26,7 +27,7 @@ export const TabSpecSettings: React.FC<{
   const [open, setOpen] = useState(defaultOpen);
   const [liveOnly, setLiveOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const total = tabItems(tab).length;
+  const total = tabItems(tab).filter(isSpecItemOffered).length;
   if (total === 0) return null;
 
   const change = (id: string, v: SpecValue) => {
@@ -72,7 +73,7 @@ export const TabSpecSettings: React.FC<{
             {he ? 'רק מה שמשפיע כבר על העימוד' : 'Only what already affects the layout'}
           </label>
           {SETTINGS_TAB_SECTIONS[tab].map(section => {
-            if (sectionItems(section).length === 0) return null;
+            if (sectionItems(section).filter(isSpecItemOffered).length === 0) return null;
             const c = SPEC_CATEGORIES.find(x => x.id === section.category)!;
             return (
               <div key={`${section.category}-${section.he ?? ''}`} className="space-y-2" data-testid={`tab-spec-${tab}-${section.category}`}>
@@ -82,7 +83,7 @@ export const TabSpecSettings: React.FC<{
                 </div>
                 <SpecControls
                   category={section.category}
-                  itemFilter={section.filter}
+                  itemFilter={it => isSpecItemOffered(it) && (!section.filter || section.filter(it))}
                   read={id => readSpec(designSettings, id)}
                   onChange={change}
                   fonts={fonts}

@@ -152,7 +152,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   canRedo = false,
   undoLabel,
   redoLabel,
-  onOpenFontScanner,
+  onOpenFontScanner: _onOpenFontScanner,
   onOpenRulesModal,
   onOpenTests,
   onOpenReport,
@@ -450,27 +450,10 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                 </span>
               </button>
 
-              <button
-                onClick={() => {
-                  setOpenMenu(null);
-                  onOpenFontScanner();
-                }}
-                className="w-full px-3 py-1.5 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]"
-              >
-                <Cpu className="w-3.5 h-3.5 text-[var(--ui-text-muted)]" />
-                <span>{t("גופנים במחשב")}</span>
-              </button>
+              {/* v0.10.57 (client item 8) — the computer-fonts picker is no longer
+                  offered; installed fonts are found automatically. */}
 
-              <button
-                onClick={() => {
-                  setOpenMenu(null);
-                  onOpenRulesModal();
-                }}
-                className="w-full px-3 py-1.5 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-[var(--ui-text-muted)]" />
-                <span>{t("כללי עימוד — איך הספר מסודר")}</span>
-              </button>
+              {/* v0.10.57 (client item 12) — "Typesetting rules" is no longer offered here. */}
 
               {/* v0.9.8 Phase 1 — Developer Mode OFF hides this whole
                   section (Automated Tests + architecture report). The
@@ -510,8 +493,10 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
 
               <div className="my-1 border-t border-[var(--ui-border)]" />
 
-              {/* v0.9.8 Phase 1 — discreet Developer Mode switch, always
-                  visible. Same toggle as Ctrl+Shift+D. */}
+              {/* v0.10.57 (client item 11) — the Developer Mode switch is only
+                  in the development build (npm run dev / desktop:start); the
+                  installed app does not offer it. */}
+              {import.meta.env.DEV && (
               <button
                 onClick={() => {
                   onToggleDeveloperMode?.();
@@ -532,6 +517,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                   </span>
                 </span>
               </button>
+              )}
             </div>
           )}
         </div>

@@ -394,63 +394,9 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
         <AlignCenter className="w-3.5 h-3.5" />
       </button>
 
-      {/* Rav Text Quick Controls (Only when in Rav Text / Mikraot Gedolot) */}
-      {isRavLayout && (
-        <div className="flex items-center gap-1 ps-1.5 border-s border-[var(--ui-border)]">
-          <button
-            onClick={onToggleKneeGuide}
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border transition-colors ${
-              showKneeGuide
-                ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)]/35 text-[var(--ui-accent)]'
-                : 'bg-transparent border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-            }`}
-            title={t("הצג או הסתר את קו הברך על הדף")}
-          >
-            <Layers className="w-3 h-3" />
-            <span>{t("קו הברך")}</span>
-          </button>
-          <button
-            onClick={() => onOpenInspectorTab('rav_text')}
-            className="px-2 py-1 rounded text-[11px] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)] transition-colors"
-            title={t("פתח את הגדרות הגמרא והמפרשים")}
-          >
-            
-            {t("גמרא ומפרשים")}
-          </button>
-        </div>
-      )}
-
-      {/* v0.9.8 Phase 5 — Push / pull line micro-adjustments for final
-          proofing. One click moves one line across the page boundary via
-          an anchored break instruction (App owns the instructions, so
-          one undo step covers it and it survives save / reload / export).
-          Push = this page's last line → next page (`oneLineLess`);
-          Pull = next page's first line → this page (`oneLineMore`,
-          refused with a toast when the page has no room). */}
-      <div className="flex items-center gap-1 ps-1.5 border-s border-[var(--ui-border)]">
-        <button
-          type="button"
-          data-testid="toolbar-push-line"
-          onClick={() => onPushLineToNextPage?.()}
-          disabled={!canPushLine || !onPushLineToNextPage}
-          className="px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          title={t('דחוף את השורה האחרונה של העמוד לעמוד הבא')}
-        >
-          <span aria-hidden="true">↓</span>
-          <span>{t('דחוף שורה לעמוד הבא')}</span>
-        </button>
-        <button
-          type="button"
-          data-testid="toolbar-pull-line"
-          onClick={() => onPullLineToThisPage?.()}
-          disabled={!canPullLine || !onPullLineToThisPage}
-          className="px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          title={t('משוך את השורה הראשונה של העמוד הבא לעמוד זה')}
-        >
-          <span aria-hidden="true">↑</span>
-          <span>{t('משוך שורה לעמוד זה')}</span>
-        </button>
-      </div>
+      {/* v0.10.57 (client items 23, 24, 36) — the knee-line toggle, the
+          "Gemara and commentaries" shortcut and push/pull line are no longer
+          offered here; the engine features behind them are unchanged. */}
 
       {/* Open Full Inspector Button — v0.10.39: the editor by category */}
       <button
