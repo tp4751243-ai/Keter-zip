@@ -104,9 +104,13 @@ if (!isWin && process.platform !== 'darwin') {
   const archiveRel = path.join('resources', 'app.asar');
   const { headerSize, header } = asar.getRawHeader(path.join(unpacked, archiveRel));
   const dataStart = 8 + headerSize;
-  const entry = header.files['out-electron'].files['main.jsc'];
+  // the main-process file: bytecode, or the obfuscated JS when the bytecode
+  // could not be loaded on the build machine (see build-electron.mjs)
+  const mainFiles = header.files['out-electron'].files;
+  const mainName = mainFiles['main.jsc'] ? 'main.jsc' : 'main.cjs';
+  const entry = mainFiles[mainName];
   const cases = [
-    ['a byte inside out-electron/main.jsc', dataStart + Number(entry.offset) + Math.floor(entry.size / 2)],
+    [`a byte inside out-electron/${mainName}`, dataStart + Number(entry.offset) + Math.floor(entry.size / 2)],
     ['a byte inside the archive header', 16 + Math.floor(headerSize / 2)],
   ];
   for (const [what, offset] of cases) {

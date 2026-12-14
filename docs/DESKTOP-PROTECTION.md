@@ -50,6 +50,17 @@ Windows x64 — the CI runner does that. `build-electron.mjs` refuses to compile
 for another target; a macOS or ARM build would need its own build machine.
 `--no-bytecode` ships the obfuscated JavaScript instead.
 
+Before packaging, `build-electron.mjs` runs the compiled main file in a real
+Electron process (the self-test). If it does not load, the build ships the
+obfuscated JavaScript instead and prints a CI warning, so an installer is
+never broken. **On Windows with Electron 45 this is what happens today:**
+the bytecode header there carries a content hash where bytenode expects the
+source length (`RangeError: Invalid string length` when loading), so the
+Windows installer's main process ships obfuscated, not as bytecode. The main
+process holds no secrets (file dialogs, the font scan, printing), so the
+loss is small; the check retries bytecode on every build, so a future
+Electron/bytenode that fixes it is picked up automatically.
+
 ## Verifying a build
 
 CI runs `node scripts/protect/verify-packaged.mjs` after packaging: the
