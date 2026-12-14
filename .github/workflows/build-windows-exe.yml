@@ -103,11 +103,20 @@ jobs:
         run: |
           if (Test-Path package-lock.json) { npm ci } else { npm install --no-audit --no-fund }
 
-      - name: Build the web app
-        run: npm run build
-
-      - name: Build the Windows installer
+      # Protected production build (scripts/protect/build-desktop.mjs):
+      # obfuscated renderer without source maps, main process compiled to
+      # V8 bytecode ON this Windows x64 runner (bytecode only runs on the
+      # OS/CPU/Electron it was compiled with), Electron fuses + embedded ASAR
+      # integrity applied by electron-builder before any signing, and a leak
+      # check on dist/ and on the packaged app.asar.
+      - name: Build the protected Windows installer
         run: npm run desktop:build
+
+      # The packaged app must start (self-test), the fuses must read back as
+      # configured, and a copy with one byte changed in app.asar must refuse
+      # to run.
+      - name: Verify the packaged app (self-test, fuses, tamper test)
+        run: node scripts/protect/verify-packaged.mjs
 
       - name: Read version
         id: version

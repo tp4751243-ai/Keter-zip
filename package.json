@@ -13,9 +13,12 @@
       "!dist/audit_after/**/*",
       "!dist/fixtures/**/*",
       "!dist/test_page_1.png",
-      "electron/**/*",
+      "out-electron/**/*",
       "package.json",
-      "build/icon.png"
+      "build/icon.png",
+      "!**/*.map",
+      "!**/*.ts",
+      "!**/.env*"
     ],
     "nsis": {
       "allowToChangeInstallationDirectory": true,
@@ -56,51 +59,62 @@
       "he"
     ],
     "extraMetadata": {
-      "main": "electron/main.cjs"
+      "main": "out-electron/main.cjs"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": true
     }
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
-    "dotenv": "^17.2.3",
-    "express": "^4.21.2",
-    "harfbuzzjs": "^1.6.3",
-    "jspdf": "^4.2.1",
-    "jszip": "^3.10.2",
-    "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^8.3.0"
+    "bytenode": "^1.7.0"
   },
   "devDependencies": {
     "@expo-google-fonts/frank-ruhl-libre": "0.4.1",
     "@expo-google-fonts/noto-rashi-hebrew": "0.4.2",
+    "@google/genai": "^2.4.0",
     "@napi-rs/canvas": "^0.1.80",
+    "@tailwindcss/vite": "^4.3.3",
     "@types/express": "^4.17.21",
     "@types/jszip": "^3.4.1",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
     "@xmldom/xmldom": "^0.8.10",
     "autoprefixer": "^10.4.21",
+    "dotenv": "^17.2.3",
     "electron": "^45.0.0",
     "electron-builder": "^26.0.0",
     "esbuild": "^0.28.0",
+    "express": "^4.21.2",
+    "harfbuzzjs": "^1.6.3",
+    "javascript-obfuscator": "^4.2.2",
+    "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.546.0",
+    "motion": "^12.23.24",
     "playwright": "1.55.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
   },
   "name": "react-example",
   "private": true,
   "scripts": {
     "build": "vite build",
     "clean": "rm -rf dist server.js",
-    "desktop:build": "vite build && electron-builder --win nsis --x64 --publish never",
+    "desktop:build": "node scripts/protect/build-desktop.mjs",
     "desktop:dev": "vite --port=3000 --host=127.0.0.1",
-    "desktop:pack": "electron-builder --win nsis --x64 --publish never",
+    "desktop:pack": "node scripts/protect/build-desktop.mjs",
     "dev": "tsx server.ts --dev",
     "install:chromium": "playwright install chromium",
     "lint": "tsc --noEmit",
@@ -114,9 +128,12 @@
     "smoke:v090": "tsx scripts/v090-smoke.ts",
     "smoke:v091": "tsx scripts/v091-smoke.ts",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
-    "start": "node server.ts"
+    "start": "node server.ts",
+    "desktop:build:linux-dir": "node scripts/protect/build-desktop.mjs --linux-dir",
+    "desktop:start": "node scripts/protect/start-electron-dev.mjs",
+    "desktop:verify": "node scripts/protect/verify-build.mjs --asar"
   },
   "type": "module",
-  "version": "0.10.55",
+  "version": "0.10.56",
   "main": "electron/main.cjs"
 }

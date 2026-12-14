@@ -6,15 +6,84 @@
  * In development (KETER_DEV=1) it loads the Vite dev server instead.
  *
  * Security: no Node integration in the renderer, context isolation on,
- * and only the small, explicit API in preload.cjs is exposed to the page.
+ * the renderer sandboxed, and only the small, explicit API in preload.cjs
+ * is exposed to the page. Every IPC message is checked: it must come from
+ * the app's own page, and its arguments are type- and size-checked.
+ *
+ * Production builds (`npm run desktop:build`) bundle, obfuscate and compile
+ * this file to V8 bytecode — see scripts/protect/. This source file stays
+ * as it is; `electron .` runs it directly.
  */
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
+const { fileURLToPath } = require('node:url');
 
-const isDev = process.env.KETER_DEV === '1';
+// The dev server is only ever used from a source checkout (`electron .`):
+// an installed copy ignores KETER_DEV, so nobody can point it at another
+// page by setting an environment variable.
+const isDev = !app.isPackaged && process.env.KETER_DEV === '1';
+// DevTools: available when running from source, never in the installed app.
+const allowDevTools = !app.isPackaged;
+const DEV_ORIGINS = ['http://127.0.0.1:3000', 'http://localhost:3000'];
+const APP_DIST_DIR = path.join(__dirname, '..', 'dist');
+// `--keter-self-test`: load the page, check the bridge works, exit 0/3.
+// Used by CI to prove the packaged, fused, integrity-checked app starts.
+const selfTest = process.argv.includes('--keter-self-test');
 let mainWindow = null;
+
+/** Is this URL the app's own page (the built dist, or the dev server)? */
+function isAppUrl(url) {
+  if (typeof url !== 'string' || !url) return false;
+  if (isDev) return DEV_ORIGINS.some(o => url === o || url.startsWith(o + '/'));
+  if (!url.startsWith('file:')) return false;
+  try {
+    const p = path.resolve(fileURLToPath(url.split('#')[0].split('?')[0]));
+    const root = path.resolve(APP_DIST_DIR) + path.sep;
+    return process.platform === 'win32' ? p.toLowerCase().startsWith(root.toLowerCase()) : p.startsWith(root);
+  } catch {
+    return false;
+  }
+}
+
+/** IPC may only come from the main frame of the app's own page. */
+function trustedSender(event) {
+  const frame = event.senderFrame;
+  return !!frame && !frame.parent && isAppUrl(frame.url);
+}
+
+const isShortString = (v, max = 1024) => typeof v === 'string' && v.length <= max;
+const MAX_SAVE_CHARS = 1024 * 1024 * 1024; // 1 GB of text/base64 per save
+
+function cleanFilters(filters) {
+  if (!Array.isArray(filters)) return undefined;
+  return filters.slice(0, 20).flatMap(f => {
+    if (!f || !isShortString(f.name, 100) || !Array.isArray(f.extensions)) return [];
+    const extensions = f.extensions.filter(e => typeof e === 'string' && /^[\w*.-]{1,16}$/.test(e)).slice(0, 20);
+    return extensions.length ? [{ name: f.name, extensions }] : [];
+  });
+}
+
+// Electron permissions the app actually uses; everything else is refused.
+//   fileSystem  — the File System Access pickers (open/save a project)
+//   local-fonts — window.queryLocalFonts (installed Hebrew fonts)
+//   clipboard-sanitized-write — copy buttons
+const ALLOWED_PERMISSIONS = new Set(['fileSystem', 'local-fonts', 'clipboard-sanitized-write']);
+
+app.on('web-contents-created', (_event, contents) => {
+  // no <webview>, no navigating away from the app's own page
+  contents.on('will-attach-webview', e => e.preventDefault());
+  contents.on('will-navigate', (e, url) => {
+    if (!isAppUrl(url)) e.preventDefault();
+  });
+  contents.on('will-redirect', (e, url) => {
+    if (!isAppUrl(url)) e.preventDefault();
+  });
+  if (!allowDevTools) {
+    contents.on('devtools-opened', () => contents.closeDevTools());
+  }
+});
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -30,8 +99,23 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      nodeIntegrationInWorker: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      devTools: allowDevTools,
     },
+  });
+
+  const ses = mainWindow.webContents.session;
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(ALLOWED_PERMISSIONS.has(permission) && isAppUrl(details?.requestingUrl ?? wc.getURL()));
+  });
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    if (!ALLOWED_PERMISSIONS.has(permission)) return false;
+    const origin = String(requestingOrigin ?? '').replace(/\/+$/, '');
+    return isDev ? DEV_ORIGINS.includes(origin) : origin === 'file:' || origin === 'file:/' || origin === 'null' || origin === '';
   });
 
   // Open http(s) links in the user's browser instead of inside the app.
@@ -49,8 +133,10 @@ function createWindow() {
     });
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
-    mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+    mainWindow.loadFile(path.join(APP_DIST_DIR, 'index.html'));
   }
+
+  if (selfTest) runSelfTest(mainWindow);
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -59,8 +145,36 @@ function createWindow() {
 
 // --- File dialogs / saving (used by the app through window.keterDesktop) ---
 
-ipcMain.handle('keter:save-file', async (_event, { defaultPath, data, encoding }) => {
-  if (!mainWindow) return { canceled: true };
+function runSelfTest(win) {
+  const fail = why => {
+    process.stderr.write(`KETER_SELF_TEST_FAIL ${why}\n`);
+    app.exit(3);
+  };
+  const timer = setTimeout(() => fail('timeout'), 60000);
+  win.webContents.once('did-fail-load', (_e, code, desc) => fail(`load ${code} ${desc}`));
+  win.webContents.once('render-process-gone', (_e, d) => fail(`renderer ${d.reason}`));
+  win.webContents.once('did-finish-load', async () => {
+    try {
+      await new Promise(r => setTimeout(r, 4000));
+      const ok = await win.webContents.executeJavaScript(
+        `(async () => !!window.keterDesktop && window.keterDesktop.isDesktop === true && Array.isArray(await window.keterDesktop.listSystemFontFiles()) && document.getElementById('root') && document.getElementById('root').childElementCount > 0)()`,
+      );
+      clearTimeout(timer);
+      if (!ok) return fail('page or bridge not ready');
+      process.stdout.write('KETER_SELF_TEST_OK\n');
+      app.exit(0);
+    } catch (err) {
+      fail(String(err && err.message ? err.message : err));
+    }
+  });
+}
+
+ipcMain.handle('keter:save-file', async (event, options) => {
+  if (!trustedSender(event) || !mainWindow) return { canceled: true };
+  const { defaultPath, data, encoding } = options && typeof options === 'object' ? options : {};
+  if (defaultPath !== undefined && !isShortString(defaultPath)) return { canceled: true };
+  if (encoding !== undefined && encoding !== 'base64' && encoding !== 'utf8') return { canceled: true };
+  if (data !== undefined && data !== null && (typeof data !== 'string' || data.length > MAX_SAVE_CHARS)) return { canceled: true };
   const result = await dialog.showSaveDialog(mainWindow, { defaultPath });
   if (result.canceled || !result.filePath) return { canceled: true };
   const buffer = encoding === 'base64' ? Buffer.from(data, 'base64') : Buffer.from(String(data ?? ''), 'utf8');
@@ -68,11 +182,12 @@ ipcMain.handle('keter:save-file', async (_event, { defaultPath, data, encoding }
   return { canceled: false, filePath: result.filePath };
 });
 
-ipcMain.handle('keter:open-file', async (_event, { filters } = {}) => {
-  if (!mainWindow) return { canceled: true };
+ipcMain.handle('keter:open-file', async (event, options) => {
+  if (!trustedSender(event) || !mainWindow) return { canceled: true };
+  const filters = cleanFilters(options && typeof options === 'object' ? options.filters : undefined);
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openFile'],
-    filters: filters || [{ name: 'All files', extensions: ['*'] }],
+    filters: filters && filters.length ? filters : [{ name: 'All files', extensions: ['*'] }],
   });
   if (result.canceled || !result.filePaths[0]) return { canceled: true };
   const filePath = result.filePaths[0];
@@ -262,13 +377,15 @@ async function readSystemFontFile(fileName) {
   }
 }
 
-ipcMain.handle('keter:list-system-fonts', async () => listSystemFontFiles());
-ipcMain.handle('keter:read-system-font', async (_event, fileName) => readSystemFontFile(fileName));
+ipcMain.handle('keter:list-system-fonts', async event => (trustedSender(event) ? listSystemFontFiles() : []));
+ipcMain.handle('keter:read-system-font', async (event, fileName) => (trustedSender(event) ? readSystemFontFile(fileName) : null));
 
 // Print the current page to PDF using Electron's own Chromium (no extra
 // Playwright/Chromium install needed in the packaged app).
-ipcMain.handle('keter:print-pdf', async (_event, { defaultPath } = {}) => {
-  if (!mainWindow) return { canceled: true };
+ipcMain.handle('keter:print-pdf', async (event, options) => {
+  if (!trustedSender(event) || !mainWindow) return { canceled: true };
+  const defaultPath = options && typeof options === 'object' ? options.defaultPath : undefined;
+  if (defaultPath !== undefined && !isShortString(defaultPath)) return { canceled: true };
   const result = await dialog.showSaveDialog(mainWindow, {
     defaultPath: defaultPath || 'keter-page.pdf',
     filters: [{ name: 'PDF', extensions: ['pdf'] }],

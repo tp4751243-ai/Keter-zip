@@ -11,7 +11,7 @@ import { GoogleGenAI } from '@google/genai';
  *
  * Key resolution order:
  *   1. localStorage 'keter.geminiApiKey' (saved from the GeminiKeyModal)
- *   2. import.meta.env.VITE_GEMINI_API_KEY (dev only — Vite only exposes
+ *   2. import.meta.env.VITE_GEMINI_API_KEY (`vite` dev server only — Vite exposes
  *      VITE_-prefixed vars to the renderer, so the old plain GEMINI_API_KEY
  *      from .env could never reach the installed app)
  *
@@ -476,7 +476,11 @@ export function getGeminiKey(): string | null {
   } catch {
     // ignore storage errors
   }
-  const envKey = import.meta.env.VITE_GEMINI_API_KEY;
+  // Dev server only. Vite writes every VITE_ variable into the production
+  // bundle as plain text, so a key set while building the installer would
+  // ship inside it — in a production build this branch (and the key) is
+  // removed entirely.
+  const envKey = import.meta.env.DEV ? import.meta.env.VITE_GEMINI_API_KEY : undefined;
   if (typeof envKey === 'string' && envKey.trim()) {
     return envKey.trim();
   }
