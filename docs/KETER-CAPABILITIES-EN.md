@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 873 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 874 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -37,7 +37,7 @@ The full list of what the software knows: 873 items in 50 sections. Written from
 31. Title-page borders (23)
 32. Title-page templates (12)
 33. Book specification 1 — Page layout (44)
-34. Book specification 2 — Paragraph layout (76)
+34. Book specification 2 — Paragraph layout (77)
 35. Book specification 3 — Spacing (26)
 36. Book specification 4 — Margins (12)
 37. Book specification 5 — Header (20)
@@ -888,6 +888,7 @@ Letters, alignment, indent and chalon, line breaking, nikud, dibbur hamatchil.
 | Never break a Divine Name across lines or pages | `spec:divine.noBreak` | `divine.noBreak(…)` | used by the layout · sheet row 311 |
 | Bold opening words | `spec:para.openingWords` | `para.openingWords(…)` | used by the layout · words · Keter |
 | Opening words enlarged | `spec:para.openingWordsScale` | `para.openingWordsScale(…)` | used by the layout · % · Keter |
+| Chalon width (words) | `spec:para.chalonWords` | `para.chalonWords(…)` | used by the layout · words · Keter |
 | Lines in the chalon | `spec:para.chalonLines` | `para.chalonLines(…)` | used by the layout · lines · Keter |
 | Gemara key phrases in bold (תנו רבנן, אמר רבא, מתני׳, גמ׳) | `spec:gemara.keyPhrasesBold` | `gemara.keyPhrasesBold(…)` | used by the layout · Keter |
 | Underline the dibbur hamatchil | `spec:dh.underline` | `dh.underline(…)` | used by the layout · Keter |
@@ -1062,7 +1063,7 @@ Table of contents, indexes and tables.
 | Index of names | `spec:special.indexNames` | `special.indexNames(…)` | saved with the book, not used in the layout yet · sheet row 319 |
 | Table of abbreviations | `spec:special.abbrevTable` | `special.abbrevTable(…)` | saved with the book, not used in the layout yet · sheet row 320 |
 | Table of daf divisions | `spec:special.dafTable` | `special.dafTable(…)` | saved with the book, not used in the layout yet · sheet row 321 |
-| Table of contents | `spec:special.toc` | `special.toc(…)` | saved with the book, not used in the layout yet · sheet row 322 |
+| Table of contents | `spec:special.toc` | `special.toc(…)` | used by the layout · sheet row 322 |
 | Where the indexes go | `spec:index.position` | `index.position(…)` | saved with the book, not used in the layout yet · end of the book / start of the book · Keter |
 
 ## 43. Book specification 11 — Title page
