@@ -19,6 +19,7 @@ on:
       - 'index.html'
       - 'public/fonts/**'
       - 'scripts/training/**'
+      - 'scripts/protect/**'
       - '.github/workflows/build-windows-exe.yml'
 
 permissions:
