@@ -57,16 +57,22 @@ if (mode === 'sources') {
   }
   for (const name of asar.listPackage(archive, { isPack: false })) {
     const rel = name.replace(/^[\\/]+/, '').replace(/\\/g, '/');
+    // @electron/asar splits paths on the OS separator: on Windows a
+    // "dist/x.js" lookup finds nothing, so use native separators here
+    const native = rel.split('/').join(path.sep);
     let stat;
     try {
-      stat = asar.statFile(archive, rel);
-    } catch {
+      stat = asar.statFile(archive, native);
+    } catch (err) {
+      problems.push(`cannot read ${rel} from app.asar: ${err.message}`);
       continue;
     }
     if (!stat || 'files' in stat || stat.link) continue;
-    files.push({ name: rel, read: () => asar.extractFile(archive, rel) });
+    files.push({ name: rel, read: () => asar.extractFile(archive, native) });
   }
   console.log(`[verify] ${archive}: ${files.length} files`);
+  // the archive must hold the app: a near-empty listing means the walk failed
+  if (files.length < 10) problems.push(`only ${files.length} files read from app.asar — listing failed?`);
 }
 
 const TEXT = /\.(c?js|mjs|json|html|css|txt|md)$/i;

@@ -31,6 +31,16 @@ const APP_DIST_DIR = path.join(__dirname, '..', 'dist');
 // `--keter-self-test`: load the page, check the bridge works, exit 0/3.
 // Used by CI to prove the packaged, fused, integrity-checked app starts.
 const selfTest = process.argv.includes('--keter-self-test');
+/** self-test only: each startup step goes to <temp>/keter-self-test.log (CI prints it on failure) */
+function selfLog(msg) {
+  if (!selfTest) return;
+  try {
+    require('node:fs').appendFileSync(path.join(os.tmpdir(), 'keter-self-test.log'), `${new Date().toISOString()} ${msg}\n`);
+  } catch {
+    // logging must never break the app
+  }
+}
+selfLog(`main started (electron ${process.versions.electron}, packaged ${app.isPackaged})`);
 let mainWindow = null;
 
 /** Is this URL the app's own page (the built dist, or the dev server)? */
@@ -146,7 +156,9 @@ function createWindow() {
 // --- File dialogs / saving (used by the app through window.keterDesktop) ---
 
 function runSelfTest(win) {
+  selfLog('window created, waiting for the page');
   const fail = why => {
+    selfLog(`FAIL ${why}`);
     process.stderr.write(`KETER_SELF_TEST_FAIL ${why}\n`);
     app.exit(3);
   };
@@ -154,6 +166,7 @@ function runSelfTest(win) {
   win.webContents.once('did-fail-load', (_e, code, desc) => fail(`load ${code} ${desc}`));
   win.webContents.once('render-process-gone', (_e, d) => fail(`renderer ${d.reason}`));
   win.webContents.once('did-finish-load', async () => {
+    selfLog(`page loaded: ${win.webContents.getURL()}`);
     try {
       await new Promise(r => setTimeout(r, 4000));
       const ok = await win.webContents.executeJavaScript(
@@ -161,6 +174,7 @@ function runSelfTest(win) {
       );
       clearTimeout(timer);
       if (!ok) return fail('page or bridge not ready');
+      selfLog('OK');
       process.stdout.write('KETER_SELF_TEST_OK\n');
       app.exit(0);
     } catch (err) {
@@ -396,7 +410,15 @@ ipcMain.handle('keter:print-pdf', async (event, options) => {
   return { canceled: false, filePath: result.filePath };
 });
 
+if (selfTest) {
+  process.on('uncaughtException', err => {
+    selfLog(`uncaught exception: ${err && err.stack ? err.stack : err}`);
+    app.exit(5);
+  });
+}
+
 app.whenReady().then(() => {
+  selfLog('app ready');
   Menu.setApplicationMenu(null);
   createWindow();
 

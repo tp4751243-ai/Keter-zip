@@ -105,7 +105,25 @@ if (!wantBytecode) {
     electronPath: require('electron'),
   });
   fs.rmSync(tmp);
-  fs.writeFileSync(path.join(OUT, 'main.cjs'), "'use strict';require('bytenode');require('./main.jsc');\n");
+  // the loader: in a CI self-test run a load failure is logged and exits
+  // (instead of Electron's "JavaScript error" box, which waits for a click)
+  fs.writeFileSync(
+    path.join(OUT, 'main.cjs'),
+    `'use strict';
+try {
+  require('bytenode');
+  require('./main.jsc');
+} catch (err) {
+  if (process.argv.includes('--keter-self-test')) {
+    try {
+      require('fs').appendFileSync(require('path').join(require('os').tmpdir(), 'keter-self-test.log'), 'LOADER ' + ((err && err.stack) || err) + '\\n');
+    } catch (_) {}
+    process.exit(4);
+  }
+  throw err;
+}
+`,
+  );
   console.log(`[protect] main: V8 bytecode for ${target} (${fs.statSync(path.join(OUT, 'main.jsc')).size} bytes)`);
 }
 console.log('[protect] preload: obfuscated JS');

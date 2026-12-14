@@ -11,7 +11,8 @@
  *
  * Usage: node scripts/protect/verify-packaged.mjs
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -43,7 +44,7 @@ function launch(dir, label) {
   return new Promise(resolve => {
     const exe = path.join(dir, exeName);
     const args = ['--keter-self-test', ...(isWin ? [] : ['--no-sandbox'])];
-    const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1' } });
     let out = '';
     child.stdout.on('data', d => (out += d));
     child.stderr.on('data', d => (out += d));
@@ -69,23 +70,30 @@ const fail = msg => {
   failed = true;
 };
 
-// 1. untouched app
+// 1. untouched app (it logs its startup steps to keter-self-test.log in the temp folder)
+const selfTestLog = path.join(os.tmpdir(), 'keter-self-test.log');
+fs.rmSync(selfTestLog, { force: true });
 const good = await launch(unpacked, 'untouched app');
 if (good.ok) console.log('[verify-packaged] untouched app: self-test OK');
-else fail(`untouched app did not pass its self-test (exit ${good.code})\n${good.out.slice(-2000)}`);
+else {
+  const log = fs.existsSync(selfTestLog) ? fs.readFileSync(selfTestLog, 'utf8') : '(no keter-self-test.log — the main process never started)';
+  fail(`untouched app did not pass its self-test (exit ${good.code})\n--- output ---\n${good.out.slice(-3000)}\n--- keter-self-test.log ---\n${log.slice(-3000)}`);
+}
 
-// 2. fuses
-const fuses = spawnSync('npx', ['@electron/fuses', 'read', '--app', path.join(unpacked, exeName)], { encoding: 'utf8', shell: isWin });
-const fuseText = `${fuses.stdout}${fuses.stderr}`;
-for (const want of [
-  'RunAsNode is Disabled',
-  'EnableNodeOptionsEnvironmentVariable is Disabled',
-  'EnableNodeCliInspectArguments is Disabled',
-  'EnableEmbeddedAsarIntegrityValidation is Enabled',
-  'OnlyLoadAppFromAsar is Enabled',
-  'EnableCookieEncryption is Enabled',
+// 2. fuses — read through the library (no shell: the exe name has a space)
+const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
+const wire = await getCurrentFuseWire(path.join(unpacked, exeName));
+const ENABLED = 49;
+for (const [name, want] of [
+  ['RunAsNode', false],
+  ['EnableNodeOptionsEnvironmentVariable', false],
+  ['EnableNodeCliInspectArguments', false],
+  ['EnableEmbeddedAsarIntegrityValidation', true],
+  ['OnlyLoadAppFromAsar', true],
+  ['EnableCookieEncryption', true],
 ]) {
-  if (!fuseText.includes(want)) fail(`fuse not as configured: expected "${want}"\n${fuseText}`);
+  const on = wire[FuseV1Options[name]] === ENABLED;
+  if (on !== want) fail(`fuse ${name} is ${on ? 'enabled' : 'disabled'}, expected ${want ? 'enabled' : 'disabled'}`);
 }
 if (!failed) console.log('[verify-packaged] fuses: OK');
 
