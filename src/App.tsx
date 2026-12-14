@@ -142,6 +142,7 @@ import { PaginationEngine, clearAmudLayoutCache, type PaginationInput } from './
 import { backgroundLayoutAvailable, layoutInBackground } from './engine/layout-client';
 import { DocxImporter } from './engine/docx-importer';
 import { buildBackOfTitlePage, buildTitlePageResult } from './engine/toc-engine';
+import { buildCustomFrontPages, getFrontPages } from './engine/front-pages';
 import { seferTypeForLayout, seferTypeForRecipe, type SeferType } from './engine/sefer-type';
 import { PdfExporter } from './engine/pdf-exporter';
 import { IdmlExporter } from './engine/idml-exporter';
@@ -1311,23 +1312,48 @@ export default function App() {
     // follow are numbered from 2: rav_text / mikraot already number the
     // first body page 2 (the cover is assumed), and single_column starts
     // at 1, so the shift unifies every layout.
-    if (designSettings?.titlePage?.enabled !== true) return body;
-    const titlePage = buildTitlePageResult(geometry, layoutType, designSettings, documentTitle);
-    // Layout training T3.4 — title (recto), its back (verso), then the body
-    // opens on a recto, matching the mirrored margins of every body page.
-    const backOfTitle = buildBackOfTitlePage(geometry, layoutType, designSettings, documentTitle);
+    const titleOn = designSettings?.titlePage?.enabled === true;
+    // v0.10.59 (client item 37) — the user's own front pages (blank or
+    // text), after the title page and before the body: no head, no folio.
+    const frontSpecs = getFrontPages(designSettings);
+    if (!titleOn && frontSpecs.length === 0) return body;
+    const front: PageTypesetResult[] = [];
+    if (titleOn) {
+      front.push(buildTitlePageResult(geometry, layoutType, designSettings, documentTitle));
+      // Layout training T3.4 — title (recto), its back (verso), then the body
+      // opens on a recto, matching the mirrored margins of every body page.
+      front.push(buildBackOfTitlePage(geometry, layoutType, designSettings, documentTitle));
+    }
+    if (frontSpecs.length) {
+      front.push(
+        ...buildCustomFrontPages(
+          frontSpecs,
+          {
+            title: documentTitle,
+            geometry,
+            designSettings,
+            sourceFontSize: designSettings?.roleStyles?.main_source?.character?.fontSizePt ?? 14.5,
+            rulesConfig,
+          },
+          layoutType,
+          () => buildBackOfTitlePage(geometry, layoutType, designSettings, documentTitle)
+        )
+      );
+    }
+    const n = front.length;
     const pages: PageTypesetResult[] = [
-      titlePage,
-      backOfTitle,
+      ...front.map((p, i) => ({ ...p, pageIndex: i, pageNumber: i + 1 })),
       ...body.pages.map((p, i) => ({
         ...p,
-        pageIndex: p.pageIndex + 2,
-        pageNumber: i + 3,
-        pageNumberHebrew: PdfExporter.toHebrewGematria(i + 3),
+        pageIndex: p.pageIndex + n,
+        pageNumber: i + n + 1,
+        // (as before: renumbered only behind a title page; front pages
+        // alone keep the body's own folios)
+        pageNumberHebrew: titleOn ? PdfExporter.toHebrewGematria(i + n + 1) : p.pageNumberHebrew,
       })),
     ];
     return { ...body, pages, totalPages: pages.length };
-  }, [syncBody, asyncBody, placeholderBody, geometry, layoutType, designSettings, documentTitle]);
+  }, [syncBody, asyncBody, placeholderBody, geometry, layoutType, designSettings, documentTitle, rulesConfig]);
 
   // v0.3.0: whole-book balancing + anchored break instructions as guarded
   // post-passes over the paginated pages (pagination itself is untouched).

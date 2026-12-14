@@ -263,7 +263,9 @@ const TOC_ROLES: Partial<Record<ContentRole, number>> = {
   siman: 2,
   heading: 2,
   subheading: 3,
-  seif: 3,
+  // v0.10.59 — a seif is below the default depth (a TOC of every seif
+  // in a Shulchan Aruch filled pages); raise maxLevel to 4 to list them.
+  seif: 4,
   main_title: 1,
 };
 
@@ -355,8 +357,10 @@ export function buildToc(units: ContentUnit[], options: BuildTocOptions = {}): T
 export function buildTocFromBook(
   bookDoc: BookTypesetDocument,
   pages: PageTypesetResult[] = bookDoc.pages,
-  frontMatterOffset = 0
+  frontMatterOffset = 0,
+  opts: { maxLevel?: number; includeBookTitle?: boolean } = {}
 ): TocEntry[] {
+  const maxLevel = opts.maxLevel ?? 3;
   const seen = new Set<string>();
   const entries: TocEntry[] = [];
   const excludeFrontMatter =
@@ -380,11 +384,16 @@ export function buildTocFromBook(
     for (const line of lines) {
       const role = line.role;
       const level = role ? TOC_ROLES[role] : undefined;
-      if (level === undefined || role === 'main_title') continue;
+      if (level === undefined || level > maxLevel) continue;
+      if (role === 'main_title' && !opts.includeBookTitle) continue;
       const unitId = line.unitId ?? '';
       if (!unitId || seen.has(unitId)) continue;
       seen.add(unitId);
-      const words = (line.words ?? [])
+      // v0.10.59 — the whole heading, not only its first line (a heading
+      // that wrapped onto two lines was listed cut in half)
+      const words = lines
+        .filter(l => l.unitId === unitId)
+        .flatMap(l => l.words ?? [])
         .filter(w => !w.isSpace && w.text.trim().length > 0)
         .map(w => w.text);
       const title = words.join(' ').trim();
@@ -397,6 +406,23 @@ export function buildTocFromBook(
         folioLabel,
         physicalPageNumber,
         unitId,
+      });
+    }
+  }
+  // the book title asked for but not set as a line (most books): one
+  // level-1 entry for it, pointing at the first body page
+  if (opts.includeBookTitle && bookDoc.title && !entries.some(e => e.level === 1 && e.title === bookDoc.title)) {
+    const first = pages.find(p => !p.isTitlePage) ?? pages[0];
+    if (first) {
+      const excludeFM = bookDoc.designSettings?.pageElements?.folioNumbering?.excludeFrontMatter !== false;
+      const pn = excludeFM ? first.pageNumber : first.pageNumber + frontMatterOffset;
+      entries.unshift({
+        id: 'toc-book-title',
+        title: bookDoc.title,
+        level: 1,
+        pageNumber: pn,
+        folioLabel: first.folioDisplay || first.pageNumberHebrew || String(pn),
+        physicalPageNumber: (first.physicalPageNumber ?? first.pageNumber) + frontMatterOffset,
       });
     }
   }

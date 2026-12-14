@@ -93,6 +93,9 @@ export interface PrintPdfOptions {
   includeToc?: boolean;
   /** Cover data; defaults to `{ title: bookDoc.title }` when `includeCover` is set. */
   coverData?: CoverPageData | null;
+  /** v0.10.59 — the TOC depth and whether the book title is listed (the export follows the preview). */
+  tocMaxLevel?: number;
+  tocIncludeBookTitle?: boolean;
   /** Pre-built TOC entries; when omitted and `includeToc` is set, entries are built from the book. */
   tocEntries?: TocEntry[] | null;
 }
@@ -3392,7 +3395,8 @@ export class PdfExporter {
     let tocPages: TocEntry[][] = [];
     if (opts.includeToc) {
       const supplied = opts.tocEntries ?? null;
-      const draft = supplied ?? buildTocFromBook(bookDoc, bodyPages, 0);
+      const tocOpts = { maxLevel: opts.tocMaxLevel, includeBookTitle: opts.tocIncludeBookTitle };
+      const draft = supplied ?? buildTocFromBook(bookDoc, bodyPages, 0, tocOpts);
       const tocPageCount = Math.max(1, Math.ceil(draft.length / this.TOC_ENTRIES_PER_PAGE));
       const frontMatterOffset = (cover ? 1 : 0) + tocPageCount;
       tocEntries = supplied
@@ -3400,7 +3404,7 @@ export class PdfExporter {
             ...e,
             pageNumber: e.pageNumber !== undefined ? e.pageNumber + frontMatterOffset : undefined,
           }))
-        : buildTocFromBook(bookDoc, bodyPages, frontMatterOffset);
+        : buildTocFromBook(bookDoc, bodyPages, frontMatterOffset, tocOpts);
       for (let i = 0; i < tocEntries.length; i += this.TOC_ENTRIES_PER_PAGE) {
         tocPages.push(tocEntries.slice(i, i + this.TOC_ENTRIES_PER_PAGE));
       }

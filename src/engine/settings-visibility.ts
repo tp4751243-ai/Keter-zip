@@ -75,6 +75,10 @@ const HIDDEN_PREFIXES: ReadonlyArray<string> = [
 
 /** Whether the settings screens offer this setting. */
 export function isSpecItemOffered(it: SpecItem): boolean {
+  // v0.10.59 (client item 37) — a setting the layout does not use yet
+  // ("saved with the book · not used in the layout yet") is not offered:
+  // a control that does nothing is a broken control.
+  if (it.status === 'planned') return false;
   if (HIDDEN_IDS.has(it.id)) return false;
   if (HIDDEN_PREFIXES.some(p => it.id.startsWith(p))) return false;
   if ('sheetCategory' in it.source && HIDDEN_SHEET_CATEGORIES.has(it.source.sheetCategory)) return false;

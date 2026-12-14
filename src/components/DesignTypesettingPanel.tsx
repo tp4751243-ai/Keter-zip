@@ -89,6 +89,7 @@ import { VILNA_SHAS_PRESET, vilnaPresetToDesignPatch } from '../engine/vilna-pre
 import { SEFER_TYPE_LABELS, type SeferType } from '../engine/sefer-type';
 import type { CustomLayoutBox } from '../types/design-settings';
 import { getFontLibraryFamilies, isFontEmbeddableInPdf } from '../engine/font-library';
+import { FrontPagesEditor } from './FrontPagesEditor';
 
 /** Display rounding for numeric inputs (no 680.3149606299213). */
 const r2 = <T,>(v: T): T => (typeof v === 'number' && Number.isFinite(v) ? (Math.round(v * 100) / 100) as unknown as T : v);
@@ -2277,6 +2278,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
               <div className="text-[11px] font-semibold text-[var(--ui-text-primary)]">{t("טורים וכותרת הדף:")}</div>
               {([
                 ['headingsInColumn', t("כותרות פרשה בתוך הטור (לא על פני שני הטורים)"), designSettings.columns?.headingsInColumn ?? false, 'columns'],
+                ['baselineLock', t("נעילת קו בסיס בין הטורים (שורות מיושרות)"), (designSettings.columns as { baselineLock?: boolean } | undefined)?.baselineLock ?? true, 'columns'],
                 ['columnRule', t("קו מפריד בין הטורים"), (designSettings.columns as { columnRule?: boolean } | undefined)?.columnRule ?? false, 'columns'],
                 ['splitTitleHeader', t("שם הספר מחולק מעל שני הטורים, הנושא באמצע"), designSettings.pageElements.splitTitleHeader ?? false, 'pageElements'],
                 ['catchword', t("מילת קישור (השומר) בתחתית הדף"), designSettings.pageElements.catchword ?? false, 'pageElements'],
@@ -4428,6 +4430,9 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
             bookTitle={bookTitle}
             availableFonts={availableFonts}
           />
+        )}
+        {currentTab === 'title_page' && (
+          <FrontPagesEditor designSettings={designSettings} onUpdateDesignSettings={onUpdateDesignSettings} />
         )}
 
         {/* v0.10.42 — the book-spec settings of this tab (the categories

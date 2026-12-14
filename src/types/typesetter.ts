@@ -884,6 +884,8 @@ export interface PageTypesetResult {
   amudKey?: string;
   /** Front matter (title, שער, הסכמות, הקדמה): no page number; numbering starts with the book. */
   isFrontMatter?: boolean;
+  /** v0.10.59 — a custom front page (designSettings.frontPages): its id. */
+  frontPageId?: string;
   /** Index of this page within its amud (0 = the amud's page; 1+ = carried over). */
   amudPageIdx?: number;
   /**

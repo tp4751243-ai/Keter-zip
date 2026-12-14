@@ -61,10 +61,11 @@ export function applyCharacterStyleChange(
       'user'
     );
   } else if (target.unitId !== undefined) {
+    const lead = keptLeading(designSettings, target, patch);
     next = DesignSettingsEngine.setLocalUnitOverride(
       designSettings,
       target.unitId,
-      { character: patch },
+      lead !== undefined ? { character: patch, paragraph: { leadingPt: lead } } : { character: patch },
       'user'
     );
   } else {
@@ -74,8 +75,32 @@ export function applyCharacterStyleChange(
       patch,
       'user'
     );
+    const lead = keptLeading(designSettings, target, patch);
+    if (lead !== undefined) {
+      next = DesignSettingsEngine.updateRoleParagraphStyle(next, target.role, { leadingPt: lead }, 'user');
+    }
   }
   return DesignSettingsEngine.sanitizeAndEnforceHardRules(next).settings;
+}
+
+/**
+ * v0.10.59 (client item 45) — a size change keeps the line spacing in
+ * proportion. A role with an absolute leading (the Vilna Gemara: 13.44pt
+ * = 1.2 x 11.2pt) kept that leading when its letters were made smaller,
+ * so the lines drifted apart and the page lost its proportions. The new
+ * leading is the old leading/size ratio times the new size.
+ */
+function keptLeading(
+  s: ProfessionalDesignSettings,
+  target: TextStyleTarget,
+  patch: Partial<CharacterStyleSettings>
+): number | undefined {
+  if (patch.fontSizePt === undefined || !(patch.fontSizePt > 0)) return undefined;
+  const cur = DesignSettingsEngine.resolveStyle(s, { role: target.role as never, unitId: target.unitId });
+  const oldSize = cur.character.fontSizePt;
+  const oldLead = cur.paragraph.leadingPt;
+  if (!(oldSize > 0) || !(oldLead && oldLead > 0) || Math.abs(oldSize - patch.fontSizePt) < 0.001) return undefined;
+  return Math.round((oldLead / oldSize) * patch.fontSizePt * 100) / 100;
 }
 
 export function applyParagraphStyleChange(

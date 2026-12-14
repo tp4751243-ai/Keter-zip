@@ -262,6 +262,9 @@ const LIVE: Record<string, Binding> = {
   'notes.textFont': { type: 'font', read: s => s.footnotes.fontFamily, write: (s, v) => E.updateFootnoteSettings(s, { fontFamily: String(v) }, 'user') },
   'notes.separator': { type: 'boolean', read: s => s.footnotes.showSeparatorRule, write: (s, v) => E.updateFootnoteSettings(s, { showSeparatorRule: bool(v), showSeparatorLine: bool(v) }, 'user') },
   'notes.spaceAbove': { unit: 'pt', type: 'number', read: s => s.footnotes.separatorSpacingAbovePt, write: (s, v) => E.updateFootnoteSettings(s, { separatorSpacingAbovePt: num(v) }, 'user') },
+  // v0.10.59 (client item 37) — a real table of contents: Yes adds one to the
+  // print PDF (Export uses this as its default; the depth is chosen there).
+  'special.toc': { type: 'boolean', read: s => (s as { tocEnabled?: boolean }).tocEnabled ?? false, write: (s, v) => ({ ...E.cloneSettings(s), tocEnabled: bool(v), version: s.version + 1, updatedAt: Date.now() }) as ProfessionalDesignSettings },
   'notes.allowSplit': { type: 'boolean', read: s => s.footnotes.allowMultiPageContinuation, write: (s, v) => E.updateFootnoteSettings(s, { allowMultiPageContinuation: bool(v) }, 'user') },
   'num.style': { type: 'choice', choices: ch([['hebrew', 'אותיות', 'letters'], ['numbers', 'ספרות', 'digits']]), read: s => s.pageElements.pageNumberStyle, write: (s, v) => E.updatePageElementsSettings(s, { pageNumberStyle: v === 'numbers' ? 'numbers' : 'hebrew' }, 'user') },
   'num.geresh': { type: 'boolean', read: s => s.pageElements.folioNumbering?.gershayim ?? false, write: (s, v) => E.updatePageElementsSettings(s, { folioNumbering: { ...(s.pageElements.folioNumbering ?? {}), gershayim: bool(v) } as never }, 'user') },

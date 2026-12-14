@@ -131,32 +131,17 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
   const [printPageTo, setPrintPageTo] = useState<string>('');
   const [printSpreads, setPrintSpreads] = useState<boolean>(false);
   const [printWatermark, setPrintWatermark] = useState<string>('');
-  const [printIncludeToc, setPrintIncludeToc] = useState<boolean>(false);
+  const [printIncludeToc, setPrintIncludeToc] = useState<boolean>(() => (bookDoc.designSettings as { tocEnabled?: boolean } | undefined)?.tocEnabled === true);
   // v0.9.9 — on-screen TOC preview (Part A §5): the same engine the
   // export path uses (buildTocFromBook), recomputed from bookDoc, so
   // the page/folio refs update after every repagination — the view
   // re-renders because App hands it a new bookDoc on repagination.
   const [tocMaxLevel, setTocMaxLevel] = useState<number>(3);
   const [tocIncludeBookTitle, setTocIncludeBookTitle] = useState<boolean>(false);
-  const tocEntries: TocEntry[] = useMemo(() => {
-    const entries = buildTocFromBook(bookDoc).filter(e => e.level <= tocMaxLevel);
-    if (!tocIncludeBookTitle || !bookDoc.title) return entries;
-    // buildTocFromBook skips main_title lines; the engine's
-    // includeBookTitle option is honoured here as a synthetic level-1
-    // entry pointing at the first body page.
-    const firstBodyPage = bookDoc.pages.find(p => !p.isTitlePage) ?? bookDoc.pages[0];
-    return [
-      {
-        id: 'toc-book-title',
-        title: bookDoc.title,
-        level: 1,
-        pageNumber: firstBodyPage?.pageNumber ?? 1,
-        folioLabel: firstBodyPage?.folioDisplay ?? firstBodyPage?.pageNumberHebrew,
-        physicalPageNumber: firstBodyPage?.physicalPageNumber,
-      },
-      ...entries,
-    ];
-  }, [bookDoc, tocMaxLevel, tocIncludeBookTitle]);
+  const tocEntries: TocEntry[] = useMemo(
+    () => buildTocFromBook(bookDoc, bookDoc.pages, 0, { maxLevel: tocMaxLevel, includeBookTitle: tocIncludeBookTitle }),
+    [bookDoc, tocMaxLevel, tocIncludeBookTitle]
+  );
   const handleTocEntryClick = (entry: TocEntry) => {
     const idx = bookDoc.pages.findIndex(
       p => p.pageNumber === entry.pageNumber ||
@@ -220,6 +205,8 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
       watermark: printWatermark.trim() || null,
       includeCover: titlePageEnabled,
       includeToc: printIncludeToc,
+      tocMaxLevel,
+      tocIncludeBookTitle,
       coverData:
         titlePageEnabled && titlePage
           ? titlePageSettingsToCoverData(titlePage, bookDoc.title, bookDoc.geometry?.pageHeight ?? 792)
@@ -905,9 +892,8 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
               TOC will contain, with live page/folio refs. Clicking an
               entry jumps to its page (edit view). The level filter and
               the book-title toggle are the engine's existing options
-              (BuildTocOptions.maxLevel / includeBookTitle); they only
-              change this preview and the export TOC follows the same
-              includeToc flag above. */}
+              (BuildTocOptions.maxLevel / includeBookTitle); v0.10.59: the
+              exported TOC uses the same two options. */}
           {printIncludeToc && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-3 flex-wrap">

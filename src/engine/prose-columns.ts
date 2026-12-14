@@ -93,6 +93,19 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   const gap = designSettings?.columns?.columnGapPt ?? 16;
   const colW = (contentW - gap) / 2;
   const spanGap = 4;
+  const baselineLock = (designSettings?.columns as { baselineLock?: boolean } | undefined)?.baselineLock !== false;
+  /** the run's body leading: the most common line leading among its text lines */
+  const bodyLeading = (ls: TypesetLine[]): number => {
+    const count = new Map<number, number>();
+    for (const l of ls) {
+      if (isHeadLine(l)) continue;
+      const b = Math.round((l.leadingPt && l.leadingPt > 0 ? l.leadingPt : l.height) * 100) / 100;
+      if (b > 0) count.set(b, (count.get(b) ?? 0) + 1);
+    }
+    let best = 0, n = 0;
+    for (const [b, c] of count) if (c > n) { best = b; n = c; }
+    return best;
+  };
 
   const engine = new TypesetterEngine(input.fontSize, rulesConfig, designSettings);
   const fnEngine = new TypesetterEngine(designSettings?.footnotes?.fontSizePt ?? 9.5, rulesConfig, designSettings);
@@ -282,27 +295,74 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   let itemIdx = 0;
   let lineIdx = 0; // inside items[itemIdx]
   let guard = 0;
-  while (itemIdx < items.length && guard++ < 5000) {
-    const placed: TypesetLine[] = [];
+  // v0.10.59 (client item 41) — continued footnotes: a note longer than
+  // the room left for notes on its page goes on at the foot of the next
+  // page(s). Notes take at most FN_CAP of the page while body text
+  // remains, so the body always moves on.
+  const FN_CAP = contentH * 0.55;
+  let carry: TypesetLine[] = [];
+  /** globally: does item line `gi` start its paragraph? (a paragraph that
+   *  goes on from the previous page does NOT start again — its footnote
+   *  was placed there already) */
+  const startsUnit = (it: Item, gi: number) => gi === 0 || it.lines[gi - 1].unitId !== it.lines[gi].unitId;
+  const fnDone = new Set<string>();
+  const newPageRun = (bodyLeft: boolean) => {
     const fnLines: TypesetLine[] = [];
-    const fnDone = new Set<string>();
-    let y = 0;
     let fnH = 0;
+    const cap = bodyLeft ? FN_CAP : contentH;
+    let n = 0;
+    while (n < carry.length && fnH + (carry[n].leadingPt || fnLeading) <= cap + 0.01) {
+      fnH += carry[n].leadingPt || fnLeading;
+      n++;
+    }
+    if (n === 0 && carry.length) { fnH += carry[0].leadingPt || fnLeading; n = 1; }
+    fnLines.push(...carry.slice(0, n));
+    carry = carry.slice(n);
+    return { fnLines, fnH };
+  };
+  while ((itemIdx < items.length || carry.length > 0) && guard++ < 5000) {
+    const placed: TypesetLine[] = [];
+    const start = newPageRun(itemIdx < items.length);
+    const fnLines: TypesetLine[] = start.fnLines;
+    let y = 0;
+    let fnH = start.fnH;
     let pageChapter: string | undefined;
     const avail = () => contentH - (fnH > 0 ? fnH + 10 : 0);
+    /** the height a note will take on THIS page (the rest is carried) */
+    const fnRoom = () => (carry.length ? 0 : Math.max(0, FN_CAP - fnH));
     const takeFootnotes = (unitId: string): number => {
       if (fnDone.has(unitId)) return 0;
-      return fnHeight(fnByAnchor.get(unitId) ?? []);
+      return Math.min(fnHeight(fnByAnchor.get(unitId) ?? []), fnRoom());
     };
     const commitFootnotes = (unitId: string) => {
       if (fnDone.has(unitId)) return;
       fnDone.add(unitId);
       const ls = fnByAnchor.get(unitId);
-      if (ls?.length) {
-        fnLines.push(...ls);
-        fnH += fnHeight(ls);
+      if (!ls?.length) return;
+      const room = fnRoom();
+      let h = 0;
+      let n = 0;
+      while (n < ls.length && h + (ls[n].leadingPt || fnLeading) <= room + 0.01) {
+        h += ls[n].leadingPt || fnLeading;
+        n++;
       }
+      fnLines.push(...ls.slice(0, n));
+      fnH += h;
+      if (n < ls.length) carry.push(...ls.slice(n));
     };
+    if (itemIdx >= items.length) {
+      // only continued notes are left: a page of them
+      const fy0 = contentH - fnH;
+      let fy = Math.max(0, fy0);
+      const fnPlaced = fnLines.map((l, i) => { const out = place(l, 0, contentW, fy); fy += l.leadingPt || fnLeading; out.lineIndex = i; return out; });
+      const p = pages.length;
+      pages.push({
+        pageIndex: p, pageNumber: p + 1, pageNumberHebrew: '', headerTitle: input.title, layoutType: 'two_column',
+        geometry: { ...geometry }, sourceLines: [], rashiLines: [], tosafotLines: [], footnoteLines: fnPlaced, knee, designSettings,
+        runningChapter: pages[p - 1]?.runningChapter ?? '', isFrontMatter: false,
+      } as PageTypesetResult);
+      continue;
+    }
 
     let pageFull = false;
     while (!pageFull && itemIdx < items.length) {
@@ -321,7 +381,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           if (y + h > avail() + 0.01) break;
           if (isHeadLine(rest[k]) && k + 1 < rest.length && y + h + nextH > avail() + 0.01 && placed.length > 0) break;
           if (pageChapter === undefined) pageChapter = chapterOfUnit.get(rest[k].unitId);
-          if (k === 0 || rest[k - 1].unitId !== rest[k].unitId) commitFootnotes(rest[k].unitId);
+          if (startsUnit(item, lineIdx + k)) commitFootnotes(rest[k].unitId);
           placed.push(place(rest[k], 0, contentW, y));
           y += h;
           k++;
@@ -363,8 +423,24 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
       }
 
       // Column run.
-      const hs = rest.map((l, i) => lineH(l, i, rest));
-      const startUnit = (i: number) => i === 0 || rest[i - 1].unitId !== rest[i].unitId;
+      // v0.10.59 (client item 26) — baseline lock: every line's height in
+      // the run is rounded to the body leading (never below its own line),
+      // and the space above a paragraph to whole lines, so the right and
+      // left columns share one baseline grid.
+      const lead = baselineLock ? bodyLeading(rest) : 0;
+      const hs = rest.map((l, i) => {
+        const h = lineH(l, i, rest);
+        if (!lead) return h;
+        const base = l.leadingPt && l.leadingPt > 0 ? l.leadingPt : l.height;
+        return Math.max(Math.ceil(base / lead - 0.02) * lead, Math.round(h / lead) * lead);
+      });
+      const above = (l: TypesetLine, i: number) => {
+        const sa = spaceAbove(l, i, rest);
+        if (!lead || sa <= 0) return sa;
+        const base = l.leadingPt && l.leadingPt > 0 ? l.leadingPt : l.height;
+        return Math.max(0, Math.min(Math.round(sa / lead) * lead, hs[i] - base));
+      };
+      const startUnit = (i: number) => startsUnit(item, lineIdx + i);
       // Footnotes of every paragraph that STARTS in the run so far.
       const fnFor = (k: number) => {
         let s = 0;
@@ -477,10 +553,10 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         if (startUnit(i)) commitFootnotes(l.unitId);
         if (pageChapter === undefined) pageChapter = chapterOfUnit.get(l.unitId);
         if (i < takeRight) {
-          placed.push(place(l, contentW - colW, contentW, yr + spaceAbove(l, i, rest)));
+          placed.push(place(l, contentW - colW, contentW, yr + above(l, i)));
           yr += hs[i];
         } else {
-          placed.push(place(l, 0, colW, yl + spaceAbove(l, i, rest)));
+          placed.push(place(l, 0, colW, yl + above(l, i)));
           yl += hs[i];
         }
       }

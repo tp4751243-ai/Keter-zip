@@ -526,6 +526,12 @@ export interface ColumnDesignSettings {
    * the book title spans. Off: headings span both columns (Mesilat Yesharim).
    */
   headingsInColumn?: boolean;
+  /**
+   * v0.10.59 (client item 26) — baseline lock: in a two-column run every
+   * line's height is rounded to the body leading, so the baselines of the
+   * right and left columns sit on the same grid. Unset = on.
+   */
+  baselineLock?: boolean;
 }
 
 export interface PageElementsDesignSettings {
@@ -1357,6 +1363,11 @@ export interface ProfessionalDesignSettings {
   // ── v0.5.0 (Title Page / Shaar Blat builder) ──────────────────────────
   /** Title page (Shaar Blat): the book's first page. Off by default. */
   titlePage: TitlePageSettings;
+  /** v0.10.59 (client item 37) — custom blank / text pages after the title page. */
+  frontPages?: Array<{ id: string; kind: 'blank' | 'text'; title?: string; text?: string }>;
+  /** v0.10.59 — "Table of contents" in Book Design: the export includes one. */
+  tocEnabled?: boolean;
+  tocMaxLevel?: number;
   /** Rav Text & Dynamic Knee typography & geometry parameters */
   ravText: RavTextDesignSettings;
   /** Footnote typography, separator & continuation parameters */
