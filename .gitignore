@@ -17,3 +17,6 @@ training/feature-strings/baseline-full.json
 # protected desktop build output (scripts/protect/build-electron.mjs)
 out-electron/
 release/
+
+# npm lockfile is not tracked (CI installs fresh)
+package-lock.json
