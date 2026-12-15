@@ -112,24 +112,32 @@ if (!wantBytecode) {
   fs.writeFileSync(path.join(OUT, 'main.cjs'), mainJs);
   console.log('[protect] main: obfuscated JS (no bytecode)');
 } else {
-  const bytenode = require('bytenode');
-  const tmp = path.join(OUT, 'main.bundle.cjs');
-  fs.writeFileSync(tmp, mainJs);
+  // The bytecode is loaded (by bytenode) against a blank placeholder string of
+  // the same length as the source, so V8 must check the code cache against the
+  // source LENGTH only. V8 15.6.75.95+ (Electron >= 45.7) hashes the source
+  // text with SHA-256 by default and rejects the placeholder; this flag
+  // restores the length check. It is set both here (compile) and in the
+  // loader (run), so the flag hash agrees too.
+  const V8_FLAGS = ['--no-lazy', '--no-flush-bytecode', '--no-code-cache-source-hash-sha256'];
+  const wrapped = require('node:module').wrap(mainJs);
+  const jscPath = path.join(OUT, 'main.jsc');
   // compiled INSIDE an Electron main process: on Electron >= 42 bytecode made
   // under ELECTRON_RUN_AS_NODE has a different snapshot checksum and aborts.
-  await bytenode.compileFile({
-    filename: tmp,
-    output: path.join(OUT, 'main.jsc'),
-    electronMain: true,
-    electronPath: require('electron'),
-  });
-  fs.rmSync(tmp);
+  await compileInElectronMain(wrapped, jscPath, V8_FLAGS);
+  const field = fs.readFileSync(jscPath).readUInt32LE(8);
+  if (field !== wrapped.length) {
+    // A future V8 changed the source check again: the loader could never
+    // accept this file, so fall back below with a clear reason.
+    console.warn(`[protect] source hash field ${field} is not the source length ${wrapped.length}`);
+  }
   // the loader: in a CI self-test run a load failure is logged and exits
   // (instead of Electron's "JavaScript error" box, which waits for a click)
   fs.writeFileSync(
     path.join(OUT, 'main.cjs'),
     `'use strict';
 try {
+  const v8 = require('v8');
+  for (const f of ${JSON.stringify(V8_FLAGS)}) v8.setFlagsFromString(f);
   require('bytenode');
   require('./main.jsc');
 } catch (err) {
@@ -161,6 +169,51 @@ try {
     if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Main process bytecode::${msg}`);
     fs.rmSync(path.join(OUT, 'main.jsc'), { force: true });
     fs.writeFileSync(path.join(OUT, 'main.cjs'), mainJs);
+  }
+}
+
+async function compileInElectronMain(code, outFile, flags) {
+  const os = await import('node:os');
+  const { spawn } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keter-jsc-'));
+  const inFile = path.join(dir, 'input.js');
+  const tmpOut = path.join(dir, 'output.jsc');
+  const script = path.join(dir, 'compile.cjs');
+  fs.writeFileSync(inFile, code);
+  fs.writeFileSync(
+    script,
+    `const { app } = require('electron');
+const fs = require('fs'), vm = require('vm'), v8 = require('v8');
+for (const f of ${JSON.stringify(flags)}) v8.setFlagsFromString(f);
+app.disableHardwareAcceleration();
+app.whenReady().then(() => {
+  try {
+    const s = new vm.Script(fs.readFileSync(${JSON.stringify(inFile)}, 'utf8'), { produceCachedData: true });
+    fs.writeFileSync(${JSON.stringify(tmpOut)}, s.createCachedData());
+    app.exit(0);
+  } catch (err) {
+    process.stderr.write(String((err && err.stack) || err) + '\\n');
+    app.exit(1);
+  }
+});
+`,
+  );
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  try {
+    await new Promise((resolve, reject) => {
+      let err = '';
+      const child = spawn(require('electron'), ['--no-sandbox', script], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', d => (err += d));
+      child.on('error', reject);
+      child.on('close', c =>
+        c === 0 && fs.existsSync(tmpOut) ? resolve() : reject(new Error(`bytecode compile failed (exit ${c}): ${err.slice(-1500)}`)),
+      );
+    });
+    fs.copyFileSync(tmpOut, outFile);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
