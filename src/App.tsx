@@ -4218,10 +4218,10 @@ export default function App() {
           role="status"
           aria-live="polite"
           data-testid="layout-pending"
-          className="fixed bottom-16 start-4 z-50 flex items-center gap-2 rounded-full bg-[var(--ui-panel-bg,#fff)] px-3 py-1.5 text-xs shadow-lg border border-[var(--ui-border,#ddd)]"
+          className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex items-center gap-2 rounded-full bg-[var(--ui-panel-bg,#fff)] px-3 py-1.5 text-xs shadow-lg border border-[var(--ui-border,#ddd)]"
         >
           <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
-          {asyncBody ? 'מעדכן את העימוד…' : 'מעמד את הספר…'}
+          {asyncBody ? t('מעדכן את העימוד…') : t('מעמד את הספר…')}
         </div>
       )}
       {/* Hidden input fallback for loading .keter / .keter.json project files */}
@@ -4328,6 +4328,9 @@ export default function App() {
         onStepClick={mode => {
           setEditingUnitId(null);
           setActiveWorkMode(mode);
+          // client item 6 — step 2 "Design the book" is the Book Design
+          // screen itself (every setting by topic), not just the editor
+          if (mode === 'edit' && hasOpenedBook) setIsBookDesignOpen(true);
         }}
       />
       )}

@@ -78,9 +78,13 @@ interface FloatingContextToolbarProps {
 /** v0.10.59 — the paragraph types offered in the toolbar (item 20). */
 const PARAGRAPH_TYPES: ReadonlyArray<{ key: string; he: string; en: string; role: (main: ContentUnit['role']) => ContentUnit['role'] }> = [
   { key: 'main', he: 'טקסט ראשי', en: 'Main text', role: main => main },
+  { key: 'chapter', he: 'כותרת פרק', en: 'Chapter heading', role: () => 'chapter' },
   { key: 'heading', he: 'כותרת', en: 'Heading', role: () => 'heading' },
   { key: 'subheading', he: 'כותרת משנה', en: 'Subheading', role: () => 'subheading' },
   { key: 'commentary', he: 'פירוש', en: 'Commentary', role: () => 'primary_comment' },
+  { key: 'commentary2', he: 'פירוש שני', en: 'Second commentary', role: () => 'secondary_comment' },
+  { key: 'commentary3', he: 'פירוש שלישי', en: 'Third commentary', role: () => 'tertiary_comment' },
+  { key: 'intro', he: 'הקדמה', en: 'Introduction', role: () => 'introduction' },
   { key: 'footnote', he: 'הערת שוליים', en: 'Footnote', role: () => 'footnote' },
   { key: 'quote', he: 'ציטוט / פסוק', en: 'Quote / verse', role: () => 'verse' },
 ];
@@ -207,8 +211,13 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
               : 'bg-[var(--ui-text-muted)]'
           }`}
         />
-        {selectedUnit && !selectedWordInfo && onChangeUnitRole && selectedUnit.role !== 'continuation' ? (
+        {selectedUnit && onChangeUnitRole && selectedUnit.role !== 'continuation' ? (
+          <>
+          <label className="text-[11px] text-[var(--ui-text-secondary)] whitespace-nowrap" htmlFor="keter-paragraph-type">
+            {t('סוג פסקה:')}
+          </label>
           <select
+            id="keter-paragraph-type"
             data-testid="paragraph-type-select"
             value={PARAGRAPH_TYPES.find(p => p.role(mainRole) === selectedUnit.role)?.key ?? ''}
             onChange={e => {
@@ -216,7 +225,7 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
               if (pt) onChangeUnitRole(selectedUnit.id, pt.role(mainRole));
             }}
             title={t('סוג הפסקה')}
-            className="text-[11px] bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded px-1 py-0.5 max-w-[150px]"
+            className="text-[11px] font-semibold bg-[var(--ui-surface-subtle)] border border-[var(--ui-accent)]/50 rounded px-1 py-0.5 max-w-[190px]"
           >
             {!PARAGRAPH_TYPES.some(p => p.role(mainRole) === selectedUnit.role) && (
               <option value="">{roleLabel}</option>
@@ -225,6 +234,12 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
               <option key={p.key} value={p.key}>{lang === 'en' ? p.en : p.he}</option>
             ))}
           </select>
+          {selectedWordInfo && (
+            <span className="text-[11px] text-[var(--ui-text-muted)] max-w-[110px] truncate" dir="auto">
+              {`"${selectedWordInfo.wordText}"`}
+            </span>
+          )}
+          </>
         ) : (
         <span className="text-[11px] font-medium text-[var(--ui-text-primary)] max-w-[165px] truncate">
           {selectedWordInfo
