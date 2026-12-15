@@ -15,7 +15,39 @@ export interface FrameContextMenuState {
   unitId: string | null;
   /** True when the click landed on a frame/box rather than plain text. */
   onFrame: boolean;
+  /** v0.10.63 (client item 18) — the page element under the click, so its
+   *  design can be edited straight from here. */
+  element?: PageElementKind | null;
 }
+
+export type PageElementKind = 'head' | 'designs' | 'text' | 'heading' | 'streams' | 'notes' | 'page';
+
+/** Which page element a right-click landed on (DOM marks from PageCanvas). */
+export function pageElementAt(target: EventTarget | null): PageElementKind | null {
+  const el = target instanceof Element ? target : null;
+  if (!el || !el.closest('[data-testid="active-page-sheet"]')) return null;
+  if (el.closest('[data-element="head"], [data-testid^="vilna-header"]')) return 'head';
+  if (el.closest('[data-testid="opening-word-box"], [data-testid="column-rule"], [data-testid="anchor-connectors"]')) return 'designs';
+  const line = el.closest('[data-line-role]');
+  if (line) {
+    const role = line.getAttribute('data-line-role') ?? '';
+    if (/comment/.test(role)) return 'streams';
+    if (role === 'footnote') return 'notes';
+    if (/heading|title|chapter|siman/.test(role)) return 'heading';
+    return 'text';
+  }
+  return 'page';
+}
+
+const ELEMENT_EDITS: Record<PageElementKind, { he: string; area: string; also?: { he: string; area: string } }> = {
+  head: { he: 'עריכת הכותרת ומספר העמוד…', area: 'head' },
+  designs: { he: 'עריכת העיטורים והמסגרות…', area: 'designs' },
+  text: { he: 'עריכת גופן וגודל הטקסט…', area: 'text', also: { he: 'יישור, רווחים והזחות…', area: 'para' } },
+  heading: { he: 'עריכת עיצוב הכותרות…', area: 'head', also: { he: 'גופן וגודל…', area: 'text' } },
+  streams: { he: 'עריכת המפרשים והטורים…', area: 'streams', also: { he: 'גופן וגודל…', area: 'text' } },
+  notes: { he: 'עריכת הערות השוליים…', area: 'notes' },
+  page: { he: 'עריכת העמוד והשוליים…', area: 'page' },
+};
 
 interface FrameContextMenuProps {
   menu: FrameContextMenuState;
@@ -28,6 +60,8 @@ interface FrameContextMenuProps {
   onAssignCharacterStyle: () => void;
   onCopyText: () => void;
   onDeleteUnit: () => void;
+  /** Opens Book Design on a settings area (see engine/settings-areas). */
+  onEditDesign?: (area: string) => void;
 }
 
 export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
@@ -41,6 +75,7 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
   onAssignCharacterStyle,
   onCopyText,
   onDeleteUnit,
+  onEditDesign,
 }) => {
   const { t } = useLanguage();
   const itemCls = 'block w-full text-start px-2.5 py-1.5 rounded text-xs hover:bg-[var(--ui-hover)] disabled:opacity-50';
@@ -52,6 +87,23 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
         style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 320) }}
         data-testid="frame-context-menu"
       >
+        {onEditDesign && menu.element && (
+          <>
+            <button type="button" className={`${itemCls} font-semibold text-[var(--ui-accent)]`} data-testid="context-edit-element"
+              onClick={() => { onEditDesign(ELEMENT_EDITS[menu.element!].area); onClose(); }}>
+              ✎ {t(ELEMENT_EDITS[menu.element].he)}
+            </button>
+            {ELEMENT_EDITS[menu.element].also && (
+              <button type="button" className={itemCls} onClick={() => { onEditDesign(ELEMENT_EDITS[menu.element!].also!.area); onClose(); }}>
+                {t(ELEMENT_EDITS[menu.element].also!.he)}
+              </button>
+            )}
+            <button type="button" className={itemCls} onClick={() => { onEditDesign(''); onClose(); }}>
+              {t('כל הגדרות העיצוב…')}
+            </button>
+            <div className="my-1 border-t border-[var(--ui-border)]" />
+          </>
+        )}
         <button type="button" className={itemCls} onClick={() => { onFittingAutoCenter(); onClose(); }} disabled={!menu.unitId}>
           {t('מרכוז אוטומטי')}
         </button>

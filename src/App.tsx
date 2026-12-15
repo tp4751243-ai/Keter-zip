@@ -82,7 +82,8 @@ import {
 } from './engine/workspace-layout';
 import { FrameToolsToolbar } from './components/FrameToolsToolbar';
 import { StoryEditor } from './components/StoryEditor';
-import { FrameContextMenu, FrameContextMenuState } from './components/FrameContextMenu';
+import { FrameContextMenu, FrameContextMenuState, pageElementAt } from './components/FrameContextMenu';
+import type { SettingsAreaId } from './engine/settings-areas';
 import { computeThreadLinks, createFrameBox, FrameToolId, PolygonVariant } from './engine/frame-tools';
 import { ShasQaPanel } from './components/ShasQaPanel';
 import { reorderPageUnits } from './engine/page-operations';
@@ -517,6 +518,8 @@ export default function App() {
   // frame drawing outside custom layouts, the frame-geometry bar, the
   // secondary tool buttons; advanced shows everything as before.
   const [isBookDesignOpen, setIsBookDesignOpen] = useState<boolean>(false);
+  // v0.10.63 (item 18) — the area Book Design opens on (from a page element).
+  const [bookDesignArea, setBookDesignArea] = useState<SettingsAreaId | null>(null);
   // v0.10.57 (client item 13) — Advanced mode (frame/shape drawing) is no
   // longer offered; the flag stays so the code paths behind it remain.
   const [advancedUi, setAdvancedUi] = useState<boolean>(false);
@@ -4494,7 +4497,7 @@ export default function App() {
             className="flex-1 flex flex-col overflow-hidden min-h-0 relative bg-[var(--ui-workspace-bg)]"
             onContextMenu={e => {
               e.preventDefault();
-              setContextMenu({ x: e.clientX, y: e.clientY, unitId: selectedUnitId, onFrame: layoutType === 'custom_layout' });
+              setContextMenu({ x: e.clientX, y: e.clientY, unitId: selectedUnitId, onFrame: layoutType === 'custom_layout', element: pageElementAt(e.target) });
             }}
           >
             {/* v0.7.0 Part 2 (M3) — frame tools toolbar. */}
@@ -4794,6 +4797,7 @@ export default function App() {
                   const u = contentUnits.find(x => x.id === contextMenu.unitId);
                   if (u) void navigator.clipboard?.writeText(u.rawText).catch(() => undefined);
                 }}
+                onEditDesign={area => { setBookDesignArea((area || null) as SettingsAreaId | null); setIsBookDesignOpen(true); }}
                 onDeleteUnit={() => {
                   if (!contextMenu.unitId) return;
                   setContentUnits(prev => prev.filter(u => u.id !== contextMenu.unitId));
@@ -5080,7 +5084,8 @@ export default function App() {
           fonts={[...new Set([...availableFonts.map(f => f.family), ...getFontLibraryFamilies()])]}
           bookTitle={documentTitle}
           bookTypeLabel={layoutDisplayLabel(designSettings, lang)}
-          onClose={() => setIsBookDesignOpen(false)}
+          onClose={() => { setIsBookDesignOpen(false); setBookDesignArea(null); }}
+          initialArea={bookDesignArea}
         />
       )}
 

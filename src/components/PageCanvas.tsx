@@ -2116,6 +2116,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     return (
       <div
         key={keyRepeat ? `${lineKey}#${keyRepeat}` : lineKey}
+        data-line-role={line.role}
         // v0.5.0 Part B (Module 4): hover targets the whole SECTION.
         // Entering any line of a section highlights the section's single
         // bounding box (see `blockOverlays`); the word spans below no
@@ -3044,6 +3045,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 
             {showHeaderBand && !isTitlePage && !vilnaHeader && (
               <div
+                data-element="head"
                 className={`absolute flex items-end pb-1 text-[#1E1C1A] ${
                   showTopHeaderLine && showHeaderDividerRule ? 'border-b-2 border-[#2A2622]/75' : ''
                 }`}
@@ -4190,6 +4192,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             {/* v0.5.0 (Title Page): never on a title page. */}
             {!isTitlePage && !vilnaHeader && typesetResult.designSettings?.pageLayout?.showRunningFooter !== false && (
               <div
+                data-element="head"
                 className="absolute flex items-center justify-between text-[#5C5346]"
                 style={{
                   bottom: `${marginB * 0.28}px`,
