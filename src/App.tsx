@@ -2241,6 +2241,11 @@ export default function App() {
   // in a word processor. The edited page slice is folded into the whole
   // unit first, so words on other pages are untouched.
   const [editCaretHint, setEditCaretHint] = useState<{ unitId: string; caret: 'start' | 'all' | { fromEnd: number } } | null>(null);
+  // the hint is for the editor that opens right after a split/merge only;
+  // a later click must put the caret where the user clicked
+  useEffect(() => {
+    setEditCaretHint(h => (h && h.unitId === editingUnitId ? h : null));
+  }, [editingUnitId]);
   const sliceWords = (s: string) => s.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   const handleSplitInPlaceUnit = useCallback(
     (
@@ -2279,6 +2284,47 @@ export default function App() {
       return true;
     },
     [contentUnits, ravTextLinks, t]
+  );
+  // v0.10.62 (client item 21) — Enter in the on-page editor starts a new
+  // paragraph inside the editor at once; when the edit ends, the text is
+  // split here into that many paragraphs of the same type, in one step
+  // (one undo step, one layout).
+  const handleCommitInPlaceParagraphs = useCallback(
+    (
+      unitId: string,
+      parts: string[],
+      options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
+    ): boolean => {
+      const target = contentUnits.find(u => u.id === unitId);
+      if (!target) return false;
+      const orig = sliceWords(target.rawText);
+      const groups = parts.map(sliceWords).filter(g => g.length > 0);
+      if (groups.length === 0) return false;
+      groups[0] = [...orig.slice(0, Math.max(0, options.pageWordStartIndex)), ...groups[0]];
+      groups[groups.length - 1] = [
+        ...groups[groups.length - 1],
+        ...orig.slice(Math.min(orig.length, options.pageWordEndIndexExclusive)),
+      ];
+      const edited = ProjectPersistenceEngine.updateContentUnitText(contentUnits, ravTextLinks, unitId, groups.flat().join(' '));
+      let units = edited.units;
+      let cur = unitId;
+      for (let i = 0; i < groups.length - 1; i++) {
+        const r = ProjectPersistenceEngine.splitContentUnit(units, cur, groups[i].length);
+        if (!r.newUnitId) break;
+        units = r.units;
+        cur = r.newUnitId;
+      }
+      lastActionLabelRef.current = {
+        label: groups.length > 1 ? `פיצול פסקה (${unitId})` : `עריכת טקסט (${unitId})`,
+        key: `paras-${unitId}-${Date.now()}`,
+        coalesce: false,
+      };
+      setContentUnits(units);
+      setRavTextLinks(edited.links);
+      setSelectedUnitId(cur);
+      return true;
+    },
+    [contentUnits, ravTextLinks]
   );
   const handleMergeInPlaceUnitBackward = useCallback(
     (
@@ -4679,7 +4725,13 @@ export default function App() {
               onCommitEditUnit={handleCommitInPlaceUnitEdit}
               onSplitEditUnit={handleSplitInPlaceUnit}
               onMergeEditUnitBackward={handleMergeInPlaceUnitBackward}
+              onCommitEditParagraphs={handleCommitInPlaceParagraphs}
               editCaretHint={editCaretHint}
+              // v0.10.62 (client item 17) — Word-like editing: the typed text
+              // lives in an editable box over the block (instant typing,
+              // native selection, double-click, drag, Shift+arrows, Ctrl+A);
+              // the page is laid out again once, when the edit is done.
+              enableContentEditableEditing
               onPageSplitRequest={handlePageSplitRequest}
               onAddBreakInstruction={instr => setBreakInstructions(prev => [...prev, instr])}
               activeFrameTool={activeTool}

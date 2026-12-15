@@ -52,6 +52,13 @@ interface InlineTextEditorProps {
    *  (the whole text selected, so typing replaces it), or N characters from
    *  the end. */
   initialCaret?: 'end' | 'start' | 'all' | { fromEnd: number };
+  /** v0.10.62 — where the click that opened the editor landed, as character
+   *  offsets into `initialText` (used when `initialCaret` is not given). */
+  initialRange?: { anchor: number; focus: number };
+  /** v0.10.62 — Enter starts a new paragraph inside this box at once (no
+   *  wait for the page layout); when the edit ends, the paragraphs are
+   *  handed over here to become separate paragraphs of the book. */
+  onCommitParagraphs?: (parts: string[]) => void;
 }
 
 /**
@@ -87,7 +94,9 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
   onFormatChange,
   onSplit,
   onMergeBackward,
-  initialCaret = 'end',
+  initialCaret,
+  initialRange,
+  onCommitParagraphs,
 }) => {
   const { t } = useLanguage();
   const editorRef = useRef<HTMLDivElement>(null);
@@ -106,6 +115,8 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
     initialText: string;
     onCommit: (text: string) => void;
   } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => dragCleanupRef.current?.(), []);
   const [fontSize, setFontSize] = useState(fontSizePt);
   const [isBold, setIsBold] = useState(false);
   const [isItalic, setIsItalic] = useState(false);
@@ -133,27 +144,90 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
     latestTextRef.current = initialText;
     el.textContent = initialText;
     el.focus({ preventScroll: true });
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    if (initialCaret === 'start') range.collapse(true);
-    else if (typeof initialCaret === 'object' && el.firstChild) {
-      const len = el.firstChild.textContent?.length ?? 0;
-      const at = Math.max(0, Math.min(len, len - initialCaret.fromEnd));
-      range.setStart(el.firstChild, at);
-      range.collapse(true);
-    } else if (initialCaret !== 'all') range.collapse(false);
     const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
+    const node = el.firstChild;
+    const len = node?.textContent?.length ?? 0;
+    const clamp = (n: number) => Math.max(0, Math.min(len, n));
+    if (node && !initialCaret && initialRange) {
+      // the caret goes where the user clicked, like a word processor
+      sel?.setBaseAndExtent(node, clamp(initialRange.anchor), node, clamp(initialRange.focus));
+    } else {
+      const caret = initialCaret ?? 'end';
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      if (caret === 'start') range.collapse(true);
+      else if (typeof caret === 'object' && node) {
+        range.setStart(node, clamp(len - caret.fromEnd));
+        range.collapse(true);
+      } else if (caret !== 'all') range.collapse(false);
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    // v0.10.62 — the editor opens on mousedown: if the button is still held,
+    // dragging selects text from the click point, as in any editor.
+    const caretAt = (x: number, y: number): { node: Node; offset: number } | null => {
+      const d = document as Document & {
+        caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+      };
+      const p = d.caretPositionFromPoint?.(x, y);
+      if (p) return { node: p.offsetNode, offset: p.offset };
+      const r = document.caretRangeFromPoint?.(x, y);
+      return r ? { node: r.startContainer, offset: r.startOffset } : null;
+    };
+    const onMove = (e: MouseEvent) => {
+      if (!(e.buttons & 1)) return stop();
+      const at = caretAt(e.clientX, e.clientY);
+      const s2 = window.getSelection();
+      if (!at || !s2 || !el.contains(at.node) || s2.rangeCount === 0) return;
+      s2.extend(at.node, at.offset);
+    };
+    const stop = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', stop);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', stop);
+    dragCleanupRef.current = stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unitId]);
 
   const commit = () => {
     if (committedRef.current) return;
     committedRef.current = true;
-    const text = (latestTextRef.current || '').replace(/\s+/g, ' ').trim();
+    const raw = latestTextRef.current || '';
+    if (onCommitParagraphs && raw.includes('\n')) {
+      const parts = raw.split('\n').map(p => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (parts.length > 1) {
+        onCommitParagraphs(parts);
+        return;
+      }
+    }
+    const text = raw.replace(/\s+/g, ' ').trim();
     if (text) onCommit(text);
     else onCancel();
+  };
+
+  // v0.10.62 — replace the selection with `insert` by rewriting the text
+  // node (a "\n" typed through execCommand would become a <br>/<div>).
+  const replaceSelection = (insert: string) => {
+    const el = editorRef.current;
+    const sel = window.getSelection();
+    if (!el || !sel || sel.rangeCount === 0) return;
+    const r = sel.getRangeAt(0);
+    if (!el.contains(r.startContainer) || !el.contains(r.endContainer)) return;
+    const pre = document.createRange();
+    pre.selectNodeContents(el);
+    pre.setEnd(r.startContainer, r.startOffset);
+    const start = pre.toString().length;
+    const end = start + r.toString().length;
+    const text = el.textContent ?? '';
+    el.textContent = text.slice(0, start) + insert + text.slice(end);
+    latestTextRef.current = el.textContent;
+    const node = el.firstChild;
+    if (node) {
+      const at = start + insert.length;
+      sel.setBaseAndExtent(node, at, node, at);
+    }
   };
 
   const handleInput = () => {
@@ -184,6 +258,12 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // v0.10.59 (client item 21) — Enter splits the paragraph at the caret,
     // like a word processor; Shift+Enter / Esc finish editing.
+    if (e.key === 'Enter' && !e.shiftKey && onCommitParagraphs) {
+      // a new paragraph, right here and now — Word-like
+      e.preventDefault();
+      replaceSelection('\n');
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey && onSplit) {
       e.preventDefault();
       const text = editorRef.current?.textContent ?? latestTextRef.current ?? '';
@@ -200,7 +280,7 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
       }
       return;
     }
-    if (e.key === 'Backspace' && onMergeBackward && caretOffset() === 0) {
+    if (e.key === 'Backspace' && onMergeBackward && caretOffset() === 0 && !(editorRef.current?.textContent ?? '').includes('\n')) {
       e.preventDefault();
       committedRef.current = true;
       const session = editSessionRef.current;
@@ -386,6 +466,7 @@ export const InlineTextEditor: React.FC<InlineTextEditorProps> = ({
           fontFamily: fontFamily ? `"${fontFamily}", "Frank Ruhl Libre", serif` : '"Frank Ruhl Libre", serif',
           textAlign: alignment,
           unicodeBidi: 'plaintext',
+          whiteSpace: 'pre-wrap',
         }}
       />
     </div>

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   Crown,
   BookOpen,
@@ -180,6 +180,32 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   const [openMenu, setOpenMenu] = useState<'project' | 'layout' | 'more' | null>(null);
   const [isSecondaryImportOpen, setIsSecondaryImportOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
+  // v0.10.62 — the bar always fits its window: when the buttons do not fit
+  // (the edit mode has more of them than Home), labels are dropped step by
+  // step — least needed first — and come back when there is room again.
+  // Every button keeps its icon and its tooltip.
+  const [compact, setCompact] = useState(0);
+  const MAX_COMPACT = 4;
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    if (el.scrollWidth > el.clientWidth + 1 && compact < MAX_COMPACT) setCompact(c => c + 1);
+  });
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let lastW = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      // wider: start from the full labels again; the layout effect above
+      // then drops just as many as needed
+      if (w > lastW + 1) setCompact(0);
+      lastW = w;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const c1 = compact >= 1, c2 = compact >= 2, c3 = compact >= 3, c4 = compact >= 4;
 
   // v0.5.0 Part C — Module 7: the header can open the secondary-import
   // modal itself when the parent passes the live units/links + merge
@@ -249,7 +275,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
     <header
       ref={headerRef}
       dir={dir}
-      className="keter-studio-header h-12 bg-[var(--ui-surface)] border-b border-[var(--ui-border)] flex items-center justify-between gap-2 px-4 select-none shrink-0 z-40 transition-colors duration-150"
+      className="keter-studio-header h-12 bg-[var(--ui-surface)] border-b border-[var(--ui-border)] flex items-center justify-between gap-2 px-4 whitespace-nowrap select-none shrink-0 z-40 transition-colors duration-150"
     >
       {/* RIGHT SECTION: Brand + 3 Primary Work Modes Switcher (כניסה | עריכה | ייצוא) + Document Title */}
       <div className="flex items-center gap-3">
@@ -258,7 +284,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
           <div className="w-7 h-7 rounded-md bg-[var(--ui-accent)] flex items-center justify-center shadow-2xs">
             <Crown className="w-3.5 h-3.5 text-white" />
           </div>
-          <div className="hidden 2xl:flex flex-col">
+          <div className={`${c1 ? 'hidden' : 'hidden 2xl:flex'} flex-col`}>
             <span className="text-xs font-bold tracking-tight text-[var(--ui-text-primary)] leading-none">
               
               {t("כתר · Keter")}
@@ -296,7 +322,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span>{lang === 'en' ? m.labelEn : t(m.labelHe)}</span>
+                {!(c4 || (c3 && !active)) && <span>{lang === 'en' ? m.labelEn : t(m.labelHe)}</span>}
               </button>
             );
           })}
@@ -309,7 +335,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-[var(--ui-surface-hover)] border border-transparent hover:border-[var(--ui-border)] transition-all"
             title={t("תפריט הספר והגדרות")}
           >
-            <span className="text-xs font-semibold text-[var(--ui-text-primary)] max-w-[190px] truncate">
+            <span className={`text-xs font-semibold text-[var(--ui-text-primary)] ${c3 ? 'max-w-[110px]' : 'max-w-[190px]'} truncate`}>
               {documentTitle}
             </span>
             {isModified ? (
@@ -527,7 +553,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
         {activeWorkMode !== 'home' && (
           <div
             data-testid="studio-book-type-badge"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-xs text-[var(--ui-text-primary)] min-w-0 max-w-[16rem]"
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-xs text-[var(--ui-text-primary)] min-w-0 ${c2 ? 'max-w-[8rem]' : 'max-w-[16rem]'}`}
             title={t('סוג הספר נקבע בעת יצירתו. לסוג אחר — פתחו ספר חדש ממסך הבית.')}
           >
             <CurrentLayoutIcon className="w-3.5 h-3.5 shrink-0 text-[var(--ui-accent)]" />
@@ -556,7 +582,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                 title={t('רשימת הדפים של הספר')}
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>{t('דפים')}</span>
+                {!c2 && <span>{t('דפים')}</span>}
               </button>
 
               <button
@@ -569,7 +595,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                 title={t('עיצוב העמוד — גופנים, גדלים ופריסה')}
               >
                 <Sliders className="w-3.5 h-3.5" />
-                <span>{t('עיצוב העמוד')}</span>
+                {!c2 && <span>{t('עיצוב העמוד')}</span>}
               </button>
 
               {onOpenTitlePage && (
@@ -582,7 +608,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                   title={t('עמוד שער — כותרת הספר, פרטים ומסגרת')}
                 >
                   <Scroll className="w-3.5 h-3.5" />
-                  <span className="hidden 2xl:inline">{t('עמוד שער')}</span>
+                  <span className={c1 ? 'hidden' : 'hidden 2xl:inline'}>{t('עמוד שער')}</span>
                 </button>
               )}
             </div>
@@ -625,7 +651,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
           className="px-2.5 py-1.5 rounded-md bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-[var(--ui-text-primary)] flex items-center gap-1.5 text-xs font-medium transition-colors"
         >
           <Save className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-          <span>{t("שמור")}</span>
+          {!c2 && <span>{t("שמור")}</span>}
         </button>
 
         <div className="px-2.5 py-1 rounded-md bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-[11px] text-[var(--ui-text-secondary)] flex items-center gap-1.5">
@@ -661,7 +687,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
               title={t('עבור למסך הייצוא והפקת הקובץ (PDF / Word)')}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{t('ייצוא לדפוס')}</span>
+              {!c1 && <span>{t('ייצוא לדפוס')}</span>}
             </button>
           )}
         </div>

@@ -26,6 +26,8 @@ import {
   Scissors,
   BookmarkPlus,
   Move,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import {
   InPlaceEditEngine,
@@ -128,6 +130,13 @@ interface PageCanvasProps {
   onMergeEditUnitBackward?: (
     unitId: string,
     sliceText: string,
+    options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
+  ) => boolean;
+  /** v0.10.62 — the edit ended with several paragraphs (Enter pressed in
+   *  the editor): make each one a paragraph of the book. */
+  onCommitEditParagraphs?: (
+    unitId: string,
+    parts: string[],
     options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
   ) => boolean;
   /** v0.10.59 — where the inline editor puts the caret for this unit. */
@@ -340,6 +349,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onCommitEditUnit,
   onSplitEditUnit,
   onMergeEditUnitBackward,
+  onCommitEditParagraphs,
   editCaretHint = null,
   // v0.5.0 Part C — Module 8 (see the props block above).
   enableContentEditableEditing = false,
@@ -420,6 +430,36 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const isSpread = viewMode === 'spread';
   // a right-bound Hebrew book: an odd page (recto) is the LEFT page of a spread
   const isRectoPage = typesetResult.pageNumber % 2 === 1;
+
+  // v0.10.62 — spread view: arrow buttons turn the spread, with a
+  // page-turn animation. A right-bound Hebrew book reads to the LEFT, so
+  // the left arrow is "next". From a verso (even, right) page the next
+  // spread starts 2 pages on; from a recto (odd, left) page, 1.
+  const spreadWrapRef = useRef<HTMLDivElement>(null);
+  const pendingTurnRef = useRef<'next' | 'prev' | null>(null);
+  const turnSpread = (dir: 'next' | 'prev') => {
+    if (!onScrollToPage) return;
+    const steps = dir === 'next' ? (isRectoPage ? 1 : 2) : isRectoPage ? 2 : 1;
+    pendingTurnRef.current = dir;
+    for (let i = 0; i < steps; i++) onScrollToPage(dir === 'next' ? 1 : -1);
+  };
+  useEffect(() => {
+    const dir = pendingTurnRef.current;
+    pendingTurnRef.current = null;
+    const el = spreadWrapRef.current;
+    if (!dir || !el || typeof el.animate !== 'function') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    // the new spread swings in from the spine like a turned leaf: going on,
+    // the page comes over from the left; going back, from the right
+    const sign = dir === 'next' ? 1 : -1;
+    el.animate(
+      [
+        { transform: `perspective(2200px) rotateY(${sign * 28}deg) translateX(${-sign * 6}%)`, opacity: 0.35, transformOrigin: 'center center' },
+        { transform: 'perspective(2200px) rotateY(0deg) translateX(0)', opacity: 1, transformOrigin: 'center center' },
+      ],
+      { duration: 460, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' }
+    );
+  }, [typesetResult.pageNumber]);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   // v0.10.41 — continuous scrolling (see the prevPage / nextPage props).
@@ -2107,7 +2147,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             }
             onSelectUnit?.(targetUnitId);
             const canEnterOnClick =
-              activeFrameTool === 'type' || inPlaceSelection?.unitId === targetUnitId;
+              activeFrameTool === 'type' || activeFrameTool === 'select' || inPlaceSelection?.unitId === targetUnitId;
             if (!canEnterOnClick) {
               if (inPlaceSelection && inPlaceSelection.unitId !== targetUnitId) {
                 exitInPlaceEditing(false);
@@ -2284,6 +2324,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             return (
               <span
                 key={wordDomKey}
+                data-page-word=""
                 ref={el => {
                   if (el) {
                     wordDomMapRef.current.set(wordDomKey, el);
@@ -2446,7 +2487,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     };
                   }
                   const canEnterOnClick =
-                    activeFrameTool === 'type' || inPlaceSelection?.unitId === targetUnitId;
+                    activeFrameTool === 'type' || activeFrameTool === 'select' || inPlaceSelection?.unitId === targetUnitId;
                   if (targetUnitId && line.role !== 'continuation') {
                     if (!canEnterOnClick) {
                       if (inPlaceSelection && inPlaceSelection.unitId !== targetUnitId) {
@@ -2717,6 +2758,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             minWidth: `${pageW + 96}px`,
             minHeight: `${pageH + 96}px`,
           }}
+          ref={spreadWrapRef}
           className={`w-full min-h-full flex items-center justify-center p-12 ${isSpread ? 'flex-row gap-0' : 'flex-col gap-6'}`}
           data-view-mode={viewMode}
         >
@@ -3359,7 +3401,23 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                         onFormatChange={patch =>
                           onInlineFormatChange?.(activeEditUnit.id, patch)
                         }
-                        initialCaret={editCaretHint?.unitId === activeEditUnit.id ? editCaretHint.caret : 'end'}
+                        initialCaret={editCaretHint?.unitId === activeEditUnit.id ? editCaretHint.caret : undefined}
+                        initialRange={
+                          inPlaceSelection?.unitId === activeEditUnit.id
+                            ? { anchor: inPlaceSelection.anchorOffset, focus: inPlaceSelection.focusOffset }
+                            : undefined
+                        }
+                        onCommitParagraphs={
+                          onCommitEditParagraphs
+                            ? parts => {
+                                onCommitEditParagraphs(activeEditUnit.id, parts, {
+                                  pageWordStartIndex: activeUnitMap?.pageWordStartIndex ?? 0,
+                                  pageWordEndIndexExclusive: activeUnitMap?.pageWordEndIndexExclusive ?? (activeUnitMap?.totalUnitWords ?? 0),
+                                });
+                                if (editingUnitIdRef.current === activeEditUnit.id) exitInPlaceEditing();
+                              }
+                            : undefined
+                        }
                         onSplit={
                           onSplitEditUnit
                             ? (before, after) =>
@@ -4228,6 +4286,32 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         </div>
       </div>
 
+      {isSpread && onScrollToPage && (
+        <>
+          <button
+            type="button"
+            data-testid="spread-next"
+            disabled={!nextPage}
+            onClick={() => turnSpread('next')}
+            title={t('לכפולה הבאה')}
+            aria-label={t('לכפולה הבאה')}
+            className="absolute left-4 top-1/2 -translate-y-1/2 z-30 w-12 h-12 rounded-full flex items-center justify-center bg-[var(--ui-surface)]/95 border-2 border-[var(--ui-accent)] text-[var(--ui-accent)] shadow-[var(--ui-floating-shadow)] hover:bg-[var(--ui-accent)] hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors"
+          >
+            <ArrowLeft className="w-6 h-6" />
+          </button>
+          <button
+            type="button"
+            data-testid="spread-prev"
+            disabled={!prevPage}
+            onClick={() => turnSpread('prev')}
+            title={t('לכפולה הקודמת')}
+            aria-label={t('לכפולה הקודמת')}
+            className="absolute right-4 top-1/2 -translate-y-1/2 z-30 w-12 h-12 rounded-full flex items-center justify-center bg-[var(--ui-surface)]/95 border-2 border-[var(--ui-accent)] text-[var(--ui-accent)] shadow-[var(--ui-floating-shadow)] hover:bg-[var(--ui-accent)] hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors"
+          >
+            <ArrowRight className="w-6 h-6" />
+          </button>
+        </>
+      )}
       {/* Compact Floating Canvas Zoom & Pan Controls Pill (Bottom-Left of Viewport) */}
       {onZoomChange && (
         <div

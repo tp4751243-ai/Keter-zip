@@ -499,6 +499,8 @@ export const EN_STRINGS: Record<string, string> = {
 "{title} נבנה — {count} ערכים": "{title} built — {count} entries",
 "בניית המפתח נכשלה": "Building the index failed",
 "מפתחות AI": "AI keys",
+"לכפולה הבאה": "Next spread",
+"לכפולה הקודמת": "Previous spread",
 "Gemini, Claude או שרת תואם OpenAI": "Gemini, Claude or an OpenAI-compatible server",
 "בשימוש": "in use",
 "מפתח API": "API key",
