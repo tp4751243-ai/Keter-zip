@@ -3336,7 +3336,7 @@ export class PdfExporter {
     }
 
     this.applyPrintBoxes(doc, bleedPt);
-    const blob = doc.output('blob');
+    const blob = PdfNativeTextEngine.outputPdfBlob(doc);
     await this.assertSpreadPdf(blob, sheetCount);
     return blob;
   }
@@ -3501,7 +3501,7 @@ export class PdfExporter {
     }
 
     this.applyPrintBoxes(doc, bleedPt);
-    const pdfBlob = doc.output('blob');
+    const pdfBlob = PdfNativeTextEngine.outputPdfBlob(doc);
     // v0.5.0 (Title Page): a user-imported frame image is a deliberate
     // raster element on the title page (its text stays vector). Allow
     // raster pages only then; every other export still fails closed on
@@ -3606,7 +3606,7 @@ export class PdfExporter {
       this.renderInvisibleTextLayer(doc, page);
     }
 
-    const blob = doc.output('blob');
+    const blob = PdfNativeTextEngine.outputPdfBlob(doc);
     await this.assertNativeVectorPdf(blob, pages.length, true);
     return blob;
   }

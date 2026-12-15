@@ -575,6 +575,64 @@ export class PdfNativeTextEngine {
     }
   }
 
+  /**
+   * v0.10.61 — writes the finished PDF with standards-correct embedded fonts.
+   *
+   * jsPDF writes every embedded TrueType subset under its bare family name,
+   * so the regular and the bold subset of "Frank Ruhl Libre" both appear as
+   * /Frank#20Ruhl#20Libre (and an exported book re-opened in another tool
+   * holds several different subsets under one name). Acrobat, print RIPs
+   * and PDF mergers treat same-named fonts as one font and draw one
+   * subset's glyph IDs with the other subset's outlines: the "garbled
+   * Hebrew" seen with the bundled fonts. Each subset now gets the PDF
+   * subset tag (six capitals + "+", ISO 32000 §9.6.4) and its PostScript
+   * name, unique per font and per export. The CIDSystemInfo /Ordering is
+   * also corrected from "Identity-H" (an encoding name) to "Identity";
+   * that edit keeps the byte length, so the cross-reference table stays
+   * valid.
+   */
+  public static outputPdfBlob(doc: jsPDF): Blob {
+    const internal = (doc as any).internal;
+    const list = (doc as any).getFontList?.() as Record<string, string[]> | undefined;
+    const restore: Array<[any, string]> = [];
+    const seed = Math.floor(Math.random() * 26 ** 4);
+    let n = 0;
+    if (list) {
+      for (const family of Object.keys(list)) {
+        for (const style of list[family]) {
+          let font: any;
+          try { font = internal.getFont(family, style); } catch { continue; }
+          if (!font || font.encoding !== 'Identity-H' || !font.metadata) continue;
+          if (restore.some(([f]) => f === font)) continue;
+          const ps = String(font.metadata.name?.postscriptName || `${family}-${style}`)
+            .replace(/[^A-Za-z0-9_.-]/g, '') || 'KeterFont';
+          let k = seed * 64 + n++;
+          let tag = '';
+          for (let i = 0; i < 6; i++) { tag += String.fromCharCode(65 + (k % 26)); k = Math.floor(k / 26); }
+          restore.push([font, font.fontName]);
+          font.fontName = `${tag}+${ps}`;
+        }
+      }
+    }
+    let buf: ArrayBuffer;
+    try {
+      buf = doc.output('arraybuffer');
+    } finally {
+      for (const [font, name] of restore) font.fontName = name;
+    }
+    const bytes = new Uint8Array(buf);
+    const from = '/Ordering (Identity-H)';
+    const to = '/Ordering (Identity)  ';
+    const f0 = from.charCodeAt(0);
+    outer: for (let i = 0; i <= bytes.length - from.length; i++) {
+      if (bytes[i] !== f0) continue;
+      for (let j = 1; j < from.length; j++) if (bytes[i + j] !== from.charCodeAt(j)) continue outer;
+      for (let j = 0; j < to.length; j++) bytes[i + j] = to.charCodeAt(j);
+      i += from.length - 1;
+    }
+    return new Blob([bytes], { type: 'application/pdf' });
+  }
+
   /** Documents whose dark text is written as 100% K with overprint (v0.10.49). */
   private static textBlackDocs = new WeakSet<object>();
   public static readonly OVERPRINT_GS = 'KeterOP';
