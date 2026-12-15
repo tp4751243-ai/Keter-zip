@@ -583,3 +583,85 @@ export function defaultSpread(baseLayout: BookLayoutType = 'rav_text'): CustomSp
 export function linkableStreams(spread: CustomSpreadLayout): CustomSpreadStream[] {
   return spread.boxStreams.filter(s => s.id !== FOOTNOTES_STREAM_ID);
 }
+
+// ---------------------------------------------------------------------------
+// v0.10.62 (client item 7) — boxes first, then the Word files: each file is
+// named from what it is (a known commentary in its file name or opening
+// lines, else a short opening title) and goes to the box of that name, or to
+// the next box that has no file yet.
+
+const KNOWN_TEXT_NAMES: string[] = [
+  'תוספות יום טוב', 'תוספות רי"ד', 'תוספות', 'משנה ברורה', 'ביאור הלכה', 'שער הציון', 'משנה תורה',
+  'רש"י', 'רמב"ן', 'רמב"ם', 'אבן עזרא', 'ספורנו', 'אור החיים', 'תרגום אונקלוס', 'אונקלוס', 'תרגום יונתן',
+  'בעל הטורים', 'כלי יקר', 'דעת זקנים', 'שפתי חכמים', 'מצודת דוד', 'מצודת ציון', 'רד"ק', 'מלבי"ם', 'אלשיך',
+  'רמ"א', 'ש"ך', 'ט"ז', 'מגן אברהם', 'באר היטב', 'פתחי תשובה', 'ברטנורא', 'עין משפט', 'מסורת הש"ס', 'תורה אור',
+  'הגהות הב"ח', 'רבנו חננאל', 'מהרש"א', 'מאירי', 'ריטב"א', 'רשב"א', 'רא"ש', 'בית יוסף', 'שולחן ערוך',
+  'גמרא', 'משנה', 'חומש', 'הערות',
+];
+
+const normName = (s: string) => s.replace(/[֑-ׇ"'׳״`]/g, '');
+const tokens = (s: string) => normName(s).split(/[^א-תa-zA-Z0-9]+/).filter(Boolean);
+
+/** Two box names that say the same (רש"י = רש״י). */
+export const sameStreamName = (a: string, b: string) => normName(a).replace(/\s+/g, '') === normName(b).replace(/\s+/g, '');
+
+/** The known name whose words appear, in order, among `words`. */
+function findKnownName(words: string[]): string | null {
+  for (const name of KNOWN_TEXT_NAMES) {
+    const nt = tokens(name);
+    for (let i = 0; i + nt.length <= words.length; i++) {
+      if (nt.every((t, k) => words[i + k] === t)) return name;
+    }
+  }
+  return null;
+}
+
+/**
+ * What a Word file is, for naming its box: a known commentary or text in
+ * the file name or the first lines, else a short opening heading. `null`
+ * when nothing says it (the box keeps its name).
+ */
+export function detectStreamName(fileName: string, units: ContentUnit[]): string | null {
+  const fromFile = findKnownName(tokens(fileName.replace(/\.docx$/i, '')));
+  if (fromFile) return fromFile;
+  const opening = units.slice(0, 3).map(u => (u.rawText ?? '').split(/\s+/).slice(0, 12).join(' '));
+  for (const line of opening) {
+    const hit = findKnownName(tokens(line));
+    if (hit) return hit;
+  }
+  const first = units.find(u => (u.rawText ?? '').trim());
+  if (first && ['main_title', 'chapter', 'heading'].includes(first.role)) {
+    const words = first.rawText.trim().split(/\s+/);
+    if (words.length <= 5) return first.rawText.trim().slice(0, 40);
+  }
+  return null;
+}
+
+/** The text streams that take a Word file, in book order (not the footnotes). */
+export function fileStreams(spread: CustomSpreadLayout): CustomSpreadStream[] {
+  return streamsInBookOrder(spread).filter(s => s.id !== FOOTNOTES_STREAM_ID);
+}
+
+/**
+ * The stream a file should go to: the one whose name is the file's name
+ * (רש"י → the רש"י box), else the first one without a file. `taken` = the
+ * streams already given a file in this batch.
+ */
+export function matchFileToStream(spread: CustomSpreadLayout, detected: string | null, taken: Set<string> = new Set()): string | null {
+  const free = fileStreams(spread).filter(s => !taken.has(s.id));
+  if (detected) {
+    const d = normName(detected).replace(/\s+/g, '');
+    const byName = free.find(s => normName(s.name).replace(/\s+/g, '') === d);
+    if (byName) return byName.id;
+  }
+  const empty = free.find(s => !s.docxFile && s.parsedContent.length === 0);
+  return empty?.id ?? null;
+}
+
+/** Where a stream's first box is (to rename it). */
+export function streamFirstBox(spread: CustomSpreadLayout, streamId: string): { side: SpreadSide; boxId: string } | null {
+  const r = spread.rightPageBoxes.find(b => b.streamId === streamId);
+  if (r) return { side: 'right', boxId: r.id };
+  const l = spread.leftPageBoxes.find(b => b.streamId === streamId);
+  return l ? { side: 'left', boxId: l.id } : null;
+}

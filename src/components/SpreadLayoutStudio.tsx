@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, FilePlus2, Link2, RotateCcw } from 'lucide-react';
-import type { BookLayoutType } from '../types/typesetter';
+import { ArrowLeftRight, FilePlus2, Link2, RotateCcw, Upload, X, Maximize2, Minimize2 } from 'lucide-react';
+import type { BookLayoutType, ContentUnit } from '../types/typesetter';
 import type { CustomLayoutBox } from '../types/design-settings';
 import type { ChosenSetup } from '../engine/sefer-wizard';
 import { applySpecValues, type SpecValue } from '../engine/book-spec';
@@ -11,6 +11,11 @@ import {
   assignDocxToStream,
   clearStreamFile,
   defaultSpread,
+  detectStreamName,
+  fileStreams,
+  matchFileToStream,
+  streamFirstBox,
+  sameStreamName,
   deleteBox,
   mirrorSpread,
   newBoxFor,
@@ -165,11 +170,61 @@ export const SpreadLayoutStudio: React.FC<{
     try {
       const result = await DocxImporter.importDocx(await file.arrayBuffer(), file.name);
       const streamId = box.streamId;
-      setSpread(prev => assignDocxToStream(prev, streamId, file.name, result.units));
+      const name = detectStreamName(file.name, result.units);
+      setSpread(prev => {
+        let next = assignDocxToStream(prev, streamId, file.name, result.units);
+        // the box is named after what the file is (the user can rename it)
+        if (name && !sameStreamName(name, box.labelHe ?? '')) next = renameBox(next, side, boxId, name);
+        return next;
+      });
     } catch (e) {
       setFileError(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(prev => { const n = new Set(prev); n.delete(boxId); return n; });
+    }
+  };
+
+  // v0.10.62 (client item 7) — several Word files at once: each one is
+  // named from its content and goes to the box of that name, or to the next
+  // box without a file.
+  const multiInputRef = useRef<HTMLInputElement>(null);
+  const [previewLarge, setPreviewLarge] = useState(false);
+  const readFiles = async (files: File[]) => {
+    const docx = files.filter(f => /\.docx$/i.test(f.name));
+    const bad = files.filter(f => !/\.docx$/i.test(f.name));
+    setFileError(bad.length ? (he ? `לא קבצי ‎.docx‎: ${bad.map(f => f.name).join(', ')}` : `Not .docx files: ${bad.map(f => f.name).join(', ')}`) : null);
+    if (!docx.length) return;
+    setBusy(prev => new Set(prev).add('__multi'));
+    try {
+      const parsed: Array<{ file: File; units: ContentUnit[]; name: string | null }> = [];
+      for (const f of docx) {
+        try {
+          const r = await DocxImporter.importDocx(await f.arrayBuffer(), f.name);
+          parsed.push({ file: f, units: r.units, name: detectStreamName(f.name, r.units) });
+        } catch (e) {
+          setFileError(`${f.name}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      setSpread(prev => {
+        let next = prev;
+        const taken = new Set<string>();
+        const left: string[] = [];
+        // files whose name matches a box first, then the rest in order
+        const ordered = [...parsed].sort((a, b) => Number(!!b.name) - Number(!!a.name));
+        for (const p of ordered) {
+          const sid = matchFileToStream(next, p.name, taken);
+          if (!sid) { left.push(p.file.name); continue; }
+          taken.add(sid);
+          next = assignDocxToStream(next, sid, p.file.name, p.units);
+          const at = streamFirstBox(next, sid);
+          const cur = next.boxStreams.find(x => x.id === sid)?.name ?? '';
+          if (p.name && at && !sameStreamName(p.name, cur)) next = renameBox(next, at.side, at.boxId, p.name);
+        }
+        if (left.length) setFileError(he ? `אין תיבה פנויה עבור: ${left.join(', ')} — הוסיפו תיבה ונסו שוב.` : `No free box for: ${left.join(', ')} — add a box and try again.`);
+        return next;
+      });
+    } finally {
+      setBusy(prev => { const n = new Set(prev); n.delete('__multi'); return n; });
     }
   };
 
@@ -275,6 +330,12 @@ export const SpreadLayoutStudio: React.FC<{
       </div>
 
       {/* The spread: right page on the right, left page on the left */}
+      <h3 className="text-sm font-bold text-[var(--ui-text-primary)]" data-testid={`${testId}-step1`}>
+        {he ? 'שלב 1: סדרו את התיבות בעמוד' : 'Step 1: arrange the boxes on the page'}
+        <span className="ms-2 text-[11px] font-normal text-[var(--ui-text-secondary)]">
+          {he ? 'הוסיפו, הזיזו ושנו גודל — הקבצים באים בשלב 2.' : 'Add, move and resize — the files come in step 2.'}
+        </span>
+      </h3>
       <div className="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3">
         <div dir="rtl" className="flex flex-wrap items-start justify-center gap-3" data-testid={`${testId}-spread`}>
           {canvas('right')}
@@ -294,7 +355,61 @@ export const SpreadLayoutStudio: React.FC<{
         {fileError && <p className="mt-1 text-center text-[11px] text-red-600" dir="auto" data-testid={`${testId}-file-error`}>{fileError}</p>}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      {/* v0.10.62 — Step 2: the Word files, one per box */}
+      <div className="rounded-xl border border-[var(--ui-border)] p-3 space-y-2" data-testid={`${testId}-step2`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[var(--ui-text-primary)]">
+            {he ? 'שלב 2: הוסיפו את קבצי ה-Word' : 'Step 2: add the Word files'}
+            <span className="ms-2 text-[11px] font-normal text-[var(--ui-text-secondary)]">
+              {he ? 'כתר מזהה כל קובץ (רש״י, תוספות…), נותן לתיבה את שמו ומשייך אותו אליה. אפשר לשנות שם בלחיצה עליו.' : 'Keter recognises each file (Rashi, Tosafot…), names its box and assigns it. Click a name to change it.'}
+            </span>
+          </h3>
+          <input ref={multiInputRef} type="file" multiple accept=".docx" className="hidden" data-testid={`${testId}-multi-input`}
+            onChange={e => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; void readFiles(fs); }} />
+          <button type="button" className={`${btn} border-[var(--ui-accent)] text-[var(--ui-accent)]`} disabled={busy.size > 0} onClick={() => multiInputRef.current?.click()} data-testid={`${testId}-multi`}>
+            <Upload className="w-3.5 h-3.5" /> {he ? 'הוספת קבצים (כמה בבת אחת)' : 'Add files (several at once)'}
+          </button>
+        </div>
+        <ul className="divide-y divide-[var(--ui-border)] rounded-lg border border-[var(--ui-border)]">
+          {fileStreams(spread).map(st => {
+            const at = streamFirstBox(spread, st.id);
+            return (
+              <li key={st.id} className="flex items-center gap-2 px-2.5 py-1.5 text-xs" data-testid={`${testId}-stream-${st.id}`}>
+                <input
+                  defaultValue={st.name}
+                  key={st.name}
+                  aria-label={he ? 'שם התיבה' : 'Box name'}
+                  onBlur={e => { if (at && e.target.value.trim() && e.target.value !== st.name) setSpread(prev => renameBox(prev, at.side, at.boxId, e.target.value)); }}
+                  onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                  className="w-36 font-semibold bg-transparent border border-transparent hover:border-[var(--ui-border)] focus:border-[var(--ui-accent)] rounded px-1 py-0.5 outline-none"
+                />
+                {st.docxFile ? (
+                  <>
+                    <span className="flex-1 min-w-0 truncate text-[var(--ui-text-secondary)]" dir="auto">
+                      {st.docxFile.name} · {he ? `${st.docxFile.wordCount.toLocaleString()} מילים` : `${st.docxFile.wordCount.toLocaleString()} words`}
+                    </span>
+                    <button type="button" className="p-1 rounded hover:bg-[var(--ui-surface-hover)]" title={he ? 'הסרת הקובץ' : 'Remove the file'} onClick={() => setSpread(prev => clearStreamFile(prev, st.id))}>
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex-1 text-[var(--ui-text-muted)]">{he ? 'אין קובץ עדיין' : 'No file yet'}</span>
+                    {at && (
+                      <label className={`${btn} cursor-pointer`}>
+                        <Upload className="w-3 h-3" /> {he ? 'בחירת קובץ' : 'Choose file'}
+                        <input type="file" accept=".docx" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readFile(at.side, at.boxId, f); }} />
+                      </label>
+                    )}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className={previewLarge ? 'flex flex-col gap-4' : 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}>
         <SpreadAdvancedOptions
           spread={spread}
           onSpread={setSpread}
@@ -307,11 +422,22 @@ export const SpreadLayoutStudio: React.FC<{
           testId={`${testId}-advanced`}
         />
         {/* the preview stays in view while the options scroll */}
-        <div className="lg:sticky lg:top-2 self-start">
+        <div className={previewLarge ? 'order-first' : 'lg:sticky lg:top-2 self-start'}>
+          <div className="flex items-center justify-end gap-2 mb-1">
+            {words === 0 && (
+              <span className="text-[11px] text-[var(--ui-warning,#b45309)]" data-testid={`${testId}-preview-sample`}>
+                {he ? 'טקסט לדוגמה — הוסיפו קבצים (שלב 2) כדי לראות את הטקסט שלכם' : 'Sample text — add files (step 2) to see your own text'}
+              </span>
+            )}
+            <button type="button" className={btn} onClick={() => setPreviewLarge(v => !v)} data-testid={`${testId}-preview-size`}>
+              {previewLarge ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+              {previewLarge ? (he ? 'הקטנה' : 'Smaller') : (he ? 'הגדלה' : 'Larger')}
+            </button>
+          </div>
           {auto && autoPlan && autoSettings ? (
-            <SpreadPreview settings={autoSettings} units={autoPlan.units} links={autoPlan.links} layoutType={autoPlan.baseLayout} title={title} pageWidth={210} he={he} testId={`${testId}-preview`} />
+            <SpreadPreview settings={autoSettings} units={autoPlan.units} links={autoPlan.links} layoutType={autoPlan.baseLayout} title={title} pageWidth={previewLarge ? 420 : 260} he={he} testId={`${testId}-preview`} />
           ) : (
-            <SpreadPreview settings={settings} units={previewUnits} title={title} pageWidth={210} he={he} testId={`${testId}-preview`} />
+            <SpreadPreview settings={settings} units={previewUnits} title={title} pageWidth={previewLarge ? 420 : 260} he={he} testId={`${testId}-preview`} />
           )}
         </div>
       </div>
