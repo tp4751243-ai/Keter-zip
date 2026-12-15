@@ -813,10 +813,11 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                   onOpenGeminiKey();
                 }}
                 className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
-                title={t('מפתח Gemini AI')}
+                title={t('מפתחות AI')}
+                data-testid="menu-ai-keys"
               >
                 <KeyRound className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                <span>{t('מפתח AI')}</span>
+                <span>{t('מפתחות AI')}</span>
               </button>
             </div>
           )}

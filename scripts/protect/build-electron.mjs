@@ -87,6 +87,25 @@ fs.mkdirSync(OUT, { recursive: true });
 // preload — sandboxed: plain (obfuscated) JS
 fs.writeFileSync(path.join(OUT, 'preload.cjs'), obfuscate(await bundle('preload.cjs'), { target: 'browser-no-eval' }));
 
+// v0.10.61 — the MCP bridge (and the MCP SDK it uses): its own minified
+// bundle, loaded by main only for `--mcp` or when AI agents are turned on.
+{
+  const r = await build({
+    entryPoints: [path.join(ROOT, 'electron', 'mcp-bridge.cjs')],
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+    external: ['electron'],
+    minify: true,
+    legalComments: 'none',
+    sourcemap: false,
+    logLevel: 'warning',
+  });
+  fs.writeFileSync(path.join(OUT, 'mcp-bridge.cjs'), r.outputFiles[0].text);
+}
+
 // main
 const mainJs = obfuscate(await bundle('main.cjs'));
 if (!wantBytecode) {

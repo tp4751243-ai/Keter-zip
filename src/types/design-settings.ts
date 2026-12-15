@@ -1365,6 +1365,8 @@ export interface ProfessionalDesignSettings {
   titlePage: TitlePageSettings;
   /** v0.10.59 (client item 37) — custom blank / text pages after the title page. */
   frontPages?: Array<{ id: string; kind: 'blank' | 'text'; title?: string; text?: string }>;
+  /** v0.10.61 (client item 44) — AI-built indexes, set at the end of the book. */
+  aiIndexes?: Array<{ kind: 'sources' | 'subjects' | 'names'; title: string; entries: Array<{ term: string; pages: string[] }>; generatedAt: number }>;
   /** v0.10.59 — "Table of contents" in Book Design: the export includes one. */
   tocEnabled?: boolean;
   tocMaxLevel?: number;

@@ -886,6 +886,8 @@ export interface PageTypesetResult {
   isFrontMatter?: boolean;
   /** v0.10.59 — a custom front page (designSettings.frontPages): its id. */
   frontPageId?: string;
+  /** v0.10.61 — set on the pages of an AI-built index at the end of the book. */
+  aiIndexKind?: 'sources' | 'subjects' | 'names';
   /** Index of this page within its amud (0 = the amud's page; 1+ = carried over). */
   amudPageIdx?: number;
   /**

@@ -57,6 +57,20 @@ contextBridge.exposeInMainWorld('keterDesktop', {
   replyClose: (answer) => ipcRenderer.send('keter:close-reply', answer),
   quit: () => ipcRenderer.send('keter:request-quit'),
 
+  /**
+   * v0.10.61 — MCP (AI agents). `setMcpEnabled(true)` opens the local,
+   * token-protected channel `Keter.exe --mcp` connects to; requests arrive
+   * through `onMcpRequest` and are answered with `replyMcp`.
+   */
+  setMcpEnabled: (on) => ipcRenderer.invoke('keter:mcp-set-enabled', on === true),
+  onMcpRequest: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const listener = (_event, req) => cb(req);
+    ipcRenderer.on('keter:mcp-request', listener);
+    return () => ipcRenderer.removeListener('keter:mcp-request', listener);
+  },
+  replyMcp: (reply) => ipcRenderer.send('keter:mcp-response', reply),
+
   /** v0.10.57 — updates from the GitHub releases of this app. */
   appVersion: () => ipcRenderer.invoke('keter:app-version'),
   checkForUpdate: () => ipcRenderer.invoke('keter:check-update'),

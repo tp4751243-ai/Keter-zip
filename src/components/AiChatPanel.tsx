@@ -12,12 +12,11 @@ import { getFontLibraryFamilies } from '../engine/font-library';
 import { ContentUnit, RavTextLink } from '../types/typesetter';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
-  askGemini,
   describeGeminiError,
   GEMINI_ERROR_HEBREW,
-  hasGeminiKey,
   parseGeminiActionResponse,
 } from '../engine/gemini-service';
+import { AI_ERROR_TEXT, AiKeyMissingError, AiProviderError, askAi, hasActiveAiKey } from '../engine/ai-providers';
 import { parseShasCommand } from '../engine/vilna-shas';
 import { parseYiddishCommand } from '../engine/yiddish-sefarim';
 import { buildRecipePromptContext, getRecipeByIdLocal, parseAutoLayoutCommand } from '../engine/auto-layout';
@@ -182,6 +181,13 @@ const GEMINI_SYSTEM_PROMPT = [
   'If no concrete change is warranted, reply with ONLY {"reply": "<your answer>"}.',
   'Never claim a change was applied: the user approves every change first.',
 ].join('\n');
+
+/** v0.10.61 — the design-patch part of the prompt, for the MCP tool get_design_patch_reference. */
+export function getDesignPatchReference(): string {
+  return GEMINI_SYSTEM_PROMPT.split('\n')
+    .filter(l => l.startsWith('- update_design_settings') || l.startsWith('- switch_font'))
+    .join('\n');
+}
 
 /**
  * v0.3.0 — parses "החלף X ב-Y" / "replace X with Y" (quotes optional).
@@ -726,12 +732,12 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
   const [input, setInput] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const [geminiError, setGeminiError] = useState<string | null>(null);
-  const [keyPresent, setKeyPresent] = useState<boolean>(() => hasGeminiKey());
+  const [keyPresent, setKeyPresent] = useState<boolean>(() => hasActiveAiKey());
   /** v0.3.0 — commentary .docx picked per add_commentator message, awaiting approval. */
   const [commentatorFiles, setCommentatorFiles] = useState<Record<string, File>>({});
 
   useEffect(() => {
-    setKeyPresent(hasGeminiKey());
+    setKeyPresent(hasActiveAiKey());
   }, [geminiKeyVersion]);
 
   const pushAiMessage = (text: string, action?: ChatMessage['proposedAction']) => {
@@ -868,7 +874,7 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
         : '',
     ].join('\n');
     try {
-      const raw = await askGemini(userText, context);
+      const raw = await askAi(userText, context);
       const parsed = parseGeminiActionResponse(raw);
       if (parsed) {
         if (parsed.action) {
@@ -907,6 +913,12 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
       return false;
     } catch (err) {
       // v0.3.2 — show the specific reason, not a generic "Gemini error".
+      if (err instanceof AiKeyMissingError) return false;
+      if (err instanceof AiProviderError) {
+        const reason = t(AI_ERROR_TEXT[err.kind]);
+        setGeminiError(err.detail ? `${reason} — ${err.detail.slice(0, 160)}` : reason);
+        return false;
+      }
       const info = describeGeminiError(err);
       const reason = t(GEMINI_ERROR_HEBREW[info.kind]);
       setGeminiError(info.detail ? `${reason} — ${info.detail}` : reason);
@@ -1103,7 +1115,7 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
             <button
               onClick={onOpenGeminiKeyModal}
               className="p-1.5 hover:bg-[var(--ui-surface-hover)] rounded-lg text-[var(--ui-accent)] hover:text-[var(--ui-text-primary)] transition-colors"
-              title={t('הוסף מפתח Gemini')}
+              title={t('מפתחות AI')}
             >
               <KeyRound className="w-4 h-4" />
             </button>

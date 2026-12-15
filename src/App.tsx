@@ -19,7 +19,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useEditingShortcuts } from './hooks/useEditingShortcuts';
 import { DocxImportModal } from './components/DocxImportModal';
 import { ContentEditorModal } from './components/ContentEditorModal';
-import { AiChatPanel } from './components/AiChatPanel';
+import { AiChatPanel, getDesignPatchReference } from './components/AiChatPanel';
 import { SearchReplacePanel } from './components/SearchReplacePanel';
 import { ProofreadingPanel } from './components/ProofreadingPanel';
 import { QaFixList } from './components/QaFixList';
@@ -120,7 +120,7 @@ import { GuidedStepsBar } from './components/GuidedStepsBar';
 import { WelcomeModal, WELCOME_SEEN_KEY } from './components/WelcomeModal';
 import { CommandPalette, PaletteCommand } from './components/CommandPalette';
 import { DesignSelectionTarget, ProfessionalDesignSettings, SEMANTIC_ROLE_LABELS_EN, SEMANTIC_ROLE_LABELS_HE, SemanticStyleRole } from './types/design-settings';
-import { DesignSettingsEngine } from './engine/design-settings-engine';
+import { DesignSettingsEngine, applyValidatedAiAction } from './engine/design-settings-engine';
 import { applyCharacterStyleChange, applyParagraphStyleChange } from './engine/text-style-apply';
 import { FontAnalyzerEngine } from './engine/font-analyzer';
 
@@ -143,6 +143,8 @@ import { backgroundLayoutAvailable, layoutInBackground } from './engine/layout-c
 import { DocxImporter } from './engine/docx-importer';
 import { buildBackOfTitlePage, buildTitlePageResult } from './engine/toc-engine';
 import { buildCustomFrontPages, getFrontPages } from './engine/front-pages';
+import { buildAiIndex, buildAiIndexPages, getAiIndexes, pageLabel, withAiIndex, type AiIndexKind } from './engine/ai-index';
+import { askAi, hasActiveAiKey } from './engine/ai-providers';
 import { seferTypeForLayout, seferTypeForRecipe, type SeferType } from './engine/sefer-type';
 import { PdfExporter } from './engine/pdf-exporter';
 import { IdmlExporter } from './engine/idml-exporter';
@@ -1316,7 +1318,9 @@ export default function App() {
     // v0.10.59 (client item 37) — the user's own front pages (blank or
     // text), after the title page and before the body: no head, no folio.
     const frontSpecs = getFrontPages(designSettings);
-    if (!titleOn && frontSpecs.length === 0) return body;
+    // v0.10.61 (client item 44) — AI-built indexes, set after the body.
+    const aiIndexes = getAiIndexes(designSettings).filter(i => i.entries.length > 0);
+    if (!titleOn && frontSpecs.length === 0 && aiIndexes.length === 0) return body;
     const front: PageTypesetResult[] = [];
     if (titleOn) {
       front.push(buildTitlePageResult(geometry, layoutType, designSettings, documentTitle));
@@ -1352,6 +1356,26 @@ export default function App() {
         pageNumberHebrew: titleOn ? PdfExporter.toHebrewGematria(i + n + 1) : p.pageNumberHebrew,
       })),
     ];
+    if (aiIndexes.length) {
+      const back = buildAiIndexPages(
+        aiIndexes,
+        {
+          title: documentTitle,
+          geometry,
+          designSettings,
+          sourceFontSize: designSettings?.roleStyles?.main_source?.character?.fontSizePt ?? 14.5,
+          rulesConfig,
+        },
+        layoutType,
+        () => buildBackOfTitlePage(geometry, layoutType, designSettings, documentTitle)
+      );
+      const start = pages.length;
+      back.forEach((p, i) => {
+        const num = start + i + 1;
+        const heb = PdfExporter.toHebrewGematria(num);
+        pages.push({ ...p, pageIndex: start + i, pageNumber: num, pageNumberHebrew: heb, folioDisplay: heb } as PageTypesetResult);
+      });
+    }
     return { ...body, pages, totalPages: pages.length };
   }, [syncBody, asyncBody, placeholderBody, geometry, layoutType, designSettings, documentTitle, rulesConfig]);
 
@@ -1379,6 +1403,43 @@ export default function App() {
     () => ({ ...bookDoc, pages: displayPages, totalPages: displayPages.length }),
     [bookDoc, displayPages]
   );
+
+  // v0.10.61 (client item 44) — build / remove an AI index (Sources,
+  // Subjects, Names). The AI provider in use reads the body pages; the
+  // result is stored in the design settings (saved with the project, one
+  // undo step) and set as pages at the end of the book.
+  const [aiIndexProgress, setAiIndexProgress] = useState<{ kind: AiIndexKind; done: number; total: number } | null>(null);
+  const handleBuildAiIndex = useCallback(
+    async (kind: AiIndexKind): Promise<{ ok: boolean; entries?: number; error?: string }> => {
+      if (aiIndexProgress) return { ok: false, error: 'busy' };
+      if (!hasActiveAiKey()) {
+        showToast(t('כדי לבנות מפתח, הגדר מפתח AI (Gemini, Claude או OpenAI) בהגדרות ה־AI'), 'error');
+        setIsGeminiKeyModalOpen(true);
+        return { ok: false, error: 'no_ai_key' };
+      }
+      setAiIndexProgress({ kind, done: 0, total: 1 });
+      try {
+        const index = await buildAiIndex(kind, displayPages, (prompt, context) => askAi(prompt, context), (done, total) =>
+          setAiIndexProgress({ kind, done, total })
+        );
+        lastActionLabelRef.current = { label: `מפתח AI: ${index.title}`, key: `ai-index-${kind}-${Date.now()}`, coalesce: false };
+        setDesignSettings(prev => withAiIndex(prev, index, kind));
+        showToast(tf('{title} נבנה — {count} ערכים', { title: t(index.title), count: index.entries.length }), 'success');
+        return { ok: true, entries: index.entries.length };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(t('בניית המפתח נכשלה') + ` — ${msg.slice(0, 160)}`, 'error');
+        return { ok: false, error: msg };
+      } finally {
+        setAiIndexProgress(null);
+      }
+    },
+    [aiIndexProgress, displayPages, showToast, t, tf]
+  );
+  const handleRemoveAiIndex = useCallback((kind: AiIndexKind) => {
+    lastActionLabelRef.current = { label: `הסרת מפתח (${kind})`, key: `ai-index-rm-${kind}-${Date.now()}`, coalesce: false };
+    setDesignSettings(prev => withAiIndex(prev, null, kind));
+  }, []);
 
   // v0.4.0 — the balancing pass is pure/deterministic and already runs on
   // every pagination, so "re-run balancing" cannot change the pages by
@@ -2284,6 +2345,209 @@ export default function App() {
     },
     [contentUnits]
   );
+
+  // v0.10.61 (client item 43) — MCP: an external AI agent's request,
+  // forwarded by the desktop shell (electron/mcp-bridge.cjs), runs against
+  // the open book through the same handlers as the user's own edits — so
+  // each change is one undo step. The handler is re-bound every render (it
+  // reads the latest state); the listener is registered once.
+  const mcpHandlerRef = useRef<(tool: string, args: Record<string, unknown>) => Promise<unknown>>(async () => null);
+  mcpHandlerRef.current = async (tool, args) => {
+    const str = (k: string, max = 200000) => {
+      const v = args[k];
+      if (typeof v !== 'string' || !v.length || v.length > max) throw new Error(`"${k}" must be a non-empty string`);
+      return v;
+    };
+    const unitById = (id: string) => {
+      const u = contentUnits.find(x => x.id === id);
+      if (!u) throw new Error(`No paragraph with id "${id}"`);
+      return u;
+    };
+    const ROLES: ContentUnit['role'][] = ['main_source', 'regular_paragraph', 'chapter', 'heading', 'subheading', 'primary_comment', 'secondary_comment', 'tertiary_comment', 'footnote', 'introduction', 'verse', 'bold_special'];
+    const roleArg = (v: unknown): ContentUnit['role'] | undefined => {
+      if (v === undefined) return undefined;
+      if (typeof v !== 'string' || !ROLES.includes(v as ContentUnit['role'])) throw new Error(`Unknown paragraph type "${String(v)}"`);
+      return v as ContentUnit['role'];
+    };
+    const stripMarks = (x: string) => x.replace(/[֑-ׇ]/g, '');
+    switch (tool) {
+      case 'get_document_info': {
+        const byType: Record<string, number> = {};
+        for (const u of contentUnits) byType[u.role] = (byType[u.role] ?? 0) + 1;
+        return {
+          title: documentTitle,
+          layoutType,
+          paragraphs: contentUnits.length,
+          paragraphsByType: byType,
+          pages: displayPages.length,
+          currentPage: currentPageIndex + 1,
+          titlePage: designSettings?.titlePage?.enabled === true,
+          frontPages: getFrontPages(designSettings).length,
+          indexes: getAiIndexes(designSettings).map(i => ({ kind: i.kind, title: i.title, entries: i.entries.length })),
+        };
+      }
+      case 'list_paragraphs': {
+        const role = roleArg(args.role);
+        const offset = Math.max(0, Number(args.offset ?? 0) | 0);
+        const limit = Math.min(500, Math.max(1, Number(args.limit ?? 100) | 0));
+        const list = role ? contentUnits.filter(u => u.role === role) : contentUnits;
+        return {
+          total: list.length,
+          offset,
+          paragraphs: list.slice(offset, offset + limit).map(u => ({
+            id: u.id,
+            type: u.role,
+            length: u.rawText.length,
+            text: u.rawText.length > 200 ? `${u.rawText.slice(0, 200)}…` : u.rawText,
+          })),
+        };
+      }
+      case 'get_paragraph': {
+        const u = unitById(str('id', 200));
+        return { id: u.id, type: u.role, text: u.rawText };
+      }
+      case 'find_text': {
+        const q = stripMarks(str('query', 200));
+        const limit = Math.min(200, Math.max(1, Number(args.limit ?? 50) | 0));
+        const hits: Array<{ id: string; type: string; context: string }> = [];
+        for (const u of contentUnits) {
+          const plain = stripMarks(u.rawText);
+          const at = plain.indexOf(q);
+          if (at < 0) continue;
+          hits.push({ id: u.id, type: u.role, context: plain.slice(Math.max(0, at - 60), at + q.length + 60) });
+          if (hits.length >= limit) break;
+        }
+        return { matches: hits.length, hits };
+      }
+      case 'set_paragraph_text': {
+        const u = unitById(str('id', 200));
+        const text = str('text').replace(/\s+/g, ' ').trim();
+        if (!text) throw new Error('Empty text — use delete_paragraph to remove a paragraph');
+        handleCommitInPlaceUnitEdit(u.id, text, { coalesceHistory: false, silent: true });
+        return { ok: true, id: u.id };
+      }
+      case 'set_paragraph_type': {
+        const u = unitById(str('id', 200));
+        const role = roleArg(args.role);
+        if (!role) throw new Error('"role" is required');
+        handleChangeUnitRole(u.id, role);
+        return { ok: true, id: u.id, type: role };
+      }
+      case 'insert_paragraph': {
+        const after = unitById(str('afterId', 200));
+        const text = str('text').replace(/\s+/g, ' ').trim();
+        if (!text) throw new Error('Empty text');
+        const role = roleArg(args.role) ?? after.role;
+        const used = new Set(contentUnits.map(u => u.id));
+        let n = 1;
+        while (used.has(`${after.id}-mcp${n}`)) n++;
+        const id = `${after.id}-mcp${n}`;
+        const isHeading = role === 'heading' || role === 'subheading' || role === 'chapter';
+        const unit: ContentUnit = {
+          ...after,
+          id,
+          role,
+          rawText: text,
+          textRuns: undefined,
+          styleName: isHeading ? (role === 'subheading' ? 'Heading 2' : 'Heading 1') : after.styleName,
+          hierarchyLevel: role === 'heading' || role === 'chapter' ? 1 : role === 'subheading' ? 2 : Math.max(3, after.hierarchyLevel),
+          dibburHamatchil: undefined,
+          dibburNode: undefined,
+          anchorLink: undefined,
+          anchoredCommentaryIds: undefined,
+          childIds: undefined,
+          chapterTitle: undefined,
+        } as ContentUnit;
+        lastActionLabelRef.current = { label: `סוכן AI: פסקה חדשה (${id})`, key: `mcp-insert-${id}`, coalesce: false };
+        setContentUnits(prev => {
+          const i = prev.findIndex(u => u.id === after.id);
+          const next = [...prev.slice(0, i + 1), unit, ...prev.slice(i + 1)];
+          return next.map((x, k) => (x.order === k ? x : { ...x, order: k }));
+        });
+        return { ok: true, id };
+      }
+      case 'delete_paragraph': {
+        const u = unitById(str('id', 200));
+        if (contentUnits.length <= 1) throw new Error('A book keeps at least one paragraph');
+        lastActionLabelRef.current = { label: `סוכן AI: מחיקת פסקה (${u.id})`, key: `mcp-delete-${u.id}`, coalesce: false };
+        setContentUnits(prev => prev.filter(x => x.id !== u.id).map((x, k) => (x.order === k ? x : { ...x, order: k })));
+        setRavTextLinks(prev => prev.filter(l => !Object.values(l as unknown as Record<string, unknown>).includes(u.id)));
+        return { ok: true, id: u.id };
+      }
+      case 'get_page': {
+        const n = Number(args.pageNumber);
+        const page = Number.isInteger(n) ? displayPages[n - 1] : undefined;
+        if (!page) throw new Error(`No page ${String(args.pageNumber)} (the book has ${displayPages.length})`);
+        const lines = (ls?: PageTypesetResult['sourceLines']) =>
+          (ls ?? []).map(l => l.words.filter(w => !w.isSpace).map(w => w.text).join(' ')).filter(Boolean);
+        return {
+          pageNumber: n,
+          folio: pageLabel(page),
+          main: lines(page.sourceLines),
+          column2: lines(page.column2Lines),
+          commentary1: lines(page.rashiLines),
+          commentary2: lines(page.tosafotLines),
+          commentary3: lines(page.tertiaryLines),
+          margin: lines(page.marginLines),
+          footnotes: lines(page.footnoteLines),
+          paragraphIds: [...new Set([page.sourceLines, page.column2Lines, page.rashiLines, page.tosafotLines, page.footnoteLines].flatMap(ls => (ls ?? []).map(l => l.unitId)))],
+        };
+      }
+      case 'get_design_settings': {
+        const section = typeof args.section === 'string' ? args.section : '';
+        if (!section) return designSettings;
+        const v = (designSettings as unknown as Record<string, unknown>)[section];
+        if (v === undefined) throw new Error(`No section "${section}". Sections: ${Object.keys(designSettings).join(', ')}`);
+        return v;
+      }
+      case 'get_design_patch_reference':
+        return getDesignPatchReference();
+      case 'update_design_settings':
+      case 'switch_font': {
+        const data = tool === 'switch_font' ? args : { patch: args.patch };
+        const resolved = applyValidatedAiAction(designSettings, tool, data);
+        if (!resolved) throw new Error('Refused: unknown field or value out of range (see get_design_patch_reference)');
+        lastActionLabelRef.current = { label: `סוכן AI: ${resolved.summaryHe}`, key: `mcp-design-${Date.now()}`, coalesce: false };
+        setDesignSettings(resolved.settings);
+        return { ok: true, summary: resolved.summaryEn || resolved.summaryHe };
+      }
+      case 'build_index': {
+        const kind = args.kind;
+        if (kind !== 'sources' && kind !== 'subjects' && kind !== 'names') throw new Error('kind: sources | subjects | names');
+        const r = await handleBuildAiIndex(kind);
+        if (!r.ok) throw new Error(r.error === 'no_ai_key' ? 'No AI key is set in Keter (AI settings)' : r.error ?? 'failed');
+        return { ok: true, entries: r.entries };
+      }
+      case 'undo':
+        handleUndo();
+        return { ok: true };
+      case 'save_project':
+        await handleSaveProjectFile();
+        return { ok: true };
+      default:
+        throw new Error(`Unknown tool "${tool}"`);
+    }
+  };
+  useEffect(() => {
+    const bridge = desktopBridge();
+    if (!bridge?.onMcpRequest || !bridge.replyMcp || !bridge.setMcpEnabled) return;
+    let on = false;
+    try {
+      on = localStorage.getItem('keter.mcp.enabled') === '1';
+    } catch {
+      on = false;
+    }
+    if (on) void bridge.setMcpEnabled(true);
+    return bridge.onMcpRequest(req => {
+      const args = req.args && typeof req.args === 'object' ? (req.args as Record<string, unknown>) : {};
+      Promise.resolve()
+        .then(() => mcpHandlerRef.current(req.tool, args))
+        .then(
+          result => bridge.replyMcp!({ id: req.id, ok: true, result: result ?? null }),
+          err => bridge.replyMcp!({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) })
+        );
+    });
+  }, []);
 
   // Global keyboard shortcuts for Undo, Redo, Save, New Project, and Page Up/Down navigation
   useEffect(() => {
@@ -4544,6 +4808,9 @@ export default function App() {
               className="h-full min-h-0 shrink-0 z-30 shadow-[var(--ui-floating-shadow)] overflow-hidden"
             >
               <DesignTypesettingPanel
+                aiIndexProgress={aiIndexProgress}
+                onBuildAiIndex={kind => void handleBuildAiIndex(kind)}
+                onRemoveAiIndex={handleRemoveAiIndex}
                 pageRoles={pageStreamRoles}
                 designSettings={designSettings}
                 onUpdateDesignSettings={handleUpdateDesignSettings}

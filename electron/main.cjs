@@ -31,6 +31,12 @@ const APP_DIST_DIR = path.join(__dirname, '..', 'dist');
 // `--keter-self-test`: load the page, check the bridge works, exit 0/3.
 // Used by CI to prove the packaged, fused, integrity-checked app starts.
 const selfTest = process.argv.includes('--keter-self-test');
+// v0.10.61 (client item 43) — `Keter.exe --mcp`: no window, an MCP server on
+// stdin/stdout that forwards to the running Keter (see mcp-bridge.cjs).
+const mcpMode = process.argv.includes('--mcp');
+// Loaded as its own file (out-electron/mcp-bridge.cjs in the installed app)
+// so the MCP SDK is not bundled into the main bytecode.
+const loadMcpBridge = () => require(path.join(__dirname, 'mcp-bridge.cjs'));
 /** self-test only: each startup step goes to <temp>/keter-self-test.log (CI prints it on failure) */
 function selfLog(msg) {
   if (!selfTest) return;
@@ -632,8 +638,68 @@ ipcMain.handle('keter:install-update', async event => {
   }
 });
 
+// ---- MCP bridge (the running app's side) ----
+const mcpPending = new Map();
+let mcpSeq = 0;
+function forwardMcpToPage(tool, args) {
+  return new Promise((resolve, reject) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      reject(new Error('The Keter window is not open.'));
+      return;
+    }
+    const id = ++mcpSeq;
+    // an AI index over a long book can take minutes
+    const timer = setTimeout(() => {
+      mcpPending.delete(id);
+      reject(new Error('Keter did not answer in time.'));
+    }, 15 * 60 * 1000);
+    mcpPending.set(id, { resolve, reject, timer });
+    mainWindow.webContents.send('keter:mcp-request', { id, tool, args });
+  });
+}
+let mcpHost = null;
+ipcMain.on('keter:mcp-response', (event, msg) => {
+  if (!trustedSender(event) || !msg || typeof msg !== 'object') return;
+  const p = mcpPending.get(msg.id);
+  if (!p) return;
+  mcpPending.delete(msg.id);
+  clearTimeout(p.timer);
+  if (msg.ok) p.resolve(msg.result);
+  else p.reject(new Error(isShortString(msg.error, 4000) ? msg.error : 'error'));
+});
+ipcMain.handle('keter:mcp-set-enabled', async (event, on) => {
+  if (!trustedSender(event)) return { enabled: false };
+  if (!mcpHost) mcpHost = loadMcpBridge().createBridgeHost({ userDataDir: app.getPath('userData'), forward: forwardMcpToPage });
+  try {
+    if (on === true) await mcpHost.enable();
+    else mcpHost.disable();
+  } catch {
+    return { enabled: false, command: process.execPath };
+  }
+  // the client config needs the path of this program (installed apps only
+  // run from their own folder, so it is the same path every time)
+  return { enabled: mcpHost.isEnabled(), command: process.execPath };
+});
+app.on('will-quit', () => {
+  if (mcpHost) mcpHost.disable();
+});
+
 app.whenReady().then(() => {
   selfLog('app ready');
+  if (mcpMode) {
+    // stdout is the MCP protocol: no window, nothing else printed
+    if (app.dock) app.dock.hide();
+    loadMcpBridge().runMcpStdio({ userDataDir: app.getPath('userData'), version: app.getVersion() })
+      .catch(err => {
+        try {
+          process.stderr.write(`keter --mcp: ${(err && err.message) || err}\n`);
+        } catch {
+          // nothing to report to
+        }
+      })
+      .finally(() => app.exit(0));
+    return;
+  }
   Menu.setApplicationMenu(null);
   createWindow();
 

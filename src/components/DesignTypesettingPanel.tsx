@@ -90,6 +90,8 @@ import { SEFER_TYPE_LABELS, type SeferType } from '../engine/sefer-type';
 import type { CustomLayoutBox } from '../types/design-settings';
 import { getFontLibraryFamilies, isFontEmbeddableInPdf } from '../engine/font-library';
 import { FrontPagesEditor } from './FrontPagesEditor';
+import { AiIndexPanel } from './AiIndexPanel';
+import type { AiIndexKind } from '../engine/ai-index';
 
 /** Display rounding for numeric inputs (no 680.3149606299213). */
 const r2 = <T,>(v: T): T => (typeof v === 'number' && Number.isFinite(v) ? (Math.round(v * 100) / 100) as unknown as T : v);
@@ -108,6 +110,10 @@ export type InspectorMainTab =
 const HIDDEN_INSPECTOR_TABS: ReadonlySet<InspectorMainTab> = new Set<InspectorMainTab>(['book_spec', 'rav_text']);
 
 interface DesignTypesettingPanelProps {
+  /** v0.10.61 (client item 44) — AI indexes (Sources / Subjects / Names). */
+  aiIndexProgress?: { kind: AiIndexKind; done: number; total: number } | null;
+  onBuildAiIndex?: (kind: AiIndexKind) => void;
+  onRemoveAiIndex?: (kind: AiIndexKind) => void;
   /** v0.10.49 — the streams (roles) on the current page: hover outlines one on the page, click designs it. */
   pageRoles?: string[];
   designSettings: ProfessionalDesignSettings;
@@ -175,6 +181,9 @@ const ROLE_OPTIONS: Array<{ role: SemanticStyleRole; labelHe: string; labelEn: s
 ];
 
 export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
+  aiIndexProgress,
+  onBuildAiIndex,
+  onRemoveAiIndex,
   pageRoles,
   designSettings,
   onUpdateDesignSettings,
@@ -4433,6 +4442,14 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
         )}
         {currentTab === 'title_page' && (
           <FrontPagesEditor designSettings={designSettings} onUpdateDesignSettings={onUpdateDesignSettings} />
+        )}
+        {currentTab === 'title_page' && onBuildAiIndex && onRemoveAiIndex && (
+          <AiIndexPanel
+            designSettings={designSettings}
+            progress={aiIndexProgress ?? null}
+            onBuild={onBuildAiIndex}
+            onRemove={onRemoveAiIndex}
+          />
         )}
 
         {/* v0.10.42 — the book-spec settings of this tab (the categories

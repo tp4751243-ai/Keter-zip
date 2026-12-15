@@ -34,6 +34,10 @@ export interface KeterDesktopBridge {
   checkForUpdate?: () => Promise<UpdateInfo>;
   installUpdate?: () => Promise<{ started: boolean; error?: string }>;
   onUpdateProgress?: (cb: (p: UpdateProgress) => void) => () => void;
+  /** v0.10.61 — MCP (AI agents): see electron/mcp-bridge.cjs. */
+  setMcpEnabled?: (on: boolean) => Promise<{ enabled: boolean; command?: string }>;
+  onMcpRequest?: (cb: (req: { id: number; tool: string; args: unknown }) => void) => () => void;
+  replyMcp?: (reply: { id: number; ok: boolean; result?: unknown; error?: string }) => void;
 }
 
 export function desktopBridge(): KeterDesktopBridge | null {

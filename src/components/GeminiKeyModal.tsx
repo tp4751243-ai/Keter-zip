@@ -2,16 +2,26 @@ import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, ShieldAlert, Sparkles, Trash2, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useEscapeToClose } from './useDialogEscape';
+import { desktopBridge } from '../engine/desktop-bridge';
+import { describeGeminiError, GEMINI_ERROR_HEBREW } from '../engine/gemini-service';
 import {
-  clearGeminiKey,
-  describeGeminiError,
-  GEMINI_ERROR_HEBREW,
-  getGeminiKey,
-  hasGeminiKey,
-  looksLikeGoogleApiKey,
-  saveGeminiKey,
-  testGeminiKey,
-} from '../engine/gemini-service';
+  AI_ERROR_TEXT,
+  AI_PROVIDERS,
+  AiProviderError,
+  type AiProviderId,
+  clearProviderKey,
+  getActiveProvider,
+  getOpenAiBaseUrl,
+  getProviderInfo,
+  getProviderKey,
+  getProviderModel,
+  looksLikeProviderKey,
+  saveProviderKey,
+  setActiveProvider,
+  setOpenAiBaseUrl,
+  setProviderModel,
+  testAiProvider,
+} from '../engine/ai-providers';
 
 interface GeminiKeyModalProps {
   onClose: () => void;
@@ -19,6 +29,11 @@ interface GeminiKeyModalProps {
   onKeyChanged: () => void;
 }
 
+/**
+ * v0.10.61 — AI keys for every provider (Gemini, Claude, OpenAI-compatible).
+ * The name is kept for the existing call sites; one provider is "in use" by
+ * the assistant, each keeps its own key, model and (OpenAI) server address.
+ */
 export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
   onClose,
   onNotify,
@@ -26,74 +41,130 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
 }) => {
   const { t, dir } = useLanguage();
   useEscapeToClose(onClose);
+  const [provider, setProvider] = useState<AiProviderId>(() => getActiveProvider());
+  const [activeProvider, setActive] = useState<AiProviderId>(() => getActiveProvider());
+  const info = getProviderInfo(provider);
   const [keyInput, setKeyInput] = useState<string>('');
-  const [keyPresent, setKeyPresent] = useState<boolean>(() => hasGeminiKey());
+  const [, bump] = useState(0);
+  const keyPresent = getProviderKey(provider) !== null;
+  const [modelInput, setModelInput] = useState<string>(() => getProviderModel(getActiveProvider()));
+  const [baseUrlInput, setBaseUrlInput] = useState<string>(() => getOpenAiBaseUrl());
   const [testState, setTestState] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState<string | null>(null);
-  // The saved key may itself be malformed (e.g. a wrong key saved before
-  // v0.3.2) — flag it even though the key itself is never displayed.
-  const [savedKeyBadFormat, setSavedKeyBadFormat] = useState<boolean>(() => {
-    const saved = getGeminiKey();
-    return saved !== null && !looksLikeGoogleApiKey(saved);
+  const savedKey = getProviderKey(provider);
+  const savedKeyBadFormat = savedKey !== null && !looksLikeProviderKey(provider, savedKey);
+  const inputLooksWrong = keyInput.trim() !== '' && !looksLikeProviderKey(provider, keyInput);
+
+  // v0.10.61 (client item 43) — MCP: let external AI agents edit the open book.
+  const mcpAvailable = !!desktopBridge()?.setMcpEnabled;
+  const [mcpOn, setMcpOn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('keter.mcp.enabled') === '1';
+    } catch {
+      return false;
+    }
   });
-  const inputLooksWrong = keyInput.trim() !== '' && !looksLikeGoogleApiKey(keyInput);
+  const [mcpCommand, setMcpCommand] = useState<string>('');
+  const applyMcp = async (on: boolean) => {
+    const bridge = desktopBridge();
+    if (!bridge?.setMcpEnabled) return;
+    const r = await bridge.setMcpEnabled(on);
+    setMcpOn(r.enabled);
+    if (r.command) setMcpCommand(r.command);
+    try {
+      localStorage.setItem('keter.mcp.enabled', r.enabled ? '1' : '0');
+    } catch {
+      // not remembered — on again next time by hand
+    }
+    if (on && !r.enabled) onNotify(t('לא ניתן היה להפעיל את חיבור סוכני ה־AI'), 'error');
+  };
+  React.useEffect(() => {
+    if (mcpAvailable && mcpOn) void applyMcp(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const mcpConfig = JSON.stringify(
+    { mcpServers: { keter: { command: mcpCommand || 'C:\\Program Files\\Keter\\Keter.exe', args: ['--mcp'] } } },
+    null,
+    2
+  );
+
+  const pickProvider = (id: AiProviderId) => {
+    setProvider(id);
+    setKeyInput('');
+    setModelInput(getProviderModel(id));
+    setTestState('idle');
+    setTestMessage(null);
+  };
+
+  const commitFields = () => {
+    setProviderModel(provider, modelInput);
+    if (provider === 'openai') setOpenAiBaseUrl(baseUrlInput);
+  };
+
+  const useThisProvider = () => {
+    setActiveProvider(provider);
+    setActive(provider);
+    onKeyChanged();
+    onNotify(t('העוזר משתמש כעת ב־') + info.name, 'success');
+  };
 
   const handleSave = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    commitFields();
     if (!keyInput.trim()) {
+      if (keyPresent) { onNotify(t('ההגדרות נשמרו'), 'success'); return; }
       onNotify(t('הזן מפתח לפני השמירה'), 'error');
       return;
     }
-    saveGeminiKey(keyInput.trim());
-    setSavedKeyBadFormat(!looksLikeGoogleApiKey(keyInput.trim()));
+    saveProviderKey(provider, keyInput.trim());
+    if (!getProviderKey(activeProvider)) { setActiveProvider(provider); setActive(provider); }
     setTestState('idle');
     setTestMessage(null);
     setKeyInput('');
-    setKeyPresent(true);
+    bump(v => v + 1);
     onKeyChanged();
-    onNotify(t('מפתח Gemini נשמר — הצעות AI מופעלות'), 'success');
+    onNotify(t('המפתח נשמר — הצעות AI מופעלות'), 'success');
   };
 
   const handleClear = () => {
-    clearGeminiKey();
-    setKeyPresent(false);
-    setSavedKeyBadFormat(false);
+    clearProviderKey(provider);
     setTestState('idle');
     setTestMessage(null);
+    bump(v => v + 1);
     onKeyChanged();
-    onNotify(t('מפתח Gemini נמחק — העוזר חוזר לכללים מקומיים'), 'success');
+    onNotify(t('המפתח נמחק'), 'success');
   };
 
-  /**
-   * v0.3.2 — test the key against Gemini itself. Saves whatever was typed
-   * first (so the tested key is the saved key), then sends one tiny
-   * request and reports success or the specific failure reason. The key
-   * is only ever sent to Google's Gemini API.
-   */
+  /** Saves what was typed, then one tiny request to that provider. */
   const handleTest = async () => {
     if (testState === 'testing') return;
+    commitFields();
     const candidate = keyInput.trim();
     if (candidate) {
-      saveGeminiKey(candidate);
-      setSavedKeyBadFormat(!looksLikeGoogleApiKey(candidate));
+      saveProviderKey(provider, candidate);
       setKeyInput('');
-      setKeyPresent(true);
+      bump(v => v + 1);
       onKeyChanged();
-    } else if (!hasGeminiKey()) {
+    } else if (!getProviderKey(provider)) {
       onNotify(t('הזן מפתח לפני הבדיקה'), 'error');
       return;
     }
     setTestState('testing');
     setTestMessage(null);
     try {
-      await testGeminiKey();
+      await testAiProvider(provider);
       setTestState('ok');
-      setTestMessage(t('המפתח תקין — Gemini עונה'));
+      setTestMessage(t('המפתח תקין — המודל עונה'));
     } catch (err) {
-      const info = describeGeminiError(err);
-      const reason = t(GEMINI_ERROR_HEBREW[info.kind]);
       setTestState('error');
-      setTestMessage(info.detail ? `${reason} — ${info.detail}` : reason);
+      if (err instanceof AiProviderError) {
+        const reason = t(AI_ERROR_TEXT[err.kind]);
+        setTestMessage(err.detail ? `${reason} — ${err.detail.slice(0, 160)}` : reason);
+        return;
+      }
+      const gi = describeGeminiError(err);
+      const reason = t(GEMINI_ERROR_HEBREW[gi.kind]);
+      setTestMessage(gi.detail ? `${reason} — ${gi.detail}` : reason);
     }
   };
 
@@ -110,9 +181,9 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
               <KeyRound className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">{t('מפתח Gemini AI')}</h2>
+              <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">{t('מפתחות AI')}</h2>
               <p className="text-[11px] text-[var(--ui-text-secondary)]">
-                {t('הצעות AI חכמות מבוססות Gemini')}
+                {t('Gemini, Claude או שרת תואם OpenAI')}
               </p>
             </div>
           </div>
@@ -127,6 +198,27 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+          <div className="flex gap-1.5 flex-wrap" role="tablist" data-testid="ai-provider-tabs">
+            {AI_PROVIDERS.map(p => (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={provider === p.id}
+                data-testid={`ai-provider-${p.id}`}
+                onClick={() => pickProvider(p.id)}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                  provider === p.id
+                    ? 'bg-[#D4AF6A]/20 border-[#D4AF6A] text-[var(--ui-text-primary)]'
+                    : 'bg-[var(--ui-surface-subtle)] border-[var(--ui-border)] text-[var(--ui-text-secondary)]'
+                }`}
+              >
+                {p.name}
+                {getProviderKey(p.id) ? ' ✓' : ''}
+                {activeProvider === p.id ? ` · ${t('בשימוש')}` : ''}
+              </button>
+            ))}
+          </div>
           {/* AI on/off status */}
           <div
             className={`p-3.5 rounded-xl border flex items-start gap-2.5 ${
@@ -138,11 +230,11 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
             <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-[#E6C786]" />
             <div className="space-y-1">
               <div className="font-bold">
-                {keyPresent ? t('מפתח ה־AI מופעל') : t('מפתח ה־AI לא הוגדר')}
+                {keyPresent ? t('מפתח ה־AI מופעל') : t('מפתח ה־AI לא הוגדר')} — {info.name}
               </div>
               <p className="leading-relaxed text-[var(--ui-text-secondary)]">
                 {t(
-                  'כאשר מפתח מוגדר, עוזר העימוד שולח את הבקשה שלך ל־Gemini ומציע שינויים לאישורך. בלי מפתח, העוזר ממשיך לעבוד עם כללים מקומיים בלבד.'
+                  'כאשר מפתח מוגדר, עוזר העימוד שולח את הבקשה שלך לספק ה־AI שבשימוש ומציע שינויים לאישורך. בלי מפתח, העוזר ממשיך לעבוד עם כללים מקומיים בלבד.'
                 )}
               </p>
             </div>
@@ -151,33 +243,59 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
           <form onSubmit={handleSave} className="space-y-3">
             <div>
               <label className="block text-[11px] text-[var(--ui-text-secondary)] mb-1">
-                {t('מפתח API של Gemini')}
+                {t('מפתח API')} — {info.name}
               </label>
               <input
                 type="password"
                 dir="ltr"
                 value={keyInput}
                 onChange={e => setKeyInput(e.target.value)}
-                placeholder={t('הדבק כאן את המפתח מ־Google AI Studio')}
+                placeholder={info.keyHint}
+                data-testid="ai-key-input"
                 autoComplete="off"
                 className="w-full px-3 py-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-[var(--ui-text-primary)] font-mono text-xs focus:outline-none focus:border-[#D4AF6A]"
               />
-              {/* v0.3.3 — both current (AQ.) and legacy (AIza) key formats work */}
-              <p className="text-[11px] text-[var(--ui-text-muted)] leading-relaxed mt-1">
+              {provider === 'gemini' && (<p className="text-[11px] text-[var(--ui-text-muted)] leading-relaxed mt-1">
                 {t(
                   'מפתחות חדשים מ־Google AI Studio מתחילים ב־AQ. ומפתחות ישנים ב־AIza — שני הסוגים עובדים.'
                 )}
-              </p>
+              </p>)}
             </div>
+            <div>
+              <label className="block text-[11px] text-[var(--ui-text-secondary)] mb-1">{t('מודל')}</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={modelInput}
+                onChange={e => setModelInput(e.target.value)}
+                placeholder={info.defaultModel}
+                data-testid="ai-model-input"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-[var(--ui-text-primary)] font-mono text-xs focus:outline-none focus:border-[#D4AF6A]"
+              />
+            </div>
+            {provider === 'openai' && (
+              <div>
+                <label className="block text-[11px] text-[var(--ui-text-secondary)] mb-1">{t('כתובת השרת (תואם OpenAI)')}</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={baseUrlInput}
+                  onChange={e => setBaseUrlInput(e.target.value)}
+                  placeholder="https://api.openai.com/v1"
+                  data-testid="ai-base-url-input"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-[var(--ui-text-primary)] font-mono text-xs focus:outline-none focus:border-[#D4AF6A]"
+                />
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <a
-                href="https://aistudio.google.com/apikey"
+                href={info.keyUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="text-[#E6C786] hover:text-[#F0D49A] flex items-center gap-1 font-medium"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>{t('קבלת מפתח ב־Google AI Studio')}</span>
+                <span>{t('קבלת מפתח')}</span>
               </a>
               <div className="flex items-center gap-2">
                 <button
@@ -210,7 +328,7 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
               <p>
                 {t(
-                  'המפתח לא נראה כמו מפתח API — מפתחות חדשים מ־Google AI Studio מתחילים ב־AQ. וישנים ב־AIza. בדוק שהעתקת את המפתח הנכון.'
+                  'המפתח לא נראה כמו מפתח API של הספק הזה — בדוק שהעתקת את המפתח הנכון.'
                 )}
               </p>
             </div>
@@ -220,7 +338,7 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
               <p>
                 {t(
-                  'המפתח השמור לא נראה כמו מפתח API — מפתחות חדשים מ־Google AI Studio מתחילים ב־AQ. וישנים ב־AIza. מחק אותו והדבק מפתח חדש מ־Google AI Studio.'
+                  'המפתח השמור לא נראה כמו מפתח API של הספק הזה — מחק אותו והדבק מפתח חדש.'
                 )}
               </p>
             </div>
@@ -248,6 +366,17 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
             </div>
           )}
 
+          {keyPresent && activeProvider !== provider && (
+            <button
+              type="button"
+              onClick={useThisProvider}
+              data-testid="ai-use-provider"
+              className="px-3 py-1.5 rounded-lg bg-[#D4AF6A]/20 hover:bg-[#D4AF6A]/30 border border-[#D4AF6A]/60 text-[var(--ui-text-primary)] font-bold flex items-center gap-1.5 transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t('השתמש בספק הזה בעוזר')}</span>
+            </button>
+          )}
           {keyPresent && (
             <button
               type="button"
@@ -257,6 +386,28 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
               <Trash2 className="w-3.5 h-3.5" />
               <span>{t('מחק מפתח שמור')}</span>
             </button>
+          )}
+
+          {mcpAvailable && (
+            <div className="p-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] space-y-2" data-testid="mcp-section">
+              <label className="flex items-center gap-2 font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mcpOn}
+                  onChange={e => void applyMcp(e.target.checked)}
+                  data-testid="mcp-enabled"
+                />
+                <span>{t('אפשר לסוכני AI לערוך את הספר (MCP)')}</span>
+              </label>
+              <p className="text-[11px] text-[var(--ui-text-secondary)] leading-relaxed">
+                {t('כשהאפשרות פעילה, תוכנה כמו Claude Desktop יכולה לקרוא את הספר הפתוח, לערוך טקסט וסוגי פסקאות, לשנות עיצוב ולבנות מפתחות. כל שינוי הוא צעד ביטול אחד. החיבור מקומי בלבד (לא דרך הרשת) ומוגן במפתח סודי. הוסף להגדרות ה־MCP של התוכנה:')}
+              </p>
+              {mcpOn && (
+                <pre dir="ltr" className="text-[10px] font-mono p-2 rounded-lg bg-[var(--ui-surface)] border border-[var(--ui-border)] overflow-x-auto select-all" data-testid="mcp-config">
+                  {mcpConfig}
+                </pre>
+              )}
+            </div>
           )}
 
           {/* Plain-text storage caveat */}
@@ -269,7 +420,7 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
             </p>
           </div>
 
-          {keyPresent && getGeminiKey() && (
+          {keyPresent && (
             <p className="text-[11px] text-[var(--ui-text-muted)]">
               {t('מפתח שמור כעת במחשב זה. המפתח עצמו אינו מוצג כאן.')}
             </p>
