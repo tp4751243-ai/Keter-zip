@@ -86,6 +86,7 @@ import { FrameContextMenu, FrameContextMenuState, pageElementAt } from './compon
 import type { SettingsAreaId } from './engine/settings-areas';
 import { findOversetUnits } from './engine/overset';
 import { applyTrimToSettings } from './engine/book-sizes';
+import { applyPageVariables } from './engine/page-variables';
 import { lineInfoFor } from './engine/line-info';
 import { computeThreadLinks, createFrameBox, FrameToolId, PolygonVariant } from './engine/frame-tools';
 import { ShasQaPanel } from './components/ShasQaPanel';
@@ -1398,11 +1399,12 @@ export default function App() {
     try {
       const balanced = wholeBookBalancingPass(bookDoc.pages);
       const withBreaks = applyBreakInstructions(balanced.pages, breakInstructions, contentUnits);
-      return withBreaks.pages;
+      // v0.10.64 — running heads from headings, section numbering
+      return applyPageVariables(withBreaks.pages, designSettings, contentUnits);
     } catch {
       return bookDoc.pages;
     }
-  }, [bookDoc, breakInstructions, contentUnits, balanceNonce]);
+  }, [bookDoc, breakInstructions, contentUnits, balanceNonce, designSettings]);
 
   /** The book as shown on screen (post-passes applied) — what exports render. */
   const displayBookDoc: BookTypesetDocument = useMemo(

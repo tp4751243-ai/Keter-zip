@@ -1331,6 +1331,8 @@ export interface ProfessionalDesignSettings {
    * lines than their best setting, by unit id.
    */
   lineAdjust?: Record<string, number>;
+  /** v0.10.64 — running heads from headings and section numbering (engine/page-variables.ts). */
+  pageVariables?: import('../engine/page-variables').PageVariableSettings;
   /**
    * v0.10.39 — the book's specification values (engine/book-spec.ts): every
    * setting of the user's specification by its variable name
