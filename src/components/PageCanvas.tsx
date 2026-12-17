@@ -1973,6 +1973,8 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   // editor, so the editor box covers exactly the lines it replaces.
   const lineRightOffsetPt = (line: TypesetLine): number => {
     const contentWidthPt = geometry.pageWidth - geometry.marginInside - geometry.marginOutside;
+    // v0.10.64 — a side heading sits in the margin, outside the text block
+    if (line.sideHeading && line.xRight !== undefined) return contentWidthPt - line.xRight;
     if (line.xRight !== undefined) return Math.max(0, contentWidthPt - line.xRight);
     if (line.xLeft !== undefined) return Math.max(0, contentWidthPt - (line.xLeft + line.targetWidth));
     if (layoutType === 'rav_text' || layoutType === 'mikraot_gedolot') {
@@ -1992,7 +1994,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         : line.targetWidth > 0
         ? line.targetWidth
         : contentWidthPt;
-    return [Math.max(0, right - span), right];
+    return [line.sideHeading ? right - span : Math.max(0, right - span), right];
   };
 
   // v0.10.45 — React keys of this render's lines. Pagination numbers every

@@ -467,6 +467,8 @@ export interface TypesetLine {
   /** Layout training T2.4 — per-line separator (e.g. the flourish between Vilna margin sections). */
   separatorStyleIdOverride?: SeparatorStyleId;
   openingBoxWordsCount?: number;
+  /** v0.10.64 — a side heading: set in the outer margin beside the text (engine/side-headings.ts). */
+  sideHeading?: boolean;
 }
 
 export interface SourceContourBand {

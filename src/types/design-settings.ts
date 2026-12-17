@@ -612,6 +612,18 @@ export interface PageElementsDesignSettings {
   runningHeaderOverrides?: Record<string, RunningHeaderPageOverride>;
 }
 
+/** v0.10.64 — headings set in the outer margin beside the paragraph after them. */
+export interface SideHeadingSettings {
+  /** paragraph types set as side headings */
+  roles: string[];
+  /** width of the side heading column (mm) */
+  widthMm: number;
+  /** gap between the text block and the side heading (mm) */
+  gapMm: number;
+  /** text alignment: toward the text block, away from it, or centred */
+  align: 'toward' | 'away' | 'center';
+}
+
 /** v0.10.64 — what the table of contents lists and how it looks. */
 export interface TocOptions {
   /** level per paragraph type (0 = not listed); unset types keep the default */
@@ -1347,6 +1359,8 @@ export interface ProfessionalDesignSettings {
   lineAdjust?: Record<string, number>;
   /** v0.10.64 — running heads from headings and section numbering (engine/page-variables.ts). */
   pageVariables?: import('../engine/page-variables').PageVariableSettings;
+  /** v0.10.64 — side headings: heading types set in the outer margin (engine/side-headings.ts). */
+  sideHeadings?: SideHeadingSettings;
   /** v0.10.64 — table of contents options (engine/toc-engine.ts, PDF export). */
   tocOptions?: TocOptions;
   /**

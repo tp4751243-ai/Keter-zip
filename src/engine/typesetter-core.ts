@@ -635,6 +635,13 @@ export class TypesetterEngine {
     return Number.isFinite(v) && v >= 0 ? Math.min(6, v) : 2.5;
   }
 
+  /** v0.10.64 — side headings (one-column books only; other engines set their own heights). */
+  public isSideHeadingRole(role: string | undefined): boolean {
+    const sh = this.designSettings?.sideHeadings;
+    if (!sh || !role || !sh.roles?.includes(role)) return false;
+    return this.designSettings?.layout?.layoutType === 'single_column';
+  }
+
   /** How far word spaces may shrink when the line tool tightens a paragraph. */
   public lineToolShrink(): number {
     const v = Number(this.designSettings?.bookSpec?.['just.wordSpaceMin']);
@@ -1067,6 +1074,14 @@ export class TypesetterEngine {
         }
         line.ascent = c.fontSizePt * 0.82;
         line.descent = c.fontSizePt * 0.24;
+        // v0.10.64 — a side heading takes no room in the text column: the
+        // page post-pass (side-headings.ts) sets it in the outer margin.
+        if (this.isSideHeadingRole(unitRole)) {
+          line.sideHeading = true;
+          line.height = 0;
+          line.spaceBeforePt = 0;
+          line.spaceAfterPt = 0;
+        }
         // T10 — glyph stretch (≤ 2.5%) before the spaces open wide.
         if (this.lineBreaking() === 'optimal') {
           applyGlyphStretch(line, Math.max(1.5, c.fontSizePt * 0.32 * (c.wordSpacingRatio ?? 1)), this.glyphMaxPct());
