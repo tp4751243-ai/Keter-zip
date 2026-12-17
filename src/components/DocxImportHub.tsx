@@ -1,3 +1,5 @@
+import { ImportReviewPanel } from './ImportReviewPanel';
+import { applyImportReview, type ImportCleanup } from '../engine/import-review';
 import React, { useEffect, useRef, useState } from 'react';
 import { DocxImporter, flagUncertainMatches, describeConfidence, type DocxImportResult } from '../engine/docx-importer';
 import { classifyForImport, type AutoLayoutImportInfo } from '../engine/auto-layout';
@@ -266,6 +268,7 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
     setReviewActions({});
     setReviewReassign({});
     setImportWarnings(null);
+    setImportReview(null);
     setImportStatus(null);
     setErrorMessage(null);
     // v0.9.8 Phase 1 — wizard state resets with the import.
@@ -305,6 +308,8 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
   // DOCX). Warnings are NEVER swallowed: the import is held here until
   // the user reads them and explicitly continues.
   const [importWarnings, setImportWarnings] = useState<string[] | null>(null);
+  // v0.10.64 — the import review step (held until the user continues)
+  const [importReview, setImportReview] = useState<{ units: ContentUnit[]; title: string; links: RavTextLink[]; warnings: string[] } | null>(null);
 
   /**
    * v0.8.0 Part E — shared tail of the import: uncertain dibur links go
@@ -552,6 +557,27 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
       // v0.8.0 Part E — warnings first: a dropped image (or any other
       // validation warning) holds the import in the warnings review until
       // the user explicitly continues; only then does the link review run.
+      // v0.10.64 — the review step: styles → types, cleanup (then the
+      // warnings and link reviews below, unchanged)
+      setImportReview({ units: allUnits, title: primaryTitle, links: discoveredLinks, warnings: allWarnings });
+      setImportStatus(null);
+      return;
+    } catch (err: any) {
+      setErrorMessage(t("שגיאה ביבוא קבצי DOCX: ") + (err.message || t("קובץ שגוי")));
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  /** v0.10.64 — after the review step: the held import goes on as before. */
+  const continueAfterReview = (styleRoles: Record<string, ContentRole>, cleanup: ImportCleanup) => {
+    if (!importReview) return;
+    const { title: primaryTitle, warnings: allWarnings } = importReview;
+    const allUnits = applyImportReview(importReview.units, styleRoles, cleanup);
+    const kept = new Set(allUnits.map(u => u.id));
+    const discoveredLinks = importReview.links.filter(l => kept.has(l.commentaryUnitId) && kept.has(l.sourceUnitId));
+    setImportReview(null);
+    try {
       if (allWarnings.length > 0) {
         setPendingImport({
           units: allUnits,
@@ -570,9 +596,6 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
       proceedWithLinks(allUnits, primaryTitle, discoveredLinks);
     } catch (err: any) {
       setErrorMessage(t("שגיאה ביבוא קבצי DOCX: ") + (err.message || t("קובץ שגוי")));
-    } finally {
-      setIsProcessing(false);
-      setImportStatus(null);
     }
   };
 
@@ -912,6 +935,10 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
         </div>
       )}
 
+      {importReview && (
+        <ImportReviewPanel units={importReview.units} onConfirm={continueAfterReview} testIdPrefix={`${testIdPrefix}-review`} />
+      )}
+
       {/* v0.8.0 Part E — import warnings review (dropped images, …).
           The import is held here until the user explicitly continues. */}
       {importWarnings && (
@@ -1147,7 +1174,7 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
               {t("ביטול")}
             </button>
           )}
-          {importWarnings ? (
+          {importReview ? null : importWarnings ? (
             <button
               type="button"
               onClick={continueAfterWarnings}
