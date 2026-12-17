@@ -4,8 +4,8 @@ import { DesignSettingsEngine } from './design-settings-engine';
 
 /**
  * v0.10.64 — the page size a new book starts with: the common sefer sizes,
- * the user's own saved sizes, and bleed. Margins follow the size (scaled
- * with the page, so a small sefer does not keep a large book's margins).
+ * the user's own saved sizes, and bleed. Margins keep their size on paper,
+ * capped so they still fit a small page.
  */
 export interface BookTrim {
   widthMm: number;
@@ -76,22 +76,21 @@ export function clampTrim(t: BookTrim): BookTrim {
   return { ...t, widthMm: c(t.widthMm, 60, 500), heightMm: c(t.heightMm, 80, 700), bleedMm: c(t.bleedMm ?? 0, 0, 10) };
 }
 
-/** Apply a trim size (and bleed) to the settings; margins scale with the page. */
+/** Apply a trim size (and bleed) to the settings; margins keep their size. */
 export function applyTrimToSettings(settings: ProfessionalDesignSettings, trimIn: BookTrim): ProfessionalDesignSettings {
   const trim = clampTrim(trimIn);
   const g = settings.pageLayout.geometry;
   const w = trim.widthMm * MM;
   const h = trim.heightMm * MM;
-  const kx = g.pageWidth > 0 ? w / g.pageWidth : 1;
-  const ky = g.pageHeight > 0 ? h / g.pageHeight : 1;
-  const geometry: Partial<PageGeometry> = {
-    pageWidth: w,
-    pageHeight: h,
-    marginInside: g.marginInside * kx,
-    marginOutside: g.marginOutside * kx,
-    marginTop: g.marginTop * ky,
-    marginBottom: g.marginBottom * ky,
+  // margins keep their size on paper (a smaller page should not get
+  // thinner margins); each pair is capped at 40% of the new page
+  const fit = (a: number, b: number, total: number): [number, number] => {
+    const k = a + b > total * 0.4 ? (total * 0.4) / (a + b) : 1;
+    return [a * k, b * k];
   };
+  const [marginInside, marginOutside] = fit(g.marginInside, g.marginOutside, w);
+  const [marginTop, marginBottom] = fit(g.marginTop, g.marginBottom, h);
+  const geometry: Partial<PageGeometry> = { pageWidth: w, pageHeight: h, marginInside, marginOutside, marginTop, marginBottom };
   let next = DesignSettingsEngine.updateLayoutSettings(settings, { geometry }, 'user');
   next = { ...next, bookSpec: { ...(next.bookSpec ?? {}), 'page.bleed': trim.bleedMm ?? 0 } };
   return next;

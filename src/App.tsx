@@ -1553,12 +1553,14 @@ export default function App() {
 
   // v0.10.64 — overset text: paragraphs no page shows (status bar)
   const oversetUnits = useMemo(() => {
+    // a background layout still in progress shows only part of the book
+    if (layoutPending) return [];
     try {
       return findOversetUnits(contentUnits, bookDoc.pages, documentTitle).map(u => ({ id: u.id, role: u.role, text: (u.rawText ?? '').slice(0, 60) }));
     } catch {
       return [];
     }
-  }, [contentUnits, bookDoc.pages, documentTitle]);
+  }, [contentUnits, bookDoc.pages, documentTitle, layoutPending]);
 
   const qaReport = useMemo(() => {
     // v0.5.0 (Title Page): a title page has no text to QA — report it
@@ -4477,8 +4479,13 @@ export default function App() {
               void loadValidatedProjectFile(file);
             });
           }}
-          onLoadRecentProject={snap => {
-            runWithUnsavedChangesGuard(`פתיחת פרויקט "${snap.documentTitle}"`, () => {
+          onLoadRecentProject={item => {
+            runWithUnsavedChangesGuard(`פתיחת פרויקט "${item.documentTitle}"`, async () => {
+              const snap = await ProjectPersistenceEngine.getRecentSnapshot(item);
+              if (!snap) {
+                showToast(t("הספר הזה כבר לא שמור במחשב — פתחו את קובץ ה-.keter שלו"), 'error');
+                return;
+              }
               loadProjectSnapshotIntoWorkspace(snap, true);
               setRecentProjects(ProjectPersistenceEngine.recordRecentProject(snap));
               setEditingUnitId(null);

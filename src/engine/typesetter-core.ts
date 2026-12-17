@@ -639,7 +639,12 @@ export class TypesetterEngine {
   public isSideHeadingRole(role: string | undefined): boolean {
     const sh = this.designSettings?.sideHeadings;
     if (!sh || !role || !sh.roles?.includes(role)) return false;
-    return this.designSettings?.layout?.layoutType === 'single_column';
+    if (this.designSettings?.layout?.layoutType !== 'single_column') return false;
+    // the outer margin must hold a narrow column (14 mm + the gap + air at
+    // the edge); a narrower margin keeps the headings in the text
+    const outside = Number(this.designSettings?.pageLayout?.marginOutsidePt);
+    const need = (14 + Math.max(0, sh.gapMm ?? 3)) * (72 / 25.4) + 6;
+    return !Number.isFinite(outside) || outside >= need;
   }
 
   /** How far word spaces may shrink when the line tool tightens a paragraph. */

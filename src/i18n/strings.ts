@@ -2007,6 +2007,7 @@ export const EN_STRINGS: Record<string, string> = {
 "למשל: תשפ״ז": "e.g. 5787",
 "למשל: באדיבות הספרייה הדיגיטלית": "e.g. Courtesy of the digital library",
 "למשל: ספר קודש": "e.g. Sefer Kodesh",
+"הספר הזה כבר לא שמור במחשב — פתחו את קובץ ה-.keter שלו": "This book is no longer stored on this computer — open its .keter file",
 "סקירת הייבוא": "Import review",
 "תמונות": "Images",
 "פסקאות ריקות": "Empty paragraphs",

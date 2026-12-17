@@ -25,6 +25,10 @@ export const SideHeadingsPanel: React.FC<{
   const save = (patch: Partial<SideHeadingSettings>) =>
     onApply({ ...designSettings, sideHeadings: { ...cfg, ...patch } }, he ? 'כותרות צד' : 'Side headings');
   const oneColumn = designSettings.layout?.layoutType === 'single_column';
+  // the typesetter keeps side headings in the text when the margin is too narrow
+  const outsideMm = Math.round((Number(designSettings.pageLayout?.marginOutsidePt) || 0) / (72 / 25.4));
+  const needMm = Math.ceil(14 + Math.max(0, cfg.gapMm) + 6 / (72 / 25.4));
+  const tooNarrow = oneColumn && outsideMm > 0 && outsideMm < needMm;
   const inp = 'w-20 px-2 py-1.5 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] text-sm';
   return (
     <div className="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 mb-3 space-y-3" data-testid="side-headings-panel">
@@ -36,6 +40,13 @@ export const SideHeadingsPanel: React.FC<{
         {!oneColumn && (
           <b className="block mt-1 text-[var(--ui-warning)]">
             {he ? 'זמין בספרים בטור אחד בלבד.' : 'Available in one-column books only.'}
+          </b>
+        )}
+        {tooNarrow && cfg.roles.length > 0 && (
+          <b className="block mt-1 text-[var(--ui-warning)]" data-testid="side-headings-narrow">
+            {he
+              ? `השוליים החיצוניים (${outsideMm} מ״מ) צרים מדי — צריך לפחות ${needMm} מ״מ. עד אז הכותרות נשארות בטקסט.`
+              : `The outer margin (${outsideMm} mm) is too narrow — it needs at least ${needMm} mm. Until then the headings stay in the text.`}
           </b>
         )}
       </p>

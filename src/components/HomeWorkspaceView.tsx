@@ -69,7 +69,7 @@ interface HomeWorkspaceViewProps {
   ) => void;
   onOpenProjectFileDialog: () => void;
   onLoadProjectFileDirect: (file: File) => void;
-  onLoadRecentProject: (snapshot: ProjectSnapshot) => void;
+  onLoadRecentProject: (item: RecentProjectItem) => void;
   onRemoveRecentProject: (projectId: string) => void;
   onSaveActiveProject: () => void;
   onOpenWelcome: () => void;
@@ -351,7 +351,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
                               type="button"
                               onClick={() => {
                                 setIsProjectMenuOpen(false);
-                                onLoadRecentProject(item.snapshot);
+                                onLoadRecentProject(item);
                               }}
                               className="flex-1 text-start min-w-0"
                             >
@@ -438,7 +438,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
                     <button
                       type="button"
                       data-testid="home-recent-book"
-                      onClick={() => onLoadRecentProject(item.snapshot)}
+                      onClick={() => onLoadRecentProject(item)}
                       className="w-full text-start"
                       title={item.documentTitle}
                     >

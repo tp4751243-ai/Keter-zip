@@ -122,7 +122,7 @@ export class QaEngine {
       { role: 'main_source', pageNumber }
     ).value;
     for (const sLine of sourceLines) {
-      if (sLine.targetWidth < minSrcWidthPt - 2) {
+      if (!sLine.sideHeading && sLine.targetWidth < minSrcWidthPt - 2) {
         issues.push({
           id: `qa-narrow-src-${sLine.lineIndex}`,
           severity: 'warning',

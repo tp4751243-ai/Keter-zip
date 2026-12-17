@@ -91,7 +91,9 @@ export class SpatialExclusionEngine {
       unitId: line.unitId,
     };
 
-    this.occupied.push(region);
+    // v0.10.64 — a side heading takes no room in the column (it is moved
+    // to the outer margin after pagination), so it is not an obstacle
+    if (!line.sideHeading) this.occupied.push(region);
     return region;
   }
 

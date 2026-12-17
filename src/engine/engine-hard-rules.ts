@@ -1023,7 +1023,7 @@ export const ENGINE_HARD_RULES: ReadonlyArray<EngineHardRuleDefinition> = Object
 
       for (const page of pages) {
         for (const sLine of page.sourceLines) {
-          if (sLine.targetWidth > 0 && sLine.targetWidth < minSrc - 0.5) {
+          if (!sLine.sideHeading && sLine.targetWidth > 0 && sLine.targetWidth < minSrc - 0.5) {
             return {
               passed: false,
               message: `הפרת גאומטריה מינימלית (LEVEL 0): רוחב שורת מקור (${sLine.targetWidth.toFixed(1)}pt) קטן מסף המנוע הקשיח (${SpatialExclusionEngine.MIN_READABLE_SOURCE_WIDTH_PT}pt).`,

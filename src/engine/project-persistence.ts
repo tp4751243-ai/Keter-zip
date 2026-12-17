@@ -64,7 +64,34 @@ export interface RecentProjectItem {
   layoutType: BookLayoutType;
   totalUnits: number;
   updatedAt: number;
-  snapshot: ProjectSnapshot;
+  /** v0.10.64 — kept in IndexedDB (see getRecentSnapshot) when absent */
+  snapshot?: ProjectSnapshot;
+}
+
+/** v0.10.64 — recent books' full snapshots live in IndexedDB (localStorage
+ * is too small next to the autosave copies of a real book). */
+const RECENT_DB = 'keter-recent-books';
+function openRecentDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(RECENT_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('snapshots');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function recentDbDo<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T | null> {
+  try {
+    const db = await openRecentDb();
+    return await new Promise<T | null>(resolve => {
+      const tx = db.transaction('snapshots', mode);
+      const req = fn(tx.objectStore('snapshots'));
+      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onerror = () => resolve(null);
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return null;
+  }
 }
 
 const VALID_LAYOUT_TYPES: ReadonlySet<BookLayoutType> = new Set<BookLayoutType>([
@@ -1260,8 +1287,7 @@ export class ProjectPersistenceEngine {
           item &&
           typeof item === 'object' &&
           typeof item.projectId === 'string' &&
-          typeof item.documentTitle === 'string' &&
-          item.snapshot
+          typeof item.documentTitle === 'string'
       );
     } catch {
       return [];
@@ -1303,8 +1329,17 @@ export class ProjectPersistenceEngine {
           p => p.projectId !== projectId && p.documentTitle !== cleanSnap.documentTitle
         ),
       ].slice(0, 12);
-      localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(updated));
-      return updated;
+      // v0.10.64 — the list keeps only the books' names; the snapshots go
+      // to IndexedDB (a real book did not fit, so the list stayed empty).
+      void recentDbDo('readwrite', st => st.put(cleanSnap, projectId));
+      for (const old of existing) if (old.snapshot) void recentDbDo('readwrite', st => st.put(old.snapshot, old.projectId));
+      const light = updated.map(({ snapshot: _s, ...rest }) => rest);
+      try {
+        localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(light));
+      } catch {
+        /* the list is small; nothing more to drop */
+      }
+      return [entry, ...light.slice(1)];
     } catch {
       return this.getRecentProjects();
     }
@@ -1339,7 +1374,14 @@ export class ProjectPersistenceEngine {
     }
   }
 
+  /** v0.10.64 — a recent book's snapshot (from the list or IndexedDB). */
+  public static async getRecentSnapshot(item: RecentProjectItem): Promise<ProjectSnapshot | null> {
+    if (item.snapshot) return item.snapshot;
+    return recentDbDo<ProjectSnapshot>('readonly', st => st.get(item.projectId));
+  }
+
   public static removeRecentProject(projectId: string): RecentProjectItem[] {
+    void recentDbDo('readwrite', st => st.delete(projectId));
     try {
       const existing = this.getRecentProjects();
       const updated = existing.filter(p => p.projectId !== projectId);
