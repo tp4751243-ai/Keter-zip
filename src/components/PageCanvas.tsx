@@ -3852,6 +3852,43 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   ))}
                 </div>
               )}
+              {/* v0.10.64 — ornaments placed with headings (the PDF draws the same shapes) */}
+              {(typesetResult.placedOrnaments ?? []).map((orn, oi) => {
+                const x = (orn.x - textBlockLeft(geometry)) * scale;
+                const w = orn.width * scale;
+                const h = orn.height * scale;
+                const crown = orn.asset.placement === 'chapter_opening';
+                return (
+                  <svg
+                    key={`orn-${oi}`}
+                    data-testid="page-ornament"
+                    className="absolute pointer-events-none"
+                    style={{ left: `${x}px`, top: `${orn.y * scale}px`, width: `${w}px`, height: `${h}px` }}
+                    viewBox={`0 0 ${orn.width} ${orn.height}`}
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    {crown ? (
+                      <g stroke="#78350F" fill="none" strokeWidth={0.85}>
+                        <path d={`M6 ${orn.height / 2 + 3} L${orn.width / 2 - 18} ${orn.height / 2 + 3} M${orn.width / 2 + 18} ${orn.height / 2 + 3} L${orn.width - 6} ${orn.height / 2 + 3}`} />
+                        <path d={`M${orn.width / 2 - 12} ${orn.height / 2 + 4} Q${orn.width / 2} 2 ${orn.width / 2 + 12} ${orn.height / 2 + 4} Z`} />
+                        <circle cx={orn.width / 2} cy={4.5} r={1.8} fill="#78350F" stroke="none" />
+                      </g>
+                    ) : (
+                      <g stroke="#78350F" fill="#78350F" strokeWidth={0.85}>
+                        <path fill="none" d={`M${orn.width / 2 - Math.max(12, orn.width * 0.36)} ${orn.height / 2} L${orn.width / 2 - 8} ${orn.height / 2} M${orn.width / 2 + 8} ${orn.height / 2} L${orn.width / 2 + Math.max(12, orn.width * 0.36)} ${orn.height / 2}`} />
+                        {(() => {
+                          const d = Math.min(4.2, orn.height * 0.3);
+                          const mx = orn.width / 2, my = orn.height / 2;
+                          return <path stroke="none" d={`M${mx} ${my - d} L${mx + d * 1.3} ${my} L${mx} ${my + d} L${mx - d * 1.3} ${my} Z`} />;
+                        })()}
+                        <circle cx={orn.width / 2 - 11} cy={orn.height / 2} r={1.1} stroke="none" />
+                        <circle cx={orn.width / 2 + 11} cy={orn.height / 2} r={1.1} stroke="none" />
+                      </g>
+                    )}
+                  </svg>
+                );
+              })}
               {/* Opening Word Ornamental Frame (rendered cleanly in reserved gap with centered title text) */}
               {openingWordBox && (() => {
                 const bx = openingWordBox.xLeft * scale;

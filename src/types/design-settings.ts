@@ -612,6 +612,17 @@ export interface PageElementsDesignSettings {
   runningHeaderOverrides?: Record<string, RunningHeaderPageOverride>;
 }
 
+/** v0.10.64 — an ornament set with every heading of a type. */
+export interface HeadingOrnamentRule {
+  role: string;
+  /** above the heading, below it, or at the end of each chapter (before the next heading) */
+  position: 'above' | 'below' | 'chapter_end';
+  /** a built-in ornament (engine/ornament-library.ts) */
+  ornamentId: string;
+  /** drawn height (pt); unset = the ornament's own */
+  heightPt?: number;
+}
+
 /** v0.10.64 — headings set in the outer margin beside the paragraph after them. */
 export interface SideHeadingSettings {
   /** paragraph types set as side headings */
@@ -1361,6 +1372,8 @@ export interface ProfessionalDesignSettings {
   pageVariables?: import('../engine/page-variables').PageVariableSettings;
   /** v0.10.64 — side headings: heading types set in the outer margin (engine/side-headings.ts). */
   sideHeadings?: SideHeadingSettings;
+  /** v0.10.64 — ornaments attached to heading types (engine/heading-ornaments.ts). */
+  headingOrnaments?: HeadingOrnamentRule[];
   /** v0.10.64 — table of contents options (engine/toc-engine.ts, PDF export). */
   tocOptions?: TocOptions;
   /**

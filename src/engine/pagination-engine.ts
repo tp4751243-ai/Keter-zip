@@ -15,6 +15,7 @@
  */
 
 import { applySideHeadings } from './side-headings';
+import { placeHeadingOrnaments, withOrnamentRoom } from './heading-ornaments';
 import { applyNoteNumbering } from './note-numbering';
 import { VILNA_PRINT } from './vilna-fit';
 import { dafHeadingKey } from './chumash-linker';
@@ -375,16 +376,20 @@ export class PaginationEngine {
     DesignSettingsEngine.beginLayoutStyleCache();
     try {
       // v0.10.49 — the book's footnote mark style (off unless set)
+      // v0.10.64 — heading ornaments: room made by the heading's spacing
+      const ornamentRoom = withOrnamentRoom(input.designSettings);
+      const layoutInput = ornamentRoom === input.designSettings ? input : { ...input, designSettings: ornamentRoom };
       const doc = applyNoteNumbering(
         // v0.10.54 — a column's short last line on a page, when its text
         // goes on over the page, is spread to the full width
-        applyLineFill(this.uniqueLineIndices(this.paginateDocumentInner(input)), input.units, input.designSettings, input.layoutType),
+        applyLineFill(this.uniqueLineIndices(this.paginateDocumentInner(layoutInput)), input.units, layoutInput.designSettings, input.layoutType),
         input.designSettings?.bookSpec as Record<string, unknown> | undefined
       );
-      // v0.10.64 — side headings into the outer margin
-      return input.designSettings?.sideHeadings?.roles?.length
-        ? { ...doc, pages: applySideHeadings(doc.pages, input.designSettings) }
-        : doc;
+      // v0.10.64 — side headings into the outer margin, then heading ornaments
+      let pages = doc.pages;
+      if (input.designSettings?.sideHeadings?.roles?.length) pages = applySideHeadings(pages, input.designSettings);
+      if (input.designSettings?.headingOrnaments?.length) pages = placeHeadingOrnaments(pages, input.designSettings);
+      return pages === doc.pages ? doc : { ...doc, pages };
     } finally {
       DesignSettingsEngine.endLayoutStyleCache();
     }

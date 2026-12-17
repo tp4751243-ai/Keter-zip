@@ -9,6 +9,7 @@ import { SETTINGS_AREAS as ALL_SETTINGS_AREAS, settingsAreaOf, type SettingsArea
 import { PageVariablesPanel } from './PageVariablesPanel';
 import { TocOptionsPanel } from './TocOptionsPanel';
 import { SideHeadingsPanel } from './SideHeadingsPanel';
+import { HeadingOrnamentsPanel } from './HeadingOrnamentsPanel';
 import { isSettingsAreaOffered, isSpecItemOffered } from '../engine/settings-visibility';
 
 // v0.10.57 — only the areas and settings the screens still offer
@@ -227,6 +228,7 @@ export const BookSettingsBrowser: React.FC<{
         {area === 'head' && <PageVariablesPanel designSettings={designSettings} onApply={onApply} he={he} />}
         {area === 'head' && <SideHeadingsPanel designSettings={designSettings} onApply={onApply} he={he} />}
         {area === 'front' && <TocOptionsPanel designSettings={designSettings} onApply={onApply} he={he} />}
+        {area === 'designs' && <HeadingOrnamentsPanel designSettings={designSettings} onApply={onApply} he={he} />}
         {[...groups].map(([g, list], gi) => {
           const sorted = [...list].sort((x, y) => Number(!!y.important) - Number(!!x.important));
           return (
