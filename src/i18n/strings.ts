@@ -2007,6 +2007,19 @@ export const EN_STRINGS: Record<string, string> = {
 "למשל: תשפ״ז": "e.g. 5787",
 "למשל: באדיבות הספרייה הדיגיטלית": "e.g. Courtesy of the digital library",
 "למשל: ספר קודש": "e.g. Sefer Kodesh",
+"עדכון התוכנה": "Software update",
+"הגרסה שלך": "Your version",
+"הגרסה האחרונה": "Latest version",
+"יש לך את הגרסה האחרונה.": "You have the latest version.",
+"יש גרסה חדשה. מה השתנה:": "A new version is available. What changed:",
+"בודק אם יש גרסה חדשה…": "Checking for a new version…",
+"עדכן עכשיו": "Update now",
+"אחר כך": "Later",
+"לא ניתן היה לבדוק עדכונים": "Could not check for updates",
+"מוריד את העדכון": "Downloading the update",
+"העדכון נכשל": "The update failed",
+"מתקין… כתר ייסגר וייפתח מחדש בגרסה החדשה.": "Installing… Keter will close and reopen in the new version.",
+"העדכון מתוך התוכנה זמין בתוכנה המותקנת (Windows).": "In-app updates are available in the installed program (Windows).",
 "הספר הזה כבר לא שמור במחשב — פתחו את קובץ ה-.keter שלו": "This book is no longer stored on this computer — open its .keter file",
 "סקירת הייבוא": "Import review",
 "תמונות": "Images",
@@ -2335,6 +2348,7 @@ export const EN_STRINGS: Record<string, string> = {
  * (names, numbers and file titles are language-neutral at the call site).
  */
 export const EN_STRING_TEMPLATES: Record<string, string> = {
+  "מה חדש בגרסה {v}": "What's new in version {v}",
   "טקסט עודף: {n} פסקאות": "Overset text: {n} paragraphs",
   "{n} אזהרות": "{n} warnings",
   "הגהה: {n} ממצאים בספר": "Proofing: {n} findings in the book",

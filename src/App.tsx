@@ -1811,7 +1811,7 @@ export default function App() {
   // desktop app asks GitHub for a newer release and offers it once per
   // version; "Check for updates" in the More menu asks any time. After an
   // update, the new version's notes ("what's new") are shown once.
-  const [updateDialog, setUpdateDialog] = useState<{ initial: UpdateInfo | null; title?: string } | null>(null);
+  const [updateDialog, setUpdateDialog] = useState<{ initial: UpdateInfo | null; title?: string; whatsNewVersion?: string } | null>(null);
   useEffect(() => {
     const bridge = desktopBridge();
     if (!bridge?.checkForUpdate) return;
@@ -1827,7 +1827,7 @@ export default function App() {
       }
       const notes = releaseNotesFor(version);
       if (previous && previous !== version && notes) {
-        setUpdateDialog({ initial: { current: version, latest: version, available: false, notes, url: null, publishedAt: null }, title: tf('מה חדש בגרסה {v}', { v: version }) });
+        setUpdateDialog({ initial: { current: version, latest: version, available: false, notes, url: null, publishedAt: null }, whatsNewVersion: version });
       }
     });
     const timer = window.setTimeout(() => {
@@ -5172,7 +5172,7 @@ export default function App() {
       )}
 
       {updateDialog && (
-        <UpdateDialog initial={updateDialog.initial} title={updateDialog.title} onClose={() => setUpdateDialog(null)} />
+        <UpdateDialog initial={updateDialog.initial} title={updateDialog.whatsNewVersion ? tf('מה חדש בגרסה {v}', { v: updateDialog.whatsNewVersion }) : updateDialog.title} onClose={() => setUpdateDialog(null)} />
       )}
 
       {pendingProtectedAction && (

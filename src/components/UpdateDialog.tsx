@@ -3,6 +3,51 @@ import { Download, RefreshCw, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useEscapeToClose } from './useDialogEscape';
 import { desktopBridge, type UpdateInfo, type UpdateProgress } from '../engine/desktop-bridge';
+import { notesForLanguage, parseNotes, parseSpans } from '../engine/release-notes';
+
+/** v0.10.65 — the notes as formatted text, in the interface language only. */
+const ReleaseNotes: React.FC<{ markdown: string; lang: 'he' | 'en' }> = ({ markdown, lang }) => {
+  const blocks = parseNotes(notesForLanguage(markdown, lang));
+  const spans = (text: string) =>
+    parseSpans(text).map((sp, i) =>
+      sp.code ? (
+        <code key={i} dir="ltr" className="px-1 rounded bg-[var(--ui-surface-hover)] text-[0.95em]">{sp.text}</code>
+      ) : sp.bold ? (
+        <strong key={i}>{sp.text}</strong>
+      ) : (
+        <React.Fragment key={i}>{sp.text}</React.Fragment>
+      )
+    );
+  const bullets: React.ReactNode[] = [];
+  const out: React.ReactNode[] = [];
+  const flush = () => {
+    if (bullets.length) out.push(<ul key={`u${out.length}`} className="list-disc ps-5 space-y-1.5">{bullets.splice(0)}</ul>);
+  };
+  blocks.forEach((b, i) => {
+    if (b.kind === 'bullet') {
+      bullets.push(<li key={i}>{spans(b.text)}</li>);
+      return;
+    }
+    flush();
+    out.push(
+      b.kind === 'heading' ? (
+        <h3 key={i} className="font-bold text-[13px] mb-1">{spans(b.text)}</h3>
+      ) : (
+        <p key={i}>{spans(b.text)}</p>
+      )
+    );
+  });
+  flush();
+  return (
+    <div
+      data-testid="update-release-notes"
+      dir={lang === 'he' ? 'rtl' : 'ltr'}
+      className="max-h-72 overflow-auto rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs leading-relaxed space-y-2 text-start"
+    >
+      {out}
+    </div>
+  );
+};
 
 /**
  * v0.10.57 — "Check for updates" (client item 4): the latest GitHub release,
@@ -10,7 +55,7 @@ import { desktopBridge, type UpdateInfo, type UpdateProgress } from '../engine/d
  * verifies and installs it inside the app — no trip to the GitHub page.
  */
 export const UpdateDialog: React.FC<{ initial?: UpdateInfo | null; title?: string; onClose: () => void }> = ({ initial, title, onClose }) => {
-  const { t, dir } = useLanguage();
+  const { t, dir, lang } = useLanguage();
   useEscapeToClose(onClose);
   const bridge = desktopBridge();
   const [info, setInfo] = useState<UpdateInfo | null>(initial ?? null);
@@ -84,9 +129,7 @@ export const UpdateDialog: React.FC<{ initial?: UpdateInfo | null; title?: strin
               {!info.error && !info.available && !title && <p>{t('יש לך את הגרסה האחרונה.')}</p>}
               {info.available && <p className="font-semibold">{t('יש גרסה חדשה. מה השתנה:')}</p>}
               {info.notes && (
-                <div className="max-h-72 overflow-auto rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-3 text-xs whitespace-pre-wrap leading-relaxed" dir="auto">
-                  {info.notes}
-                </div>
+                <ReleaseNotes markdown={info.notes} lang={lang} />
               )}
             </>
           )}
