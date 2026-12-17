@@ -1090,6 +1090,29 @@ export class PdfExporter {
   public static readonly TOC_ENTRIES_PER_PAGE = 32;
 
   /**
+   * v0.10.64 — PDF bookmarks (outline) from the contents entries, nested by
+   * level. Titles are written as UTF-16 so Hebrew shows in every reader.
+   */
+  public static addPdfBookmarks(doc: jsPDF, entries: TocEntry[], pageOf: (e: TocEntry) => number | undefined): void {
+    const outline = (doc as any).outline;
+    if (!outline?.add) return;
+    outline.makeString = (val: string) => {
+      let hex = 'FEFF';
+      for (let i = 0; i < val.length; i++) hex += val.charCodeAt(i).toString(16).padStart(4, '0').toUpperCase();
+      return `<${hex}>`;
+    };
+    const stack: Array<{ level: number; node: unknown }> = [];
+    for (const e of entries) {
+      const pageNumber = pageOf(e);
+      if (!pageNumber) continue;
+      while (stack.length && stack[stack.length - 1].level >= e.level) stack.pop();
+      const parent = stack.length ? stack[stack.length - 1].node : null;
+      const node = outline.add(parent, e.title.slice(0, 200), { pageNumber });
+      stack.push({ level: e.level, node });
+    }
+  }
+
+  /**
    * Render one table-of-contents page onto the current jsPDF page.
    * Entry titles are right-aligned with a dotted leader to the page number.
    */
@@ -1097,10 +1120,18 @@ export class PdfExporter {
     doc: jsPDF,
     entries: TocEntry[],
     geometry: PageGeometry,
-    opts: { bleedPt?: number; colorMode?: 'color' | 'blackOnly' } = {}
+    opts: {
+      bleedPt?: number;
+      colorMode?: 'color' | 'blackOnly';
+      /** v0.10.64 — the leader between title and number */
+      leader?: 'dots' | 'line' | 'none';
+      /** v0.10.64 — the PDF page an entry links to (no link when undefined) */
+      linkPageOf?: (entry: TocEntry) => number | undefined;
+    } = {}
   ): void {
     const blackOnly = opts.colorMode === 'blackOnly';
     const bleed = opts.bleedPt ?? 0;
+    const leaderStyle = opts.leader ?? 'dots';
     const mediaW = geometry.pageWidth + 2 * bleed;
     const mediaH = geometry.pageHeight + 2 * bleed;
     const g = (hex: string) => (blackOnly ? this.toGrayHex(hex) : hex);
@@ -1127,6 +1158,14 @@ export class PdfExporter {
       const titleRight = mRight - indent;
       const pageNum = entry.folioLabel || (entry.pageNumber !== undefined ? String(entry.pageNumber) : '');
       this.drawRightPhrase(doc, entry.title, titleRight, y, mediaH, fontSize, isBold, g('#121214'));
+      const target = opts.linkPageOf?.(entry);
+      if (target) {
+        try {
+          (doc as any).link(mLeft, y - fontSize, mRight - mLeft, lineH, { pageNumber: target });
+        } catch {
+          /* a build without link annotations still prints the contents */
+        }
+      }
       if (pageNum) {
         // Dotted leader between the title and the page number.
         const numW = pageNum.length * fontSize * 0.55 + 6;
@@ -1136,11 +1175,11 @@ export class PdfExporter {
         doc.setDrawColor(dotRgb[0], dotRgb[1], dotRgb[2]);
         doc.setLineWidth(0.5);
         try {
-          (doc as any).setLineDashPattern([1, 4], 0);
+          (doc as any).setLineDashPattern(leaderStyle === 'line' ? [] : [1, 4], 0);
         } catch {
           // jsPDF builds without dash support still draw a plain leader.
         }
-        doc.line(leaderLeft, y - fontSize * 0.3, leaderRight, y - fontSize * 0.3);
+        if (leaderStyle !== 'none') doc.line(leaderLeft, y - fontSize * 0.3, leaderRight, y - fontSize * 0.3);
         try {
           (doc as any).setLineDashPattern([], 0);
         } catch {
@@ -3470,9 +3509,29 @@ export class PdfExporter {
       this.renderCoverPageToPdf(doc, cover, geometry, { bleedPt, colorMode: opts.colorMode });
       applyWatermark(cDims.widthPt, cDims.heightPt);
     }
+    // v0.10.64 — TOC options: leader, links to the pages, PDF bookmarks
+    const tocCfg = bookDoc.designSettings?.tocOptions;
+    const bodyStartPdfPage = pdfPageCount + tocPages.length + 1;
+    const unitBodyIndex = new Map<string, number>();
+    if (tocCfg?.links || tocCfg?.bookmarks) {
+      bodyPages.forEach((p, i) => {
+        for (const l of [...p.sourceLines, ...(p.column2Lines ?? []), ...p.rashiLines, ...p.tosafotLines]) {
+          if (l.unitId && !unitBodyIndex.has(l.unitId)) unitBodyIndex.set(l.unitId, i);
+        }
+      });
+    }
+    const pdfPageOfEntry = (e: TocEntry): number | undefined => {
+      const i = e.unitId ? unitBodyIndex.get(e.unitId) : undefined;
+      return i === undefined ? undefined : bodyStartPdfPage + i;
+    };
     for (const entries of tocPages) {
       addPdfPage(mediaW, mediaH);
-      this.renderTocPageToPdf(doc, entries, geometry, { bleedPt, colorMode: opts.colorMode });
+      this.renderTocPageToPdf(doc, entries, geometry, {
+        bleedPt,
+        colorMode: opts.colorMode,
+        leader: tocCfg?.leader,
+        linkPageOf: tocCfg?.links ? pdfPageOfEntry : undefined,
+      });
       applyWatermark(mediaW, mediaH);
     }
 
@@ -3498,6 +3557,10 @@ export class PdfExporter {
       onProgress?.(i + 1, totalPages);
       this.renderPageToPdfNative(doc, pageWithSettings, { bleedPt, colorMode: opts.colorMode });
       applyWatermark(mediaW, mediaH);
+    }
+
+    if (tocCfg?.bookmarks) {
+      this.addPdfBookmarks(doc, tocEntries.length ? tocEntries : buildTocFromBook(bookDoc, bodyPages, 0, { maxLevel: 4 }), pdfPageOfEntry);
     }
 
     this.applyPrintBoxes(doc, bleedPt);

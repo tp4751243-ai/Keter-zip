@@ -7,6 +7,7 @@ import { BOOK_TYPE_LOCKED_SPEC_IDS } from '../engine/settings-tabs';
 import { DesignSettingsEngine } from '../engine/design-settings-engine';
 import { SETTINGS_AREAS as ALL_SETTINGS_AREAS, settingsAreaOf, type SettingsAreaId } from '../engine/settings-areas';
 import { PageVariablesPanel } from './PageVariablesPanel';
+import { TocOptionsPanel } from './TocOptionsPanel';
 import { isSettingsAreaOffered, isSpecItemOffered } from '../engine/settings-visibility';
 
 // v0.10.57 — only the areas and settings the screens still offer
@@ -223,6 +224,7 @@ export const BookSettingsBrowser: React.FC<{
         <p className="text-[var(--ui-text-secondary)] mb-4">{he ? a.descHe : a.descEn}</p>
         <BookDesignQuick area={area} read={id => readSpec(designSettings, id)} apply={changeMany} he={he} />
         {area === 'head' && <PageVariablesPanel designSettings={designSettings} onApply={onApply} he={he} />}
+        {area === 'front' && <TocOptionsPanel designSettings={designSettings} onApply={onApply} he={he} />}
         {[...groups].map(([g, list], gi) => {
           const sorted = [...list].sort((x, y) => Number(!!y.important) - Number(!!x.important));
           return (

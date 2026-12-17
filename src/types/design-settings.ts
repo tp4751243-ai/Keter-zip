@@ -612,6 +612,20 @@ export interface PageElementsDesignSettings {
   runningHeaderOverrides?: Record<string, RunningHeaderPageOverride>;
 }
 
+/** v0.10.64 — what the table of contents lists and how it looks. */
+export interface TocOptions {
+  /** level per paragraph type (0 = not listed); unset types keep the default */
+  roleLevels?: Partial<Record<string, number>>;
+  /** between the title and the page number */
+  leader?: 'dots' | 'line' | 'none';
+  /** the page's printed folio (Hebrew letters) or plain 1 2 3 */
+  numbers?: 'folio' | 'arabic';
+  /** PDF bookmarks (the side panel of a PDF reader) from the headings */
+  bookmarks?: boolean;
+  /** each contents line links to its page in the PDF */
+  links?: boolean;
+}
+
 export interface FolioNumberingSettings {
   /**
    * Layout training T3.3 — geresh / gershayim on Hebrew page numbers.
@@ -1333,6 +1347,8 @@ export interface ProfessionalDesignSettings {
   lineAdjust?: Record<string, number>;
   /** v0.10.64 — running heads from headings and section numbering (engine/page-variables.ts). */
   pageVariables?: import('../engine/page-variables').PageVariableSettings;
+  /** v0.10.64 — table of contents options (engine/toc-engine.ts, PDF export). */
+  tocOptions?: TocOptions;
   /**
    * v0.10.39 — the book's specification values (engine/book-spec.ts): every
    * setting of the user's specification by its variable name

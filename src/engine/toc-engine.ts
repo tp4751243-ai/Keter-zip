@@ -363,6 +363,14 @@ export function buildTocFromBook(
   const maxLevel = opts.maxLevel ?? 3;
   const seen = new Set<string>();
   const entries: TocEntry[] = [];
+  // v0.10.64 — the book's TOC options: a level per paragraph type, numbers
+  const tocOpts = bookDoc.designSettings?.tocOptions;
+  const levelOf = (role: ContentRole | undefined): number | undefined => {
+    if (!role) return undefined;
+    const custom = tocOpts?.roleLevels?.[role];
+    if (typeof custom === 'number') return custom > 0 ? custom : undefined;
+    return TOC_ROLES[role];
+  };
   const excludeFrontMatter =
     bookDoc.designSettings?.pageElements?.folioNumbering?.excludeFrontMatter !== false;
 
@@ -383,9 +391,10 @@ export function buildTocFromBook(
         : String(shiftedPageNumber);
     for (const line of lines) {
       const role = line.role;
-      const level = role ? TOC_ROLES[role] : undefined;
-      if (level === undefined || level > maxLevel) continue;
-      if (role === 'main_title' && !opts.includeBookTitle) continue;
+      const level = levelOf(role);
+      const customLevel = role ? typeof tocOpts?.roleLevels?.[role] === 'number' : false;
+      if (level === undefined || (!customLevel && level > maxLevel)) continue;
+      if (role === 'main_title' && !opts.includeBookTitle && !customLevel) continue;
       const unitId = line.unitId ?? '';
       if (!unitId || seen.has(unitId)) continue;
       seen.add(unitId);
@@ -403,7 +412,7 @@ export function buildTocFromBook(
         title,
         level,
         pageNumber: shiftedPageNumber,
-        folioLabel,
+        folioLabel: tocOpts?.numbers === 'arabic' ? String(shiftedPageNumber) : folioLabel,
         physicalPageNumber,
         unitId,
       });
