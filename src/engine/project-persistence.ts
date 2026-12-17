@@ -54,6 +54,7 @@ export interface PrintVersion {
   snapshot: ProjectSnapshot;
 }
 const RECENT_PROJECTS_KEY = 'keter_recent_projects_v1';
+const RECENT_THUMBS_KEY = 'keter.recentThumbs.v1';
 const LICENSE_KEY = 'keter_commercial_license_v1';
 
 export interface RecentProjectItem {
@@ -1312,6 +1313,32 @@ export class ProjectPersistenceEngine {
   /**
    * Removes a project from the recent projects list
    */
+  /** v0.10.64 — first-page thumbnails of recent books (by title), for Home. */
+  public static getRecentThumbs(): Record<string, string> {
+    try {
+      const raw = localStorage.getItem(RECENT_THUMBS_KEY);
+      const v = raw ? JSON.parse(raw) : {};
+      return v && typeof v === 'object' ? v : {};
+    } catch {
+      return {};
+    }
+  }
+
+  public static saveRecentThumb(title: string, dataUrl: string): Record<string, string> {
+    try {
+      if (!/^data:image\/(jpeg|png);base64,/.test(dataUrl) || dataUrl.length > 200_000) return this.getRecentThumbs();
+      const keep = new Set(this.getRecentProjects().map(p => p.documentTitle));
+      keep.add(title);
+      const all = { ...this.getRecentThumbs(), [title]: dataUrl };
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(all)) if (keep.has(k)) next[k] = v;
+      localStorage.setItem(RECENT_THUMBS_KEY, JSON.stringify(next));
+      return next;
+    } catch {
+      return this.getRecentThumbs();
+    }
+  }
+
   public static removeRecentProject(projectId: string): RecentProjectItem[] {
     try {
       const existing = this.getRecentProjects();

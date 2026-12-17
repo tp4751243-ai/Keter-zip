@@ -228,6 +228,10 @@ function registerTools(server, z, call) {
   const run = async (tool, args) => {
     try {
       const result = await call(tool, args);
+      if (result && typeof result === 'object' && result.__image && typeof result.data === 'string') {
+        const { data, mimeType, __image, ...meta } = result;
+        return { content: [{ type: 'image', data, mimeType: mimeType || 'image/png' }, { type: 'text', text: JSON.stringify(meta) }] };
+      }
       return { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }] };
     } catch (err) {
       return { isError: true, content: [{ type: 'text', text: String((err && err.message) || err) }] };
@@ -297,6 +301,14 @@ function registerTools(server, z, call) {
       inputSchema: { pageNumber: z.number().int().min(1) },
     },
     args => run('get_page', args)
+  );
+  server.registerTool(
+    'render_page',
+    {
+      description: 'A picture of one page of the laid-out book (1-based page number) as the printer draws it, as a PNG. scale 1.5 ≈ 110 dpi (0.5–3).',
+      inputSchema: { pageNumber: z.number().int().min(1), scale: z.number().min(0.5).max(3).optional() },
+    },
+    args => run('render_page', args)
   );
   server.registerTool(
     'get_design_settings',

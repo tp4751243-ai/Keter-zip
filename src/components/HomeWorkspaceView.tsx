@@ -47,6 +47,8 @@ interface HomeWorkspaceViewProps {
   lastAutosaveTimestamp: number | null;
   recoveredFromAutosave: boolean;
   recentProjects: RecentProjectItem[];
+  /** v0.10.64 — first-page thumbnails by book title. */
+  recentThumbs?: Record<string, string>;
   hasAutosaveToRecover?: boolean;
   onRecoverAutosave?: () => void;
   onContinueActiveProject: () => void;
@@ -82,6 +84,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
   lastAutosaveTimestamp,
   recoveredFromAutosave,
   recentProjects,
+  recentThumbs = {},
   hasAutosaveToRecover = false,
   onOpenWelcome,
   onRecoverAutosave,
@@ -419,6 +422,52 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
             </button>
           </div>
         </section>
+
+        {/* v0.10.64 — recent books with a picture of their first page */}
+        {recentProjects.length > 0 && (
+          <section aria-label={t("ספרים אחרונים")} data-testid="home-recent-books">
+            <h2 className="text-sm font-bold text-[var(--ui-text-primary)] mb-3 flex items-center gap-1.5">
+              <Clock className="w-4 h-4 text-[var(--ui-text-muted)]" />
+              {t("ספרים אחרונים")}
+            </h2>
+            <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">
+              {recentProjects.slice(0, 8).map(item => {
+                const thumb = recentThumbs[item.documentTitle];
+                return (
+                  <div key={item.projectId} className="group relative">
+                    <button
+                      type="button"
+                      data-testid="home-recent-book"
+                      onClick={() => onLoadRecentProject(item.snapshot)}
+                      className="w-full text-start"
+                      title={item.documentTitle}
+                    >
+                      <div className="aspect-[2/3] w-full rounded-md border border-[var(--ui-border)] bg-white shadow-sm overflow-hidden flex items-center justify-center group-hover:shadow-md group-hover:border-[var(--ui-accent)] transition">
+                        {thumb ? (
+                          <img src={thumb} alt="" className="w-full h-full object-contain" draggable={false} />
+                        ) : (
+                          <span className="px-2 text-center text-xs font-serif text-neutral-500 leading-snug" dir="rtl">{item.documentTitle}</span>
+                        )}
+                      </div>
+                      <div className="mt-1.5 text-xs font-semibold text-[var(--ui-text-primary)] truncate">{item.documentTitle}</div>
+                      <div className="text-[10px] text-[var(--ui-text-secondary)] truncate tabular-nums">
+                        {formatLayoutLabel(item.layoutType)} · {new Date(item.updatedAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'he-IL')}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveRecentProject(item.projectId)}
+                      className="absolute top-1 end-1 p-1 rounded bg-[var(--ui-surface)]/90 border border-[var(--ui-border)] text-[var(--ui-text-muted)] hover:text-[var(--ui-danger)] opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
+                      title={t("הסר מהרשימה")}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* RULES 2–5: CENTRAL 2-STEP ONBOARDING WIZARD */}
         <section

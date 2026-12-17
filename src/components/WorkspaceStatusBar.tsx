@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -33,6 +33,10 @@ interface WorkspaceStatusBarProps {
   hoveredBlock?: { role?: string; lineCount: number } | null;
   qaScore: number;
   qaIssues: QaIssue[];
+  /** v0.10.64 — paragraphs no page shows (overset text). */
+  oversetUnits?: Array<{ id: string; role: string; text: string }>;
+  /** v0.10.64 — proofing findings in the whole book. */
+  textIssueCount?: number;
   isExportingPdf: boolean;
   exportProgress: { current: number; total: number } | null;
   designRevision: number;
@@ -89,6 +93,8 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
   hoveredBlock,
   qaScore,
   qaIssues,
+  oversetUnits = [],
+  textIssueCount = 0,
   isExportingPdf,
   exportProgress,
   lastAutosaveTimestamp,
@@ -100,6 +106,9 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
 }) => {
   const { t, tf, dir, lang } = useLanguage();
   const criticalCount = qaIssues.filter(i => i.severity === 'critical' && !i.autoFixed).length;
+  const pageWarnings = qaIssues.filter(i => i.severity !== 'info' && !i.autoFixed);
+  const warningCount = pageWarnings.length + (oversetUnits.length ? 1 : 0);
+  const [warningsOpen, setWarningsOpen] = useState(false);
 
   const formattedAutosaveTime = lastAutosaveTimestamp
     ? new Date(lastAutosaveTimestamp).toLocaleTimeString(lang === 'en' ? 'en-US' : 'he-IL', {
@@ -133,7 +142,7 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
             </strong>
             <span className="text-[var(--ui-border-strong)] mx-1.5">·</span>
             <span className="font-mono text-[var(--ui-text-secondary)]">
-              {currentPageIndex + 1}/{totalPages}
+              {tf('עמוד {x} מתוך {n}', { x: String(currentPageIndex + 1), n: String(totalPages) })}
             </span>
           </span>
 
@@ -247,6 +256,77 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
             </span>
           </div>
         )}
+
+        <span aria-hidden="true" className="text-[var(--ui-border-strong)]">
+          ·
+        </span>
+
+        {/* v0.10.64 — overset text and warnings, like a preflight line */}
+        <span
+          data-testid="statusbar-overset"
+          className={`flex items-center gap-1 ${oversetUnits.length ? 'text-[var(--ui-danger,#dc2626)] font-semibold' : ''}`}
+          title={oversetUnits.length ? t('פסקאות שאינן מופיעות באף עמוד') : t('כל הטקסט מופיע בעמודים')}
+        >
+          {oversetUnits.length ? (
+            <>
+              <AlertTriangle className="w-3.5 h-3.5" />
+              {tf('טקסט עודף: {n} פסקאות', { n: String(oversetUnits.length) })}
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ui-success)]" />
+              {t('אין טקסט עודף')}
+            </>
+          )}
+        </span>
+        <div className="relative">
+          <button
+            type="button"
+            data-testid="statusbar-warnings"
+            onClick={() => setWarningsOpen(v => !v)}
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--ui-surface-hover)] ${warningCount ? 'text-[var(--ui-warning)]' : ''}`}
+            title={t('אזהרות בעמוד הנוכחי ובספר')}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            {warningCount === 0 ? t('אין אזהרות') : warningCount === 1 ? t('אזהרה אחת') : tf('{n} אזהרות', { n: String(warningCount) })}
+          </button>
+          {warningsOpen && (
+            <div
+              data-testid="statusbar-warnings-list"
+              className="absolute bottom-full mb-2 end-0 w-80 max-h-72 overflow-y-auto rounded-lg border border-[var(--ui-border)] bg-[var(--ui-panel-bg)] shadow-xl p-3 text-xs space-y-2 z-50"
+            >
+              <div className="font-bold text-[var(--ui-text-primary)]">{t('אזהרות')}</div>
+              {oversetUnits.length > 0 && (
+                <div>
+                  <div className="font-semibold text-[var(--ui-danger,#dc2626)]">{tf('טקסט עודף: {n} פסקאות', { n: String(oversetUnits.length) })}</div>
+                  <ul className="mt-1 space-y-0.5">
+                    {oversetUnits.slice(0, 8).map(u => (
+                      <li key={u.id} className="truncate" dir="rtl">
+                        <span className="text-[var(--ui-text-muted)]">{getSemanticRoleLabel(u.role as SemanticStyleRole, lang)}: </span>
+                        {u.text}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-[var(--ui-text-muted)]">{t('הפסקאות האלה לא נכנסו לאף עמוד. בדקו את סוג הפסקה או את מסגרות הפריסה.')}</p>
+                </div>
+              )}
+              {pageWarnings.length > 0 && (
+                <div>
+                  <div className="font-semibold">{t('בעמוד הנוכחי')}</div>
+                  <ul className="mt-1 space-y-0.5 list-disc ps-4">
+                    {pageWarnings.slice(0, 10).map(i => (
+                      <li key={i.id} className={i.severity === 'critical' ? 'text-[var(--ui-danger,#dc2626)]' : ''}>{t(i.message)}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {textIssueCount > 0 && (
+                <div className="text-[var(--ui-text-secondary)]">{tf('הגהה: {n} ממצאים בספר', { n: String(textIssueCount) })}</div>
+              )}
+              {warningCount === 0 && textIssueCount === 0 && <div className="text-[var(--ui-success)]">{t('הכל תקין')}</div>}
+            </div>
+          )}
+        </div>
 
         <span aria-hidden="true" className="text-[var(--ui-border-strong)]">
           ·

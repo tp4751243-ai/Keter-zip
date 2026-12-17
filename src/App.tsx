@@ -84,6 +84,7 @@ import { FrameToolsToolbar } from './components/FrameToolsToolbar';
 import { StoryEditor } from './components/StoryEditor';
 import { FrameContextMenu, FrameContextMenuState, pageElementAt } from './components/FrameContextMenu';
 import type { SettingsAreaId } from './engine/settings-areas';
+import { findOversetUnits } from './engine/overset';
 import { lineInfoFor } from './engine/line-info';
 import { computeThreadLinks, createFrameBox, FrameToolId, PolygonVariant } from './engine/frame-tools';
 import { ShasQaPanel } from './components/ShasQaPanel';
@@ -1526,6 +1527,36 @@ export default function App() {
     return DocxImporter.validateDocumentIntegrity(contentUnits, ravTextLinks);
   }, [contentUnits, ravTextLinks]);
 
+  // v0.10.64 — a thumbnail of the book's first page for Home's recent books,
+  // drawn a few seconds after the layout settles (never while it changes).
+  const [recentThumbs, setRecentThumbs] = useState<Record<string, string>>(() => ProjectPersistenceEngine.getRecentThumbs());
+  useEffect(() => {
+    if (!syncBody && !asyncBody) return;
+    const page = bookDoc.pages.find(p => p.isTitlePage || p.sourceLines.length > 0 || (p.column2Lines?.length ?? 0) > 0);
+    if (!page || !documentTitle) return;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const canvas = await PdfExporter.renderPageToCanvasAsync(page, 0.45);
+          const url = canvas.toDataURL('image/jpeg', 0.72);
+          setRecentThumbs(ProjectPersistenceEngine.saveRecentThumb(documentTitle, url));
+        } catch {
+          /* a thumbnail is optional */
+        }
+      })();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [bookDoc, documentTitle, syncBody, asyncBody]);
+
+  // v0.10.64 — overset text: paragraphs no page shows (status bar)
+  const oversetUnits = useMemo(() => {
+    try {
+      return findOversetUnits(contentUnits, bookDoc.pages, documentTitle).map(u => ({ id: u.id, role: u.role, text: (u.rawText ?? '').slice(0, 60) }));
+    } catch {
+      return [];
+    }
+  }, [contentUnits, bookDoc.pages, documentTitle]);
+
   const qaReport = useMemo(() => {
     // v0.5.0 (Title Page): a title page has no text to QA — report it
     // clean instead of auditing an empty page.
@@ -2547,6 +2578,16 @@ export default function App() {
           footnotes: lines(page.footnoteLines),
           paragraphIds: [...new Set([page.sourceLines, page.column2Lines, page.rashiLines, page.tosafotLines, page.footnoteLines].flatMap(ls => (ls ?? []).map(l => l.unitId)))],
         };
+      }
+      case 'render_page': {
+        // v0.10.64 — the page as an image, drawn by the print renderer
+        const n = Number(args.pageNumber);
+        const page = Number.isInteger(n) ? displayPages[n - 1] : undefined;
+        if (!page) throw new Error(`No page ${String(args.pageNumber)} (the book has ${displayPages.length})`);
+        const scale = Math.min(3, Math.max(0.5, Number(args.scale) || 1.5));
+        const canvas = await PdfExporter.renderPageToCanvasAsync(page, scale);
+        const dataUrl = canvas.toDataURL('image/png');
+        return { __image: true, mimeType: 'image/png', data: dataUrl.slice(dataUrl.indexOf(',') + 1), pageNumber: n, folio: pageLabel(page), widthPx: canvas.width, heightPx: canvas.height };
       }
       case 'get_design_settings': {
         const section = typeof args.section === 'string' ? args.section : '';
@@ -4380,6 +4421,7 @@ export default function App() {
           lastAutosaveTimestamp={lastAutosaveTimestamp}
           recoveredFromAutosave={recoveredFromAutosave}
           recentProjects={recentProjects}
+          recentThumbs={recentThumbs}
           hasAutosaveToRecover={Boolean(recoveredFromAutosave || lastAutosaveTimestamp)}
           onOpenWelcome={() => setIsWelcomeOpen(true)}
           onRecoverAutosave={handleRecoverAutosave}
@@ -4980,6 +5022,8 @@ export default function App() {
         hoveredBlock={hoveredBlock}
         qaScore={qaReport.qualityScore}
         qaIssues={qaReport.issues}
+        oversetUnits={oversetUnits}
+        textIssueCount={textIssues.length}
         isExportingPdf={isExportingPdf}
         exportProgress={exportProgress}
         designRevision={designSettings.revision}

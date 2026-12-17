@@ -2007,6 +2007,17 @@ export const EN_STRINGS: Record<string, string> = {
 "למשל: תשפ״ז": "e.g. 5787",
 "למשל: באדיבות הספרייה הדיגיטלית": "e.g. Courtesy of the digital library",
 "למשל: ספר קודש": "e.g. Sefer Kodesh",
+"ספרים אחרונים": "Recent books",
+"פסקאות שאינן מופיעות באף עמוד": "Paragraphs that appear on no page",
+"כל הטקסט מופיע בעמודים": "All text appears on the pages",
+"אין טקסט עודף": "No overset text",
+"אזהרות בעמוד הנוכחי ובספר": "Warnings on this page and in the book",
+"אין אזהרות": "No warnings",
+"אזהרה אחת": "1 warning",
+"אזהרות": "Warnings",
+"הפסקאות האלה לא נכנסו לאף עמוד. בדקו את סוג הפסקה או את מסגרות הפריסה.": "These paragraphs did not fit on any page. Check the paragraph type or the layout frames.",
+"בעמוד הנוכחי": "On this page",
+"הכל תקין": "All good",
 "שורות:": "Lines:",
 "שורה פחות — מהדק את הפסקה (Alt+↑)": "One line fewer — tightens the paragraph (Alt+↑)",
 "שורה יותר — מרווח את הפסקה (Alt+↓)": "One line more — loosens the paragraph (Alt+↓)",
@@ -2297,6 +2308,10 @@ export const EN_STRINGS: Record<string, string> = {
  * (names, numbers and file titles are language-neutral at the call site).
  */
 export const EN_STRING_TEMPLATES: Record<string, string> = {
+  "טקסט עודף: {n} פסקאות": "Overset text: {n} paragraphs",
+  "{n} אזהרות": "{n} warnings",
+  "הגהה: {n} ממצאים בספר": "Proofing: {n} findings in the book",
+  "עמוד {x} מתוך {n}": "Page {x} of {n}",
   "גופנים שאינם מותקנים במחשב יודפסו בגופן חלופי ({fallback}): {fonts}": "Fonts not installed on this computer print in the fallback font ({fallback}): {fonts}",
   "גופנים שאינם מותקנים במחשב מוצגים בגופן חלופי ({fallback}): {fonts}": "Fonts not installed on this computer are shown in the fallback font ({fallback}): {fonts}",
   "הגדרת פרויקט עבור {ruleId}": "Project setting for {ruleId}",
