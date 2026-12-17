@@ -338,6 +338,8 @@ export interface ChosenSetup {
   links?: RavTextLink[];
   /** v0.10.44 — what the auto layout laid the book out as (the toast). */
   autoLabel?: { lineHe: string; lineEn: string };
+  /** v0.10.64 — the page size (and bleed) the book starts with. */
+  trim?: { widthMm: number; heightMm: number; bleedMm?: number; id?: string };
 }
 
 /** The chosen setup for one of the 11 start-screen cards. */

@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { BookLayoutType } from '../types/typesetter';
 import { useLanguage } from '../i18n/LanguageContext';
+import { BookSizePicker } from './BookSizePicker';
+import type { BookTrim } from '../engine/book-sizes';
 import { SpreadLayoutStudio } from './SpreadLayoutStudio';
 import {
   HistoricalLayoutSummary,
@@ -268,6 +270,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   // an archetype without a recipe, or a plain base layout. Built from
   // this form's own state and handed to App on submit — nothing is
   // written to localStorage any more.
+  const [trim, setTrim] = useState<BookTrim | null>(null);
   const buildChosenSetup = (): ChosenSetup => {
     if (studioMode === 'custom') {
       // v0.10.43 — the spread studio's setup (boxes of both pages, streams,
@@ -278,13 +281,14 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
       baseLayout: selectedLayout,
       ...(historicalRecipeId ? { recipeId: historicalRecipeId } : {}),
       ...(archetypeId ? { archetypeId } : {}),
+      ...(trim ? { trim } : {}),
     };
   };
 
   useEffect(() => {
     onSetupChange?.(buildChosenSetup(), title, mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedLayout, historicalRecipeId, archetypeId, studioMode, studioSetup, title, mode]);
+  }, [selectedLayout, historicalRecipeId, archetypeId, studioMode, studioSetup, title, mode, trim]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -317,6 +321,11 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
           required
         />
       </div>
+      )}
+
+      {/* v0.10.64 — the book's page size */}
+      {wizardStep !== 1 && studioMode === 'templates' && (
+        <BookSizePicker value={trim} onChange={setTrim} testId={`${testId}-size`} />
       )}
 
       {/* v0.10.34 — ONE book-type list (START_BOOK_OPTIONS, 10 cards,

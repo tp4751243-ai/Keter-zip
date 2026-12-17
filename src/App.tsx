@@ -85,6 +85,7 @@ import { StoryEditor } from './components/StoryEditor';
 import { FrameContextMenu, FrameContextMenuState, pageElementAt } from './components/FrameContextMenu';
 import type { SettingsAreaId } from './engine/settings-areas';
 import { findOversetUnits } from './engine/overset';
+import { applyTrimToSettings } from './engine/book-sizes';
 import { lineInfoFor } from './engine/line-info';
 import { computeThreadLinks, createFrameBox, FrameToolId, PolygonVariant } from './engine/frame-tools';
 import { ShasQaPanel } from './components/ShasQaPanel';
@@ -1938,6 +1939,8 @@ export default function App() {
       // release, then deleting it. No localStorage is read or written
       // anywhere else in the creation flow any more.
       const chosen: ChosenSetup | null = setup ?? migratePendingChosenSetup();
+      // v0.10.64 — the size chosen in the new-book form
+      const withTrim = (st: ProfessionalDesignSettings) => (chosen?.trim ? applyTrimToSettings(st, chosen.trim) : st);
       let pendingCustom = chosen?.customLayout ?? null;
       let pendingArchetype = chosen?.archetypeId ?? null;
       let pendingRecipeId = chosen?.recipeId ?? null;
@@ -2017,7 +2020,7 @@ export default function App() {
         if (chosen?.spec) nextSettings = applySpecValues(nextSettings, chosen.spec).settings;
         // v0.10.43 — each stream's font (the spread studio's typography)
         if (chosen?.roleFonts) nextSettings = applyRoleFonts(nextSettings, chosen.roleFonts);
-        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד מותאמת אישית'));
+        commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד מותאמת אישית'));
       } else if (pendingArchetype) {
         // A Chumash card with Chumash files: the trained Mikraot Gedolot
         // design the files were classified as (the card's own older design
@@ -2028,7 +2031,7 @@ export default function App() {
           ? applyRecipeToSettingsById(decision!.recipeId, baseSettings)
           : applyArchetypeToSettings(pendingArchetype, baseSettings);
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד אוטומטית'));
         if (decision) {
           laidOutAs = decision;
         }
@@ -2042,7 +2045,7 @@ export default function App() {
           seferTypeForRecipe(decision.recipeId, decision.layoutType) === 'chumash';
         let nextSettings = applyRecipeToSettingsById(useTrained ? decision!.recipeId : pendingRecipeId, baseSettings);
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד אוטומטית'));
         if (decision) {
           laidOutAs = decision;
         }
@@ -2059,14 +2062,14 @@ export default function App() {
             ? applyRecipeToSettingsById(decision.recipeId, baseSettings)
             : baseSettings;
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד אוטומטית'));
         if (decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout) {
           laidOutAs = decision;
         }
       } else if (decision) {
         let nextSettings = applyRecipeToSettingsById(decision.recipeId, baseSettings);
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
-        commitDesignSettings(nextSettings, t('הוחלה תבנית עימוד אוטומטית'));
+        commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד אוטומטית'));
         laidOutAs = decision;
       }
 
@@ -2202,6 +2205,12 @@ export default function App() {
       if (chosen?.spec && newSnapshot.designSettings) {
         newSnapshot.designSettings = applySpecValues(newSnapshot.designSettings, chosen.spec).settings;
         newSnapshot.layoutType = newSnapshot.designSettings.layout.layoutType;
+        newSnapshot.geometry = { ...newSnapshot.designSettings.pageLayout.geometry };
+      }
+
+      // v0.10.64 — the size chosen in the new-book form
+      if (chosen?.trim && newSnapshot.designSettings) {
+        newSnapshot.designSettings = applyTrimToSettings(newSnapshot.designSettings, chosen.trim);
         newSnapshot.geometry = { ...newSnapshot.designSettings.pageLayout.geometry };
       }
 
