@@ -132,7 +132,7 @@ export function computeParagraphLineIndents(
 }
 
 import { TEAMIM_FALLBACK_FONT, fontLacksTeamim, wordHasTeamim } from './font-analyzer';
-import { optimalBreaks, applyGlyphStretch } from './line-breaker';
+import { optimalBreaks, applyGlyphStretch, breaksWithLineAdjust, type BreakOptions } from './line-breaker';
 import { stripModernPunctuation, stripDashesOnly, applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah } from './sefer-text-rules';
 
 export class TypesetterEngine {
@@ -602,6 +602,13 @@ export class TypesetterEngine {
       prev = word;
     }
     if (lineFirst) count++;
+    // v0.10.64 — a paragraph the line tool loosened takes its extra lines in the plan too
+    const adj = this.lineAdjustments();
+    if (adj) {
+      unitStartIdx.forEach((_, u) => {
+        if ((adj[u] ?? 0) > 0) count += adj[u];
+      });
+    }
     return count;
   }
 
@@ -614,6 +621,25 @@ export class TypesetterEngine {
   public lineBreaking(): 'optimal' | 'greedy' {
     const m = (this.designSettings as { lineBreaking?: string } | undefined)?.lineBreaking ?? TypesetterEngine.defaultLineBreaking;
     return m === 'greedy' ? 'greedy' : 'optimal';
+  }
+
+  /** v0.10.64 — per-paragraph line adjustments of the line tool (unitId → ±lines). */
+  public lineAdjustments(): Record<string, number> | null {
+    const m = this.designSettings?.lineAdjust;
+    return m && Object.keys(m).length ? m : null;
+  }
+
+  /** v0.10.64 — the most letters may be widened in a justified line (%). */
+  public glyphMaxPct(): number {
+    const v = Number(this.designSettings?.bookSpec?.['linetool.glyphMax']);
+    return Number.isFinite(v) && v >= 0 ? Math.min(6, v) : 2.5;
+  }
+
+  /** How far word spaces may shrink when the line tool tightens a paragraph. */
+  public lineToolShrink(): number {
+    const v = Number(this.designSettings?.bookSpec?.['just.wordSpaceMin']);
+    const min = Number.isFinite(v) && v > 0 ? v : 70;
+    return Math.min(0.5, Math.max(0.2, 1 - min / 100));
   }
 
   /** Book default when a book sets no `lineBreaking` (tests compare both). */
@@ -660,19 +686,33 @@ export class TypesetterEngine {
     };
     // A window (chalon) indent depends on the line count: keep first fit there.
     if (words.some(w => styleFor(w).chalon)) return null;
-    const ends = optimalBreaks(
-      words.map(w => w.width),
-      i => styleFor(words[i]).space,
-      a => {
-        const st = styleFor(words[a]);
-        const firstOfUnit = a === 0 || words[a - 1].unitId !== words[a].unitId || forced.has(a - 1);
-        return firstOfUnit ? st.firstW : st.restW;
-      },
-      forced,
-      words.some(w => w.noBreakAfter)
-        ? { noBreakAfter: new Set(words.flatMap((w, i) => (w.noBreakAfter ? [i] : []))) }
-        : {}
-    );
+    const widths = words.map(w => w.width);
+    const spaceOf = (i: number) => styleFor(words[i]).space;
+    const availOf = (a: number) => {
+      const st = styleFor(words[a]);
+      const firstOfUnit = a === 0 || words[a - 1].unitId !== words[a].unitId || forced.has(a - 1);
+      return firstOfUnit ? st.firstW : st.restW;
+    };
+    const baseOpts: BreakOptions = words.some(w => w.noBreakAfter)
+      ? { noBreakAfter: new Set(words.flatMap((w, i) => (w.noBreakAfter ? [i] : []))) }
+      : {};
+    // v0.10.64 — the line tool: paragraphs the user told to win or lose lines
+    const adjust = this.lineAdjustments();
+    const adjusted: Array<{ first: number; last: number; delta: number; shrink: number }> = [];
+    if (adjust) {
+      const span = new Map<string, { first: number; last: number }>();
+      words.forEach((w, i) => {
+        if (!w.unitId || !adjust[w.unitId]) return;
+        const sp = span.get(w.unitId);
+        if (sp) sp.last = i;
+        else span.set(w.unitId, { first: i, last: i });
+      });
+      const shrink = this.lineToolShrink();
+      span.forEach((sp, u) => adjusted.push({ ...sp, delta: adjust[u], shrink }));
+    }
+    const ends = adjusted.length
+      ? breaksWithLineAdjust(o => optimalBreaks(widths, spaceOf, availOf, forced, o), baseOpts, adjusted)
+      : optimalBreaks(widths, spaceOf, availOf, forced, baseOpts);
     return new Set(ends.filter(e => e < n - 1));
   }
 
@@ -1029,10 +1069,10 @@ export class TypesetterEngine {
         line.descent = c.fontSizePt * 0.24;
         // T10 — glyph stretch (≤ 2.5%) before the spaces open wide.
         if (this.lineBreaking() === 'optimal') {
-          applyGlyphStretch(line, Math.max(1.5, c.fontSizePt * 0.32 * (c.wordSpacingRatio ?? 1)));
+          applyGlyphStretch(line, Math.max(1.5, c.fontSizePt * 0.32 * (c.wordSpacingRatio ?? 1)), this.glyphMaxPct());
         }
       } else if (this.lineBreaking() === 'optimal') {
-        applyGlyphStretch(line, spaceWord.width);
+        applyGlyphStretch(line, spaceWord.width, this.glyphMaxPct());
       }
       return line;
     });

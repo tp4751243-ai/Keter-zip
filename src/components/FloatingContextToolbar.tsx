@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { LineToolControls } from './LineToolControls';
+import type { LineInfo } from '../engine/line-info';
 import {
   Bold,
   AlignRight,
@@ -69,6 +71,8 @@ interface FloatingContextToolbarProps {
   onPullLineToThisPage?: () => void;
   canPushLine?: boolean;
   canPullLine?: boolean;
+  /** v0.10.64 — the line under the selected word (line tool info card). */
+  lineInfo?: LineInfo | null;
   /** v0.10.59 (client item 20) — change the selected paragraph's type. */
   onChangeUnitRole?: (unitId: string, role: ContentUnit['role']) => void;
   /** The book's main body role (main_source or regular_paragraph). */
@@ -108,6 +112,7 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
   canPushLine = false,
   canPullLine = false,
   onChangeUnitRole,
+  lineInfo,
   mainRole = 'main_source',
 }) => {
   const { t, dir, lang } = useLanguage();
@@ -239,6 +244,8 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
               {`"${selectedWordInfo.wordText}"`}
             </span>
           )}
+          <span className="w-px h-4 bg-[var(--ui-border)] mx-1" />
+          <LineToolControls designSettings={designSettings} onUpdateDesignSettings={onUpdateDesignSettings} unitId={selectedUnit.id} info={lineInfo ?? null} />
           </>
         ) : (
         <span className="text-[11px] font-medium text-[var(--ui-text-primary)] max-w-[165px] truncate">

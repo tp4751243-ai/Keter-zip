@@ -1327,6 +1327,11 @@ export interface ProfessionalDesignSettings {
    */
   lineBreaking?: 'optimal' | 'greedy';
   /**
+   * v0.10.64 — the line tool: paragraphs set with more (+) or fewer (−)
+   * lines than their best setting, by unit id.
+   */
+  lineAdjust?: Record<string, number>;
+  /**
    * v0.10.39 — the book's specification values (engine/book-spec.ts): every
    * setting of the user's specification by its variable name
    * ("notes.restart", "special.indexSources" …). Settings the engines already

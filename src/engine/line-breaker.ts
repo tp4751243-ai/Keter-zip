@@ -32,6 +32,10 @@ export interface BreakOptions {
   shrinkRatio?: number;
   /** v0.10.49 — word indices after which a line may not end (a two-word Divine Name). */
   noBreakAfter?: Set<number>;
+  /** v0.10.64 (line tool) — demerits added for a line of words a..b. */
+  lineBias?: (a: number, b: number) => number;
+  /** v0.10.64 (line tool) — shrink ratio of the space before word i (default `shrinkRatio`). */
+  shrinkAt?: (i: number) => number;
 }
 
 /**
@@ -69,7 +73,7 @@ export function optimalBreaks(
         const s = spaceBefore(b);
         L += s;
         stretch += s * stretchRatio;
-        shrink += s * shrinkRatio;
+        shrink += s * (opts.shrinkAt ? opts.shrinkAt(b) : shrinkRatio);
       }
       L += widths[b];
       const last = b === n - 1 || forcedAfter.has(b);
@@ -92,6 +96,7 @@ export function optimalBreaks(
       // a two-word Divine Name stays on one line (unless the words alone overfill it)
       if (!last && opts.noBreakAfter?.has(b)) continue;
       let d = (10 + badness) ** 2;
+      if (opts.lineBias) d += opts.lineBias(a, b);
       // a one-word last line after a longer paragraph (a tail)
       if (last && b === a && a > 0 && !forcedAfter.has(a - 1)) d += tailPenalty;
       if (best[a] + d < best[b + 1]) {
@@ -110,6 +115,9 @@ export function optimalBreaks(
       // A no-break rule left no way through: set the paragraph without it.
       if (opts.noBreakAfter && opts.noBreakAfter.size > 0) {
         return optimalBreaks(widths, spaceBefore, avail, forcedAfter, { ...opts, noBreakAfter: undefined });
+      }
+      if (opts.lineBias || opts.shrinkAt) {
+        return optimalBreaks(widths, spaceBefore, avail, forcedAfter, { ...opts, lineBias: undefined, shrinkAt: undefined });
       }
       // Unreachable (should not happen): fall back to one word per line.
       return widths.map((_, i) => i);
@@ -143,4 +151,72 @@ export function applyGlyphStretch(line: TypesetLine, naturalSpace: number, maxPc
   const spaceCount = Math.max(1, line.words.filter(w => w.isSpace).length);
   const spacesW = line.words.filter(w => w.isSpace).reduce((s, w) => s + w.width, 0);
   line.extraSpacePerWord = Math.max(0, (T - wordsW * f - spacesW) / spaceCount);
+}
+
+
+/**
+ * v0.10.64 — the line tool ("win or lose a line"). For each unit given a
+ * line adjustment k, find breaks where the unit's paragraph takes k lines
+ * more (k > 0) or fewer (k < 0) than its best setting, by adding a per-line
+ * bias λ to the unit's lines and searching λ (Knuth's "looseness", done by
+ * Lagrangian search instead of line-count classes). `unitSpan` gives the
+ * first and last word index of each adjusted unit. When the target cannot
+ * be reached within the limits, the closest reachable count is kept.
+ */
+export function breaksWithLineAdjust(
+  run: (opts: BreakOptions) => number[],
+  base: BreakOptions,
+  units: Array<{ first: number; last: number; delta: number; shrink: number }>
+): number[] {
+  const linesOf = (ends: number[], u: { first: number; last: number }) => {
+    let n = 0;
+    let a = 0;
+    for (const e of ends) {
+      if (a <= u.last && e >= u.first) n++;
+      a = e + 1;
+    }
+    return n;
+  };
+  const lambda = new Map<number, number>();
+  const shrinkAt = (i: number) => {
+    for (const u of units) if (u.delta < 0 && i > u.first && i <= u.last) return u.shrink;
+    return base.shrinkRatio ?? 0.2;
+  };
+  const opts = (): BreakOptions => ({
+    ...base,
+    shrinkAt,
+    lineBias: (a, b) => {
+      let d = 0;
+      units.forEach((u, k) => {
+        const l = lambda.get(k);
+        if (l && a <= u.last && b >= u.first) d += l;
+      });
+      return d;
+    },
+  });
+  let ends = run(opts());
+  units.forEach((u, k) => {
+    if (!u.delta) return;
+    const natural = linesOf(ends, u);
+    const target = Math.max(1, natural + u.delta);
+    let bestEnds = ends;
+    let bestGap = Math.abs(natural - target);
+    let bestLambda = 0;
+    const sign = u.delta < 0 ? 1 : -1; // positive bias = fewer lines
+    for (let p = 2; p <= 9 && bestGap > 0; p += 0.5) {
+      lambda.set(k, sign * 10 ** p);
+      const e = run(opts());
+      const gap = Math.abs(linesOf(e, u) - target);
+      if (gap < bestGap) {
+        bestGap = gap;
+        bestEnds = e;
+        bestLambda = sign * 10 ** p;
+      }
+      if (gap === 0) break;
+    }
+    if (bestLambda) lambda.set(k, bestLambda);
+    else lambda.delete(k);
+    ends = bestEnds;
+  });
+  return ends;
 }

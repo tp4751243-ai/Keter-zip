@@ -84,6 +84,7 @@ import { FrameToolsToolbar } from './components/FrameToolsToolbar';
 import { StoryEditor } from './components/StoryEditor';
 import { FrameContextMenu, FrameContextMenuState, pageElementAt } from './components/FrameContextMenu';
 import type { SettingsAreaId } from './engine/settings-areas';
+import { lineInfoFor } from './engine/line-info';
 import { computeThreadLinks, createFrameBox, FrameToolId, PolygonVariant } from './engine/frame-tools';
 import { ShasQaPanel } from './components/ShasQaPanel';
 import { reorderPageUnits } from './engine/page-operations';
@@ -1487,6 +1488,11 @@ export default function App() {
   // v0.7.0 Part 2 (M3) — text-threading links for the current page.
   const threadLinks = useMemo(() => computeThreadLinks(displayPages, safePageIndex), [displayPages, safePageIndex]);
   const activePage: PageTypesetResult = displayPages[safePageIndex] || displayPages[0];
+  // v0.10.64 — the line under the selected word, for the line tool's info card
+  const selectedLineInfo = useMemo(
+    () => (selectedUnit ? lineInfoFor(activePage, selectedUnit, selectedWordInfo?.unitId === selectedUnit.id ? selectedWordInfo.wordIndex : null, designSettings.lineAdjust) : null),
+    [activePage, selectedUnit, selectedWordInfo, designSettings.lineAdjust]
+  );
   // v0.10.49 — the streams on this page (the design panel's hover / click chips)
   const pageStreamRoles = useMemo(() => {
     const roles = new Set<string>();
@@ -2696,6 +2702,17 @@ export default function App() {
         return;
       }
 
+      // v0.10.64 — line tool: Alt+↑ one line fewer, Alt+↓ one line more
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && selectedUnit && !editingUnitId) {
+        e.preventDefault();
+        const cur = designSettings.lineAdjust?.[selectedUnit.id] ?? 0;
+        const v = Math.max(-5, Math.min(5, cur + (e.key === 'ArrowUp' ? -1 : 1)));
+        const next = { ...(designSettings.lineAdjust ?? {}) };
+        if (v === 0) delete next[selectedUnit.id];
+        else next[selectedUnit.id] = v;
+        handleUpdateDesignSettings({ ...designSettings, lineAdjust: next }, e.key === 'ArrowUp' ? t('כלי השורות: שורה פחות') : t('כלי השורות: שורה יותר'));
+        return;
+      }
       if (e.key === 'PageDown') {
         e.preventDefault();
         setCurrentPageIndex(prev => Math.min(totalPages - 1, prev + 1));
@@ -2718,6 +2735,8 @@ export default function App() {
     selectedUnitId,
     designSettings,
     handleUpdateDesignSettings,
+    editingUnitId,
+    t,
   ]);
 
   const canUndo = useMemo(() => {
@@ -4529,6 +4548,7 @@ export default function App() {
                 availableFonts={availableFonts}
                 selectedUnit={selectedUnit}
                 selectedWordInfo={selectedWordInfo}
+                lineInfo={selectedLineInfo}
                 onClearSelection={() => {
                   setSelectedUnitId(null);
                   setSelectedWordInfo(null);
