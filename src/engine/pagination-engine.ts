@@ -1112,6 +1112,17 @@ export class PaginationEngine {
           isVerso: sideIdx % 2 === 1,
           textLeftPt: mirrorOn && sideIdx % 2 === 0 ? pg.geometry.marginOutside : pg.geometry.marginInside,
         };
+        // v0.10.67 — side glosses sit in the OUTER margin: on a page whose
+        // outer margin is on the left, mirror them there.
+        if (layoutType === 'single_column' && mirrorOn && sideIdx % 2 === 0 && pg.marginLines?.length) {
+          const cw = pg.geometry.pageWidth - pg.geometry.marginInside - pg.geometry.marginOutside;
+          for (const l of pg.marginLines) {
+            if (l.role !== 'side_note' || l.xLeft === undefined || l.xRight === undefined) continue;
+            const [a, b] = [l.xLeft, l.xRight];
+            l.xLeft = -(b - cw);
+            l.xRight = -(a - cw);
+          }
+        }
         // One amud per page: the folio is the amud's own (from its דף heading).
         const fnCfg = designSettings?.pageElements?.folioNumbering;
         const amudIdx = pg.amudKey && talmudFolio ? bodyIndexOfAmud(pg.amudKey, fnCfg?.startDaf ?? 2, fnCfg?.startAmud ?? 'a') : null;
@@ -1194,8 +1205,9 @@ export class PaginationEngine {
             vilnaHeaderFont,
             Math.round(effectiveSourceFontSize * 0.85 * 10) / 10,
             0,
-            // the grey band behind the head needs room of its own above the text
-            designSettings?.pageElements?.headBand ? Math.round(effectiveSourceFontSize * 0.5 + 4) : 0
+            // room between the head and the first line (the prints leave a
+            // clear gap); the grey band behind the head needs more
+            designSettings?.pageElements?.headBand ? Math.round(effectiveSourceFontSize * 0.5 + 4) : Math.round(effectiveSourceFontSize * 0.3 + 1)
           );
         } else if (layoutType === 'mikraot_gedolot' && !talmudFolio) {
           // Layout training T7 — Chumash head: sefer · perek centred,
@@ -1886,7 +1898,13 @@ export class PaginationEngine {
         ? srcPara.leadingPt
         : engine.getShaper().getLineHeight();
 
-    const textUnits = units.filter(u => u.role !== 'footnote');
+    // v0.10.67 — side glosses (the user's one-column prints): a short note
+    // set in the outer margin beside the paragraph it belongs to, instead
+    // of inline. Only when the outer margin has room for a real column.
+    const GLOSS_GAP = 9;
+    const glossW = Math.min(74, geometry.marginOutside - GLOSS_GAP - 8);
+    const glossUnits = glossW >= 40 ? units.filter(u => u.role === 'side_note') : [];
+    const textUnits = units.filter(u => u.role !== 'footnote' && !(glossUnits.length && u.role === 'side_note'));
     const footnoteUnits = units.filter(u => u.role === 'footnote');
 
     const allLines: TypesetLine[] = [];
@@ -2456,6 +2474,10 @@ export class PaginationEngine {
       });
     }
 
+    if (glossUnits.length && pages.length) {
+      PaginationEngine.placeSideGlosses(pages, units, glossUnits, engine, designSettings, contentWidth, contentHeight, glossW, GLOSS_GAP);
+    }
+
     return {
       title,
       layoutType: 'single_column',
@@ -2464,6 +2486,92 @@ export class PaginationEngine {
       geometry,
       autoFixesApplied,
     };
+  }
+
+  /**
+   * v0.10.67 - side glosses in the outer margin. Each gloss belongs to the
+   * paragraph after it in the text (else the one before) and starts level
+   * with that paragraph's first line on its page; glosses never overlap
+   * each other, and what does not fit goes on at the top of the next page.
+   * Lines are placed as if the outer margin were on the right; the folio
+   * pass mirrors them for a page whose outer margin is on the left.
+   */
+  private static placeSideGlosses(
+    pages: PageTypesetResult[],
+    units: ContentUnit[],
+    glossUnits: ContentUnit[],
+    engine: TypesetterEngine,
+    designSettings: ProfessionalDesignSettings | undefined,
+    contentWidth: number,
+    contentHeight: number,
+    glossW: number,
+    gap: number
+  ): void {
+    const style = designSettings?.roleStyles?.side_note;
+    const fs = style?.character?.fontSizePt ?? 8.5;
+    const lead = style?.paragraph?.leadingPt && style.paragraph.leadingPt > 0 ? style.paragraph.leadingPt : fs * 1.3;
+    const sorted = [...units].sort((a, b) => a.order - b.order);
+    const isText = (u: ContentUnit) => u.role !== 'side_note' && u.role !== 'footnote';
+    const anchorOf = (g: ContentUnit): string | undefined => {
+      const i = sorted.findIndex(u => u.id === g.id);
+      const next = sorted.slice(i + 1).find(isText);
+      const prev = sorted.slice(0, i).reverse().find(isText);
+      return (next ?? prev)?.id;
+    };
+    // where each paragraph's first line sits
+    const firstLineAt = new Map<string, { page: number; yTop: number }>();
+    pages.forEach((pg, pi) => {
+      for (const l of pg.sourceLines) {
+        if (l.unitId && !firstLineAt.has(l.unitId)) firstLineAt.set(l.unitId, { page: pi, yTop: l.yBaseline - (l.ascent ?? fs) });
+      }
+    });
+    const xLeft = contentWidth + gap;
+    const xRight = xLeft + glossW;
+    const cursorY = pages.map(() => 0);
+    const align = style?.paragraph?.alignment;
+    const put = (pi: number, lines: TypesetLine[], yStart: number): TypesetLine[] => {
+      const pg = pages[pi];
+      let y = Math.max(yStart, cursorY[pi]);
+      const out: TypesetLine[] = [];
+      let k = 0;
+      for (; k < lines.length; k++) {
+        if (y + lead > contentHeight + 0.5) break;
+        const l = lines[k];
+        const ascent = Math.min(l.ascent ?? fs * 0.8, fs * 0.9);
+        l.yBaseline = y + ascent;
+        l.yTop = y;
+        l.yBottom = y + lead;
+        l.xLeft = xLeft;
+        l.xRight = xRight;
+        l.targetWidth = glossW;
+        l.role = 'side_note';
+        // a narrow gloss reads best centred (the prints); 'right' keeps it flush
+        l.alignment = align === 'right' || align === 'left' ? align : 'center';
+        out.push(l);
+        y += lead;
+      }
+      if (out.length) {
+        cursorY[pi] = y + lead * 0.5;
+        pg.marginLines = [...(pg.marginLines ?? []), ...out];
+      }
+      return lines.slice(k);
+    };
+    const queue = glossUnits
+      .map(g => ({ g, at: firstLineAt.get(anchorOf(g) ?? '') }))
+      .filter((x): x is { g: ContentUnit; at: { page: number; yTop: number } } => !!x.at)
+      .sort((a, b) => a.at.page - b.at.page || a.at.yTop - b.at.yTop);
+    let carry: TypesetLine[] = [];
+    let carryPage = -1;
+    const flush = (upTo: number) => {
+      for (let pi = carryPage + 1; carry.length && pi <= upTo && pi < pages.length; pi++) carry = put(pi, carry, 0);
+    };
+    for (const { g, at } of queue) {
+      if (carry.length && carryPage < at.page) flush(at.page);
+      const lines = engine.typesetContentUnit(g, glossW, lead, false);
+      carry = [...carry, ...put(at.page, lines, Math.max(0, at.yTop))];
+      carryPage = at.page;
+    }
+    flush(pages.length - 1);
   }
 
   /**

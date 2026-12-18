@@ -715,6 +715,7 @@ export const EN_STRINGS: Record<string, string> = {
 "קישוט קטן לפני כל פרק חדש": "A small ornament before each new chapter",
 "שם הפרק בכותרת העליונה": "Chapter name in the running head",
 "פס אפור מאחורי הכותרת העליונה": "Grey band behind the running head",
+"הערות צד בשוליים החיצוניים, ליד הפסקה": "Side notes in the outer margin, beside their paragraph",
 "תכונות הספר": "Book features",
 "כל תכונה של הספר כמחרוזת: רואים, מוסיפים, מסירים ומקלידים — לכל סוג ספר.": "Every feature of the book as a string: see, add, remove and type — for any book type.",
 "כל תכונה של ספר היא מחרוזת קצרה שאפשר להוסיף לכל ספר — גם לפריסה שאינה אחד מסוגי הספרים המוכנים.": "Every feature of a sefer is a short string you can add to any book — also to a layout that is not one of the ready book types.",

@@ -2379,6 +2379,19 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     />
                   </label>
                 ))}
+                <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
+                  <span>{t("הערות צד בשוליים החיצוניים, ליד הפסקה")}</span>
+                  <input
+                    type="checkbox"
+                    data-testid="design-decor-sideGlosses"
+                    checked={designSettings.pageLayout.geometry.marginOutside >= 80}
+                    onChange={e => applyWithHardRuleGuard(
+                      DesignSettingsEngine.updateLayoutSettings(designSettings, { geometry: { marginOutside: e.target.checked ? Math.max(92, designSettings.pageLayout.geometry.marginOutside) : 42 } }, 'user'),
+                      t("הערות צד בשוליים החיצוניים, ליד הפסקה")
+                    )}
+                    className="accent-[var(--ui-accent)]"
+                  />
+                </label>
               </div>
             </div>
 

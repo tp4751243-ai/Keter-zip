@@ -39,6 +39,7 @@ import { DesignSettingsEngine } from '../../src/engine/design-settings-engine';
 import { PaginationEngine } from '../../src/engine/pagination-engine';
 import { PdfExporter } from '../../src/engine/pdf-exporter';
 import { pageDecorations } from '../../src/engine/page-decorations';
+import { textBlockLeft } from '../../src/types/typesetter';
 import { buildTocFromBook } from '../../src/engine/toc-engine';
 import { applyFeatureStrings } from '../../src/engine/feature-strings';
 
@@ -206,10 +207,48 @@ check('the running head sits on a grey band on every page', bands.length === pag
 }), `${bands.length}/${pages2.length}`);
 check('the plain design has no band', allDecos.every(d => !d.headBand));
 
+
+// side glosses (the user's print, 2026-12-18 005627): short notes in the
+// outer margin beside the paragraph they belong to
+const gUnits: ContentUnit[] = [];
+let gn = 0;
+const gAdd = (role: ContentUnit['role'], rawText: string) => gUnits.push({ id: `g${gn}`, role, rawText, styleName: role, order: gn++, hierarchyLevel: 2, language: 'he' } as ContentUnit);
+gAdd('chapter', 'פרק א');
+for (let k = 0; k < 14; k++) {
+  if (k % 2 === 0) gAdd('side_note', ['טבע האדם וחובתו בעולמו', 'שורש העבודה', 'התענוג האמיתי הוא בעולם הבא והכנה אליו'][k % 3]);
+  gAdd('main_source', text(k, 2 + (k % 3)));
+}
+const gSettings = { ...settings, pageLayout: { ...settings.pageLayout, geometry: { ...settings.pageLayout.geometry, marginOutside: 110 } } };
+const gDoc = PaginationEngine.paginateDocument({ title: 'עטרת צבי', layoutType: 'single_column', units: gUnits, geometry: gSettings.pageLayout.geometry, designSettings: gSettings });
+const gPages = (gDoc.pages as PageTypesetResult[]).filter(p => !p.isTitlePage);
+const gLines = gPages.flatMap(p => (p.marginLines ?? []).filter(l => l.role === 'side_note'));
+const gW = gSettings.pageLayout.geometry.pageWidth - gSettings.pageLayout.geometry.marginInside - 110;
+check('side glosses go in the margin, not into the text', gLines.length > 0 && gPages.every(p => !p.sourceLines.some(l => l.role === 'side_note')), `${gLines.length} lines`);
+check('every gloss word is placed', gLines.reduce((a, l) => a + l.words.filter(w => !w.isSpace && w.text.trim()).length, 0) === gUnits.filter(u => u.role === 'side_note').reduce((a, u) => a + u.rawText.split(/\s+/).length, 0));
+check('glosses sit in the OUTER margin (mirrored per page) and inside the paper', gPages.every(p => {
+  const ml = (p.marginLines ?? []).filter(l => l.role === 'side_note');
+  const left = p.geometry.textLeftPt === p.geometry.marginOutside;
+  return ml.every(l => (left ? l.xRight! <= -4 && textBlockLeft(p.geometry) + l.xLeft! >= 4 : l.xLeft! >= gW + 4 && textBlockLeft(p.geometry) + l.xRight! <= p.geometry.pageWidth - 4));
+}));
+check('each gloss starts level with its paragraph', gPages.every(p => {
+  const ml = (p.marginLines ?? []).filter(l => l.role === 'side_note');
+  const firsts = new Map<string, TypesetLine>();
+  for (const l of ml) if (l.unitId && !firsts.has(l.unitId)) firsts.set(l.unitId, l);
+  return [...firsts.values()].every(gl => {
+    const i = gUnits.findIndex(u => u.id === gl.unitId);
+    const para = p.sourceLines.find(l => l.unitId === gUnits[i + 1]?.id);
+    return !para || Math.abs(gl.yTop! - (para.yBaseline - para.ascent)) < 1 || gl.yTop! > para.yBaseline - para.ascent;
+  });
+}));
+check('glosses never overlap each other', gPages.every(p => {
+  const ml = (p.marginLines ?? []).filter(l => l.role === 'side_note').sort((a, b) => a.yTop! - b.yTop!);
+  return ml.every((l, i) => i === 0 || l.yTop! >= ml[i - 1].yBottom! - 0.01);
+}));
 const out = process.argv[2];
 if (out) {
   fs.mkdirSync(out, { recursive: true });
   pages.slice(0, 4).forEach((p, i) => fs.writeFileSync(path.join(out, `oc-${i + 1}.png`), (PdfExporter.renderPageToCanvas(p, 2) as any).toBuffer('image/png')));
+  gPages.slice(0, 2).forEach((p, i) => fs.writeFileSync(path.join(out, `oc3-${i + 1}.png`), (PdfExporter.renderPageToCanvas(p, 2) as any).toBuffer('image/png')));
   pages2.slice(0, 3).forEach((p, i) => fs.writeFileSync(path.join(out, `oc2-${i + 1}.png`), (PdfExporter.renderPageToCanvas(p, 2) as any).toBuffer('image/png')));
   console.log('wrote', out);
 }
