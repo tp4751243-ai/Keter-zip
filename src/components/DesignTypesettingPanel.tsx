@@ -82,6 +82,7 @@ import {
 } from '../i18n/strings';
 import { Hint } from './Hint';
 import { FontDropdown } from './FontDropdown';
+import { FontMarkTuningControls } from './FontMarkTuningControls';
 import { TitlePagePanel } from './TitlePagePanel';
 import { CustomLayoutDesigner } from './CustomLayoutDesigner';
 import { defaultCustomLayoutDesign } from '../engine/custom-layout-engine';
@@ -743,6 +744,11 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   {t('הגופן הזה הוא גופן מהמחשב (נסרק) — מוצג על המסך, אבל לא ניתן להטמיע אותו ב-PDF. העלה את קובץ ה-TTF/OTF שלו במנהל הגופנים, אחרת ייצוא ה-PDF ייכשל.')}
                 </p>
               )}
+              <FontMarkTuningControls
+                fontFamily={charStyle.fontFamily}
+                designSettings={designSettings}
+                onUpdateDesignSettings={onUpdateDesignSettings}
+              />
             </div>
 
             {/* Font Size & Weight */}

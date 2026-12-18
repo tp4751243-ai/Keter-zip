@@ -12,7 +12,9 @@
  * Messages in:  { type: 'fonts', fonts: [{ family, weight, data }] }
  *               { type: 'layout', id, input }
  * Messages out: { type: 'fonts-ready' }
- *               { type: 'done', id, doc, ms } | { type: 'error', id, message }
+ *               { type: 'done', id, doc, ms, reused, timing } | { type: 'error', id, message }
+ *               (reused: indices of pages left out of `doc` — the same as
+ *               in this worker's last flowing layout)
  */
 
 // The engine creates measuring canvases through document.createElement:
@@ -32,11 +34,16 @@ import { PaginationEngine, clearAmudLayoutCache, type PaginationInput } from './
 import type { BookTypesetDocument } from '../types/typesetter';
 import { HarfBuzzShaperEngine } from './harfbuzz-emulator';
 import { clearInkCache } from './ink-clearance';
+import { clearParagraphLineCache, hashString, paragraphLineCacheStats } from './typesetter-core';
+import { pageSignature } from './page-signature';
 
 type InMessage =
   | { type: 'fonts'; fonts: Array<{ family: string; weight?: string; data: ArrayBuffer }> }
   | { type: 'input'; id: number; input: PaginationInput }
-  | { type: 'layout'; id: number; chunk?: number; amudSubset?: string[]; input?: PaginationInput };
+  | { type: 'layout'; id: number; chunk?: number; amudSubset?: string[]; input?: PaginationInput; baseOk?: boolean };
+
+// v0.10.66 — the last flowing layout this worker sent (page signatures)
+let lastFlow: { settingsKey: string; sigs: string[] } | null = null;
 
 // the book of the latest layout request (sent once; shares refer to it)
 let currentInput: { id: number; input: PaginationInput } | null = null;
@@ -54,6 +61,7 @@ const scope = self as unknown as DedicatedWorkerGlobalScope & { fonts: FontFaceS
 function shareGlyphArrays(doc: BookTypesetDocument): void {
   const seen = new Map<string, unknown>();
   for (const pg of doc.pages) {
+    if (!pg) continue;
     for (const ls of [pg.sourceLines, pg.rashiLines, pg.tosafotLines, pg.footnoteLines, pg.tertiaryLines, pg.sideNoteLines, pg.column2Lines, pg.marginLines]) {
       if (!ls) continue;
       for (const l of ls) {
@@ -84,6 +92,8 @@ scope.onmessage = async (e: MessageEvent<InMessage>) => {
     HarfBuzzShaperEngine.clearMetricCache();
     clearInkCache();
     clearAmudLayoutCache();
+    clearParagraphLineCache();
+    lastFlow = null;
     scope.postMessage({ type: 'fonts-ready' });
     return;
   }
@@ -96,9 +106,35 @@ scope.onmessage = async (e: MessageEvent<InMessage>) => {
     try {
       const base = msg.input ?? (currentInput && currentInput.id === msg.id ? currentInput.input : null);
       if (!base) throw new Error('layout worker: no book for this request');
+      paragraphLineCacheStats(true);
       const doc = PaginationEngine.paginateDocument(msg.amudSubset ? { ...base, amudSubset: msg.amudSubset } : base);
-      shareGlyphArrays(doc);
-      scope.postMessage({ type: 'done', id: msg.id, chunk: msg.chunk, doc, ms: Math.round(performance.now() - t0) });
+      const layoutMs = Math.round(performance.now() - t0);
+      const para = paragraphLineCacheStats();
+      // v0.10.66 — a flowing book: send only the pages that changed since
+      // this worker's last layout (the window keeps the others).
+      let out = doc;
+      let reused: number[] = [];
+      if (!msg.amudSubset) {
+        const settingsKey = hashString(JSON.stringify(base.designSettings ?? null, (k, v) => (k === 'updatedAt' ? undefined : v)));
+        const sigs = doc.pages.map(pageSignature);
+        if (lastFlow && lastFlow.settingsKey === settingsKey && msg.baseOk) {
+          const prev = lastFlow.sigs;
+          const pages = doc.pages.map((p, i) => {
+            if (prev[i] === sigs[i]) {
+              reused.push(i);
+              return null as unknown as typeof p;
+            }
+            return p;
+          });
+          out = { ...doc, pages };
+        } else reused = [];
+        lastFlow = { settingsKey, sigs };
+      }
+      shareGlyphArrays(out);
+      scope.postMessage({
+        type: 'done', id: msg.id, chunk: msg.chunk, doc: out, reused, ms: Math.round(performance.now() - t0),
+        timing: { layoutMs, paragraphsReused: para.hits, paragraphsLaidOut: para.misses, pagesSent: doc.pages.length - reused.length, pagesKept: reused.length },
+      });
     } catch (err) {
       scope.postMessage({ type: 'error', id: msg.id, chunk: msg.chunk, message: String((err as Error)?.message ?? err) });
     }

@@ -1368,6 +1368,8 @@ export interface ProfessionalDesignSettings {
    * lines than their best setting, by unit id.
    */
   lineAdjust?: Record<string, number>;
+  /** v0.10.66 — per-font mark positioning: corrections of the reach of nikud and teamim, by font family. */
+  fontMarkTuning?: Record<string, import('../engine/font-mark-profile').FontMarkTuning>;
   /** v0.10.64 — running heads from headings and section numbering (engine/page-variables.ts). */
   pageVariables?: import('../engine/page-variables').PageVariableSettings;
   /** v0.10.64 — side headings: heading types set in the outer margin (engine/side-headings.ts). */

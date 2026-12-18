@@ -664,6 +664,15 @@ export interface ContentUnit {
   docxFootnoteId?: string;
   footnoteAnchorUnitId?: string;
   footnoteAnchorWordIndex?: number;
+  /**
+   * v0.10.66 — page locks: set only on the copy of a paragraph handed to
+   * one stretch of the book between locked pages. The paragraph is broken
+   * into lines as a whole (so its lines are the same as everywhere), then
+   * only lines [layoutSkipLines, layoutKeepLines) are placed — the others
+   * are on a locked page.
+   */
+  layoutSkipLines?: number;
+  layoutKeepLines?: number;
   /** v0.9.8 Phase 2 — exact character offset of the anchor in the parent paragraph. */
   footnoteAnchorCharOffset?: number;
   /** v0.3.0 (Module E): explicit side-by-side parallel group id (source + translation / versions). */
@@ -709,7 +718,24 @@ export interface AnchorLink {
   dibburSource: 'dibbur-node' | 'dibbur-field' | 'source-match' | 'none';
   /** The source text that was actually matched, when known. */
   matchedText?: string;
+  /**
+   * v0.10.66 — the plain answer for the user: 'sure' (no need to look),
+   * 'check' (linked, but worth a look), 'notFound' (no place found).
+   */
+  verdict?: LinkVerdict;
+  /** why a link is 'check' or 'notFound' */
+  verdictReason?: LinkVerdictReason;
 }
+
+export type LinkVerdict = 'sure' | 'check' | 'notFound';
+/**
+ * exact — the opening words as they are; repeated — the same words appear
+ * again close by (it could be either place); behind — found behind the
+ * place the commentary had reached; jump — found far ahead of it;
+ * fuzzy — only similar words; spelling — same words, other spelling;
+ * none — no place found; empty — no opening words to look for.
+ */
+export type LinkVerdictReason = 'exact' | 'repeated' | 'behind' | 'jump' | 'fuzzy' | 'spelling' | 'none' | 'empty';
 
 /**
  * v0.9.8 Phase 3 — LinkingReport: the outcome of one linking run,
@@ -732,6 +758,10 @@ export interface LinkingReport {
   unmatchedCount: number;
   /** The unmatched entries (subset of `links`). */
   unmatched: AnchorLink[];
+  /** v0.10.66 — sure / to check / not found (every link is in exactly one) */
+  sureCount?: number;
+  checkCount?: number;
+  notFoundCount?: number;
   /** Every link produced by the run, in commentary order. */
   links: AnchorLink[];
 }
@@ -963,6 +993,11 @@ export type TypesetResult = PageTypesetResult;
 
 export interface BookTypesetDocument {
   title: string;
+  /**
+   * v0.10.66 — page locks: which body pages are locked (kept as they
+   * were), and locks set aside because their text changed.
+   */
+  lockReport?: { lockedPages: number[]; lockIds?: string[]; broken: Array<{ id: string; reason: 'text-changed' | 'missing' | 'overlap' }> };
   layoutType: BookLayoutType;
   pages: PageTypesetResult[];
   totalPages: number;
@@ -1054,6 +1089,8 @@ export interface ProjectSnapshot {
    * survive save / reload / export instead of living only in App state.
    */
   breakInstructions?: import('../engine/break-instructions').AnchoredBreakInstruction[];
+  /** v0.10.66 — locked pages and "reflow from here" (page-locks.ts) */
+  pageLocks?: import('../engine/page-locks').PageLock[];
   projectMetadata?: {
     projectId: string;
     createdAt: number;

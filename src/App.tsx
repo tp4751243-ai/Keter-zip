@@ -21,6 +21,8 @@ import { DocxImportModal } from './components/DocxImportModal';
 import { ContentEditorModal } from './components/ContentEditorModal';
 import { AiChatPanel, getDesignPatchReference } from './components/AiChatPanel';
 import { SearchReplacePanel } from './components/SearchReplacePanel';
+import { GrammarMarksPanel } from './components/GrammarMarksPanel';
+import { StreamBalancePanel } from './components/StreamBalancePanel';
 import { ProofreadingPanel } from './components/ProofreadingPanel';
 import { QaFixList } from './components/QaFixList';
 import { SuggestionReviewPanel, Suggestion } from './components/SuggestionReviewPanel';
@@ -87,6 +89,7 @@ import type { SettingsAreaId } from './engine/settings-areas';
 import { findOversetUnits } from './engine/overset';
 import { applyTrimToSettings } from './engine/book-sizes';
 import { applyPageVariables } from './engine/page-variables';
+import { makePageLock, locksSupported, type PageLock } from './engine/page-locks';
 import { lineInfoFor } from './engine/line-info';
 import { computeThreadLinks, createFrameBox, FrameToolId, PolygonVariant } from './engine/frame-tools';
 import { ShasQaPanel } from './components/ShasQaPanel';
@@ -144,7 +147,7 @@ import {
   TypesetLine,
 } from './types/typesetter';
 import { PaginationEngine, clearAmudLayoutCache, type PaginationInput } from './engine/pagination-engine';
-import { backgroundLayoutAvailable, layoutInBackground } from './engine/layout-client';
+import { backgroundLayoutAvailable, layoutInBackground, type LayoutTiming } from './engine/layout-client';
 import { DocxImporter } from './engine/docx-importer';
 import { buildBackOfTitlePage, buildTitlePageResult } from './engine/toc-engine';
 import { buildCustomFrontPages, getFrontPages } from './engine/front-pages';
@@ -173,6 +176,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from './i18n/LanguageContext';
 import { clearInkCache } from './engine/ink-clearance';
+import { clearParagraphLineCache, paragraphLineCacheStats } from './engine/typesetter-core';
 import { HarfBuzzShaperEngine } from './engine/harfbuzz-emulator';
 import { desktopBridge, type UpdateInfo } from './engine/desktop-bridge';
 import { UpdateDialog } from './components/UpdateDialog';
@@ -511,6 +515,8 @@ export default function App() {
   // v0.3.0: search / proofing / QA-fix / overview / suggestions / break instructions
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [isProofingOpen, setIsProofingOpen] = useState<boolean>(false);
+  const [isGrammarOpen, setIsGrammarOpen] = useState<boolean>(false);
+  const [isBalanceOpen, setIsBalanceOpen] = useState<boolean>(false);
   const [showQaFixList, setShowQaFixList] = useState<boolean>(false);
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
   // v0.5.0 (integrator — simplification): the secondary tool buttons live
@@ -540,6 +546,8 @@ export default function App() {
   }, []);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [breakInstructions, setBreakInstructions] = useState<AnchoredBreakInstruction[]>([]);
+  // v0.10.66 — locked pages and "reflow from here" (undoable, saved with the book)
+  const [pageLocks, setPageLocks] = useState<PageLock[]>([]);
   const [balanceNonce, setBalanceNonce] = useState<number>(0);
   const [printVersions, setPrintVersions] = useState<PrintVersion[]>(() =>
     ProjectPersistenceEngine.listPrintVersions()
@@ -738,6 +746,7 @@ export default function App() {
       // v0.6.0 (Part B): manual page breaks are snapshot state now — a
       // split is undoable, autosaved and stored in the .keter file.
       breakInstructions,
+      pageLocks,
     }),
     [
       documentTitle,
@@ -754,6 +763,7 @@ export default function App() {
       localOverrides,
       designSettings,
       breakInstructions,
+      pageLocks,
     ]
   );
 
@@ -862,6 +872,7 @@ export default function App() {
     setLocalOverrides(snap.localOverrides ?? []);
     // v0.6.0 (Part B): undo/redo restores manual page breaks too.
     setBreakInstructions(snap.breakInstructions ?? []);
+    setPageLocks(snap.pageLocks ?? []);
     if (snap.designSettings) {
       setDesignSettings({
         ...snap.designSettings,
@@ -903,6 +914,7 @@ export default function App() {
         localOverrides: snapshot.localOverrides ?? [],
         // v0.6.0 (Part B): a saved project's manual page breaks come back.
         breakInstructions: snapshot.breakInstructions ?? [],
+        pageLocks: snapshot.pageLocks ?? [],
         designSettings: restoredDesign,
       };
 
@@ -920,6 +932,7 @@ export default function App() {
       setProjectRules(nextState.projectRules ?? []);
       setLocalOverrides(nextState.localOverrides ?? []);
       setBreakInstructions(nextState.breakInstructions ?? []);
+      setPageLocks(nextState.pageLocks ?? []);
       setDesignSettings(restoredDesign);
       setSelectedUnitId(null);
       setSelectedWordInfo(null);
@@ -1180,6 +1193,7 @@ export default function App() {
       HarfBuzzShaperEngine.clearMetricCache();
       clearInkCache();
       clearAmudLayoutCache();
+      clearParagraphLineCache();
       setFontsVersion(v => v + 1);
     };
     const faces = ['Frank Ruhl Libre', 'Noto Rashi Hebrew', 'Noto Serif Hebrew', 'David Libre'];
@@ -1233,6 +1247,8 @@ export default function App() {
       projectRules,
       localOverrides,
       designSettings,
+      // v0.10.66 — locked pages (flowing books)
+      pageLocks: locksSupported(layoutType) && pageLocks.length ? pageLocks : undefined,
     }),
     // fontsVersion: a font that finished loading changes the measurements
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1253,6 +1269,7 @@ export default function App() {
     localOverrides,
     designSettings,
     fontsVersion,
+    pageLocks,
   ]
   );
 
@@ -1262,10 +1279,22 @@ export default function App() {
   // new layout is ready. Small books lay out at once, as before.
   const useBackgroundLayout =
     backgroundLayoutAvailable() && contentUnits.length > BACKGROUND_LAYOUT_MIN_UNITS && !backgroundLayoutFailed;
-  const syncBody: BookTypesetDocument | null = useMemo(
-    () => (useBackgroundLayout ? null : PaginationEngine.paginateDocument(layoutInput)),
-    [layoutInput, useBackgroundLayout]
-  );
+  // v0.10.66 — the last layout's time, shown in the status bar
+  const [layoutTiming, setLayoutTiming] = useState<LayoutTiming | null>(null);
+  const syncTimingRef = useRef<LayoutTiming | null>(null);
+  const syncBody: BookTypesetDocument | null = useMemo(() => {
+    if (useBackgroundLayout) return null;
+    const t0 = performance.now();
+    paragraphLineCacheStats(true);
+    const d = PaginationEngine.paginateDocument(layoutInput);
+    const ms = Math.round(performance.now() - t0);
+    const st = paragraphLineCacheStats();
+    syncTimingRef.current = { totalMs: ms, layoutMs: ms, paragraphsReused: st.hits, paragraphsLaidOut: st.misses, pagesSent: d.pages.length, pagesKept: 0, workers: 0 };
+    return d;
+  }, [layoutInput, useBackgroundLayout]);
+  useEffect(() => {
+    if (syncBody && syncTimingRef.current) setLayoutTiming(syncTimingRef.current);
+  }, [syncBody]);
   const [asyncBody, setAsyncBody] = useState<BookTypesetDocument | null>(null);
   const [layoutPending, setLayoutPending] = useState(false);
   useEffect(() => {
@@ -1289,9 +1318,10 @@ export default function App() {
           return { ...partial, pages, totalPages: pages.length };
         });
       })
-        .then(({ doc }) => {
+        .then(({ doc, timing }) => {
           if (cancelled) return;
           setAsyncBody(doc);
+          setLayoutTiming(timing);
           setLayoutPending(false);
         })
         .catch(err => {
@@ -1327,7 +1357,7 @@ export default function App() {
     const frontSpecs = getFrontPages(designSettings);
     // v0.10.61 (client item 44) — AI-built indexes, set after the body.
     const aiIndexes = getAiIndexes(designSettings).filter(i => i.entries.length > 0);
-    if (!titleOn && frontSpecs.length === 0 && aiIndexes.length === 0) return body;
+    if (!titleOn && frontSpecs.length === 0 && aiIndexes.length === 0) return { ...body, bodyStart: 0 } as BookTypesetDocument & { bodyStart: number };
     const front: PageTypesetResult[] = [];
     if (titleOn) {
       front.push(buildTitlePageResult(geometry, layoutType, designSettings, documentTitle));
@@ -1383,8 +1413,17 @@ export default function App() {
         pages.push({ ...p, pageIndex: start + i, pageNumber: num, pageNumberHebrew: heb, folioDisplay: heb } as PageTypesetResult);
       });
     }
-    return { ...body, pages, totalPages: pages.length };
+    return { ...body, pages, totalPages: pages.length, bodyStart: n } as BookTypesetDocument & { bodyStart: number };
   }, [syncBody, asyncBody, placeholderBody, geometry, layoutType, designSettings, documentTitle, rulesConfig]);
+  /** v0.10.66 — where the body starts among the pages on screen (after the title / front pages) */
+  const bodyStart = (bookDoc as BookTypesetDocument & { bodyStart?: number }).bodyStart ?? 0;
+  /** v0.10.66 — pages on screen that are locked, and the lock each belongs to */
+  const lockedPageMap = useMemo(() => {
+    const m = new Map<number, string>();
+    const rep = bookDoc.lockReport;
+    rep?.lockedPages.forEach((bi, k) => m.set(bi + bodyStart, rep.lockIds?.[k] ?? ''));
+    return m;
+  }, [bookDoc, bodyStart]);
 
   // v0.3.0: whole-book balancing + anchored break instructions as guarded
   // post-passes over the paginated pages (pagination itself is untouched).
@@ -1397,14 +1436,15 @@ export default function App() {
   // split survives save / reload / PDF / IDML.
   const displayPages: PageTypesetResult[] = useMemo(() => {
     try {
-      const balanced = wholeBookBalancingPass(bookDoc.pages);
+      // v0.10.66 — locked pages are kept exactly as they are
+      const balanced = wholeBookBalancingPass(bookDoc.pages, lockedPageMap.size ? { frozenPages: new Set(lockedPageMap.keys()) } : {});
       const withBreaks = applyBreakInstructions(balanced.pages, breakInstructions, contentUnits);
       // v0.10.64 — running heads from headings, section numbering
       return applyPageVariables(withBreaks.pages, designSettings, contentUnits);
     } catch {
       return bookDoc.pages;
     }
-  }, [bookDoc, breakInstructions, contentUnits, balanceNonce, designSettings]);
+  }, [bookDoc, breakInstructions, contentUnits, balanceNonce, designSettings, lockedPageMap]);
 
   /** The book as shown on screen (post-passes applied) — what exports render. */
   const displayBookDoc: BookTypesetDocument = useMemo(
@@ -3699,6 +3739,68 @@ export default function App() {
     showToast(t('נוסף עמוד חדש'), 'success');
   }, [pageUnitIds, showToast, t]);
 
+  // v0.10.66 — lock a page (kept exactly as it is), unlock it, or reflow
+  // from a page (every page before it is kept as it is).
+  const lockBody = (syncBody ?? asyncBody)?.pages;
+  const handleTogglePageLock = useCallback(
+    (pageIndex: number) => {
+      if (!locksSupported(layoutType)) {
+        showToast(t('נעילת עמודים זמינה בספר בטור אחד או בשני טורים. בספר גמרא כל עמוד שלא השתנה נשאר כמו שהוא.'), 'warning');
+        return;
+      }
+      const lockId = lockedPageMap.get(pageIndex);
+      if (lockId !== undefined) {
+        setPageLocks(prev => prev.filter(l => l.id !== lockId));
+        showToast(t('העמוד שוחרר — הוא יסודר מחדש עם הספר'));
+        return;
+      }
+      const bi = pageIndex - bodyStart;
+      if (!lockBody || bi < 0 || bi >= lockBody.length) {
+        showToast(t('אפשר לנעול רק עמודים של גוף הספר'), 'warning');
+        return;
+      }
+      const lock = makePageLock(lockBody, bi, bi, contentUnits, 'lock');
+      if (!lock) {
+        showToast(t('אין בעמוד הזה טקסט לנעול'), 'warning');
+        return;
+      }
+      setPageLocks(prev => [...prev, lock]);
+      showToast(t('העמוד ננעל — הוא יישאר בדיוק כמו שהוא. טקסט שלפניו שלא ייכנס יעבור לעמוד חדש.'));
+    },
+    [layoutType, lockedPageMap, bodyStart, lockBody, contentUnits, showToast, t]
+  );
+  const handleReflowFromPage = useCallback(
+    (pageIndex: number) => {
+      if (!locksSupported(layoutType)) {
+        showToast(t('נעילת עמודים זמינה בספר בטור אחד או בשני טורים. בספר גמרא כל עמוד שלא השתנה נשאר כמו שהוא.'), 'warning');
+        return;
+      }
+      const bi = pageIndex - bodyStart;
+      if (!lockBody || bi <= 0 || bi >= lockBody.length) {
+        showToast(t('בחרו עמוד של גוף הספר שאינו הראשון'), 'warning');
+        return;
+      }
+      const lock = makePageLock(lockBody, 0, bi - 1, contentUnits, 'reflow');
+      if (!lock) return;
+      // the new lock holds every page before this one (and the locks there)
+      setPageLocks(prev => [...prev.filter(l => l.kind !== 'reflow' && l.firstPage >= bi), lock]);
+      showToast(tf('העמודים 1–{n} נשמרים כמו שהם; הספר מסודר מחדש מעמוד {m} והלאה', { n: String(pageIndex), m: String(pageIndex + 1) }));
+    },
+    [layoutType, bodyStart, lockBody, contentUnits, showToast, t]
+  );
+  // a lock whose text was changed no longer holds: let it go, and say so
+  useEffect(() => {
+    const broken = bookDoc.lockReport?.broken ?? [];
+    if (!broken.length) return;
+    const ids = new Set(broken.map(b => b.id));
+    setPageLocks(prev => (prev.some(l => ids.has(l.id)) ? prev.filter(l => !ids.has(l.id)) : prev));
+    showToast(t('הטקסט בעמוד נעול השתנה — הנעילה שלו בוטלה והעמוד סודר מחדש'), 'warning');
+  }, [bookDoc.lockReport, showToast, t]);
+  const handleUnlockAllPages = useCallback(() => {
+    setPageLocks([]);
+    showToast(t('כל העמודים שוחררו'));
+  }, [showToast, t]);
+
   const handleDeletePage = useCallback((pageIndex: number) => {
     const ids = pageUnitIds(pageIndex);
     if (ids.length === 0) return;
@@ -4361,6 +4463,8 @@ export default function App() {
         onOpenFontScanner={() => setIsFontScannerOpen(true)}
         onOpenRulesModal={() => setIsRulesModalOpen(true)}
         onOpenTests={() => setIsTestPanelOpen(true)}
+        onOpenGrammarMarks={() => setIsGrammarOpen(true)}
+        onOpenStreamBalance={() => setIsBalanceOpen(true)}
         onOpenReport={() => setIsReportModalOpen(true)}
         developerMode={developerMode}
         onToggleDeveloperMode={handleToggleDeveloperMode}
@@ -4554,6 +4658,11 @@ export default function App() {
             onReorderPage={handleReorderPage}
             onInsertPage={handleInsertPage}
             onDeletePage={handleDeletePage}
+            lockedPages={lockedPageMap}
+            onTogglePageLock={handleTogglePageLock}
+            onReflowFromPage={handleReflowFromPage}
+            onUnlockAllPages={pageLocks.length ? handleUnlockAllPages : undefined}
+            brokenLocks={bookDoc.lockReport?.broken.length ?? 0}
           />
 
           {isNavigatorOpen && (
@@ -5054,6 +5163,8 @@ export default function App() {
         onOpenTests={() => setIsTestPanelOpen(true)}
         developerMode={developerMode}
         onToggleAiChat={() => toggleRightDrawer('ai')}
+        layoutTiming={layoutTiming}
+        layoutPending={layoutPending}
         isAiChatOpen={rightDrawerMode === 'ai'}
       />
 
@@ -5065,6 +5176,23 @@ export default function App() {
           onReplaceAll={handleReplaceAll}
           onReplaceOne={handleReplaceOne}
           onClose={() => setIsSearchOpen(false)}
+        />
+      )}
+      {isBalanceOpen && (
+        <StreamBalancePanel
+          pages={displayPages}
+          pageIndex={safePageIndex}
+          lineAdjust={designSettings.lineAdjust}
+          onChangeLineAdjust={(next, label) => handleUpdateDesignSettings({ ...designSettings, lineAdjust: next }, label)}
+          onClose={() => setIsBalanceOpen(false)}
+        />
+      )}
+      {isGrammarOpen && (
+        <GrammarMarksPanel
+          units={contentUnits}
+          selectedUnitId={selectedUnitId}
+          onApply={units => setContentUnits(units)}
+          onClose={() => setIsGrammarOpen(false)}
         />
       )}
       {isProofingOpen && (

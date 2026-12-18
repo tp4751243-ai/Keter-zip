@@ -13,6 +13,8 @@
 
 import { HebrewGlyph, ShapedWord } from '../types/typesetter';
 
+import { markOffsetPt } from './font-mark-profile';
+
 export const HEBREW_MARKS_INFO: Record<
   number,
   { name: string; nameHe: string; type: 'nikud' | 'taam' | 'dagesh' | 'shin_dot' }
@@ -385,27 +387,29 @@ export class HarfBuzzShaperEngine {
         // Combining mark: 0 advance (Zero-Advance Combining Mark Invariant)
         xAdvance = 0;
         if (markInfo) {
+          // v0.10.66 — heights from this font's own mark profile (font-mark-profile)
+          const off = (kind: 'above' | 'below' | 'inside') => markOffsetPt(this.fontFamily, effectiveWeight, this.fontSize, kind) + baselineShiftPt;
           if (markInfo.type === 'dagesh') {
             xOffset = currentBaseGlyphWidth * 0.48;
-            yOffset = -this.fontSize * 0.38 + baselineShiftPt;
+            yOffset = off('inside');
           } else if (markInfo.type === 'shin_dot') {
             xOffset = cp === 0x05c1 ? currentBaseGlyphWidth * 0.85 : currentBaseGlyphWidth * 0.15;
-            yOffset = -this.fontSize * 0.78 + baselineShiftPt;
+            yOffset = off('above');
           } else if (markInfo.type === 'nikud') {
             if (cp === 0x05b9) {
               xOffset = currentBaseGlyphWidth * 0.15;
-              yOffset = -this.fontSize * 0.80 + baselineShiftPt;
+              yOffset = off('above');
             } else {
               xOffset = currentBaseGlyphWidth * 0.45;
-              yOffset = this.fontSize * 0.16 + baselineShiftPt;
+              yOffset = off('below');
             }
           } else if (markInfo.type === 'taam') {
-            if (cp === 0x0591 || cp === 0x0596) {
+            if (cp === 0x0591 || cp === 0x0596 || cp === 0x05a5 || cp === 0x05a3 || cp === 0x05a4 || cp === 0x059b || cp === 0x05a7 || cp === 0x05aa || cp === 0x05a2 || cp === 0x05ad) {
               xOffset = currentBaseGlyphWidth * 0.45;
-              yOffset = this.fontSize * 0.32 + baselineShiftPt;
+              yOffset = off('below');
             } else {
               xOffset = currentBaseGlyphWidth * 0.5;
-              yOffset = -this.fontSize * 0.95 + baselineShiftPt;
+              yOffset = off('above');
             }
           }
         }

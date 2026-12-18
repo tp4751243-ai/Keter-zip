@@ -38,6 +38,8 @@ export interface BookBalancingSettings {
   fixWidowsOrphans?: boolean;
   /** Column balancing on/off. Default true. */
   balanceColumns?: boolean;
+  /** v0.10.66 — page indexes the pass must leave exactly as they are (locked pages) */
+  frozenPages?: ReadonlySet<number>;
 }
 
 export interface BookBalancingReport {
@@ -54,7 +56,7 @@ export interface BookBalancingResult {
   report: BookBalancingReport;
 }
 
-const DEFAULT_SETTINGS: Required<BookBalancingSettings> = {
+const DEFAULT_SETTINGS: Required<Omit<BookBalancingSettings, "frozenPages">> = {
   columnBalanceTolerancePt: 24,
   maxLinesToMovePerPage: 3,
   fixWidowsOrphans: true,
@@ -171,6 +173,7 @@ export function wholeBookBalancingPass(
   // --- 1 & 2. Widows and orphans, page by page ---------------------------
   if (s.fixWidowsOrphans) {
     for (let i = 1; i < working.length; i++) {
+      if (settings.frozenPages?.has(i) || settings.frozenPages?.has(i - 1)) continue;
       const page = working[i];
       const prev = working[i - 1];
       const pageLines = allLinesOf(page);
@@ -245,6 +248,7 @@ export function wholeBookBalancingPass(
   // --- 3. Column balance (two-column pages) -------------------------------
   if (s.balanceColumns) {
     for (let i = 0; i < working.length; i++) {
+      if (settings.frozenPages?.has(i)) continue;
       const page = working[i];
       if (page.layoutType !== 'two_column') continue;
       const col1 = page.sourceLines ?? [];

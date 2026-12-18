@@ -30,6 +30,8 @@ import {
   XCircle,
   RefreshCw,
   LogOut,
+  BookCheck,
+  Scale,
 } from 'lucide-react';
 import { BookLayoutType, ContentUnit, RavTextLink } from '../types/typesetter';
 import { UiLanguage, useLanguage } from '../i18n/LanguageContext';
@@ -73,6 +75,10 @@ interface EditorialStudioHeaderProps {
   onOpenFontScanner: () => void;
   onOpenRulesModal: () => void;
   onOpenTests: () => void;
+  /** v0.10.66 — opens the grammar-marks panel (shva na, kamatz katan). */
+  onOpenGrammarMarks?: () => void;
+  /** v0.10.66 — opens the balance helper (lines per text on the page). */
+  onOpenStreamBalance?: () => void;
   onOpenReport: () => void;
   onOpenWelcome: () => void;
   /** v0.9.8 Phase 1 — Developer Mode. When false (default) the
@@ -155,6 +161,8 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   onOpenFontScanner: _onOpenFontScanner,
   onOpenRulesModal,
   onOpenTests,
+  onOpenGrammarMarks,
+  onOpenStreamBalance,
   onOpenReport,
   onOpenWelcome,
   developerMode = false,
@@ -480,6 +488,33 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                   offered; installed fonts are found automatically. */}
 
               {/* v0.10.57 (client item 12) — "Typesetting rules" is no longer offered here. */}
+
+              {onOpenStreamBalance && (
+                <button
+                  data-testid="menu-stream-balance"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onOpenStreamBalance();
+                  }}
+                  className="w-full px-3 py-1.5 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]"
+                >
+                  <Scale className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
+                  <span>{t("איזון הטקסטים בעמוד (שורות לכל טקסט)")}</span>
+                </button>
+              )}
+              {onOpenGrammarMarks && (
+                <button
+                  data-testid="menu-grammar-marks"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onOpenGrammarMarks();
+                  }}
+                  className="w-full px-3 py-1.5 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]"
+                >
+                  <BookCheck className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
+                  <span>{t("סימני דקדוק בניקוד (שווא נע, קמץ קטן)")}</span>
+                </button>
+              )}
 
               {/* v0.9.8 Phase 1 — Developer Mode OFF hides this whole
                   section (Automated Tests + architecture report). The

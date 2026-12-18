@@ -34,6 +34,21 @@ interface PoolWorker {
   /** id of the layout whose input this worker holds */
   inputId: number;
   busy: boolean;
+  /** v0.10.66 — this worker's last flowing book, whole (pages it leaves out come from here) */
+  lastFlowDoc: BookTypesetDocument | null;
+}
+
+/** v0.10.66 — how long the last layout took and what it re-used (status bar). */
+export interface LayoutTiming {
+  /** the whole request, from the edit to the pages in the window */
+  totalMs: number;
+  /** the layout itself, in the worker(s) */
+  layoutMs: number;
+  paragraphsReused: number;
+  paragraphsLaidOut: number;
+  pagesSent: number;
+  pagesKept: number;
+  workers: number;
 }
 
 let pool: PoolWorker[] = [];
@@ -56,7 +71,7 @@ async function collectFonts(): Promise<FontMsg[]> {
 
 function startWorker(): PoolWorker {
   const w = new LayoutWorker();
-  const pw: PoolWorker = { w, ready: Promise.resolve(), inputId: -1, busy: false };
+  const pw: PoolWorker = { w, ready: Promise.resolve(), inputId: -1, busy: false, lastFlowDoc: null };
   pw.ready = (async () => {
     const fonts = await collectFonts();
     await new Promise<void>((resolve, reject) => {
@@ -102,20 +117,41 @@ function joinShares(docs: BookTypesetDocument[]): BookTypesetDocument {
   return { ...docs[0], pages, totalPages: pages.length };
 }
 
+type WorkerTiming = Omit<LayoutTiming, 'totalMs' | 'workers'>;
+
 /** Send one message and wait for the worker's answer to it. */
-function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number): Promise<BookTypesetDocument> {
+function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number): Promise<{ doc: BookTypesetDocument; timing?: WorkerTiming }> {
+  const flow = !msg.amudSubset;
   return new Promise((resolve, reject) => {
     const onMsg = (e: MessageEvent) => {
       const m = e.data;
       if (m?.id !== id || m?.chunk !== msg.chunk) return;
       pw.w.removeEventListener('message', onMsg);
       pw.busy = false;
-      if (m.type === 'done') resolve(m.doc as BookTypesetDocument);
-      else reject(new Error(m.message));
+      if (m.type !== 'done') {
+        reject(new Error(m.message));
+        return;
+      }
+      let doc = m.doc as BookTypesetDocument;
+      const reused = (m.reused ?? []) as number[];
+      if (reused.length) {
+        // v0.10.66 — pages the worker left out are the same as last time
+        const base = pw.lastFlowDoc;
+        if (!base || reused.some(i => !base.pages[i])) {
+          pw.lastFlowDoc = null;
+          reject(new Error('layout worker: lost the pages to keep'));
+          return;
+        }
+        doc = { ...doc, pages: doc.pages.map((p, i) => p ?? base.pages[i]) };
+      }
+      // every answer becomes the base, also one the app no longer wants
+      // (the worker compares its next layout with this one)
+      if (flow) pw.lastFlowDoc = doc;
+      resolve({ doc, timing: m.timing as WorkerTiming | undefined });
     };
     pw.w.addEventListener('message', onMsg);
     pw.busy = true;
-    pw.w.postMessage(msg);
+    pw.w.postMessage(flow ? { ...msg, baseOk: pw.lastFlowDoc !== null } : msg);
   });
 }
 
@@ -128,7 +164,7 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number): 
 export async function layoutInBackground(
   input: PaginationInput,
   onProgress?: (partial: BookTypesetDocument) => void
-): Promise<{ doc: BookTypesetDocument; ms: number }> {
+): Promise<{ doc: BookTypesetDocument; ms: number; timing: LayoutTiming }> {
   const id = ++nextId;
   const t0 = performance.now();
   const amudim =
@@ -149,9 +185,14 @@ export async function layoutInBackground(
   }
 
   if (!amudim) {
-    const doc = await runOnWorker(workers[0], { type: 'layout', id, chunk: 0 }, id);
+    const { doc, timing } = await runOnWorker(workers[0], { type: 'layout', id, chunk: 0 }, id);
     if (id !== nextId) throw new Error('superseded');
-    return { doc, ms: Math.round(performance.now() - t0) };
+    const ms = Math.round(performance.now() - t0);
+    return {
+      doc,
+      ms,
+      timing: { totalMs: ms, layoutMs: timing?.layoutMs ?? ms, paragraphsReused: timing?.paragraphsReused ?? 0, paragraphsLaidOut: timing?.paragraphsLaidOut ?? 0, pagesSent: timing?.pagesSent ?? doc.pages.length, pagesKept: timing?.pagesKept ?? 0, workers: 1 },
+    };
   }
 
   // Talmud: small consecutive shares (about 3 per worker, at most 8 amudim),
@@ -161,12 +202,17 @@ export async function layoutInBackground(
   const shares: string[][] = [];
   for (let i = 0; i < keys.length; i += per) shares.push(keys.slice(i, i + per));
   const done: Array<BookTypesetDocument | undefined> = new Array(shares.length);
+  const agg = { layoutMs: 0, paragraphsReused: 0, paragraphsLaidOut: 0 };
   let shown = 0;
 
   const runWorker = async (wi: number) => {
     for (let si = wi; si < shares.length; si += size) {
       if (id !== nextId) return; // superseded: send nothing more
-      done[si] = await runOnWorker(workers[wi], { type: 'layout', id, chunk: si, amudSubset: shares[si] }, id);
+      const r = await runOnWorker(workers[wi], { type: 'layout', id, chunk: si, amudSubset: shares[si] }, id);
+      done[si] = r.doc;
+      agg.layoutMs += r.timing?.layoutMs ?? 0;
+      agg.paragraphsReused += r.timing?.paragraphsReused ?? 0;
+      agg.paragraphsLaidOut += r.timing?.paragraphsLaidOut ?? 0;
       if (id !== nextId) return;
       // show every share that is complete from the start of the book
       let k = shown;
@@ -179,5 +225,7 @@ export async function layoutInBackground(
   };
   await Promise.all(workers.map((_, wi) => runWorker(wi)));
   if (id !== nextId) throw new Error('superseded');
-  return { doc: joinShares(done as BookTypesetDocument[]), ms: Math.round(performance.now() - t0) };
+  const doc = joinShares(done as BookTypesetDocument[]);
+  const ms = Math.round(performance.now() - t0);
+  return { doc, ms, timing: { totalMs: ms, ...agg, pagesSent: doc.pages.length, pagesKept: 0, workers: size } };
 }

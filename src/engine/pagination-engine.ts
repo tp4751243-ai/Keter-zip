@@ -17,6 +17,8 @@
 import { applySideHeadings } from './side-headings';
 import { placeHeadingOrnaments, withOrnamentRoom } from './heading-ornaments';
 import { applyNoteNumbering } from './note-numbering';
+import { setFontMarkTuning } from './font-mark-profile';
+import { paginateAroundLocks, type PageLock } from './page-locks';
 import { VILNA_PRINT } from './vilna-fit';
 import { dafHeadingKey } from './chumash-linker';
 import { parseHebrewNumeral } from './hebrew-numerals';
@@ -157,6 +159,11 @@ export interface PaginationInput {
   projectRules?: UserTypesettingRule[];
   localOverrides?: LocalRuleOverride[];
   designSettings?: ProfessionalDesignSettings;
+  /**
+   * v0.10.66 — locked pages and "reflow from here" (one column and two
+   * column books): see page-locks.ts.
+   */
+  pageLocks?: PageLock[];
 }
 
 /**
@@ -374,6 +381,8 @@ export class PaginationEngine {
   public static paginateDocument(input: PaginationInput): BookTypesetDocument {
     // Settings are read-only during layout: memoize style lookups (T13).
     DesignSettingsEngine.beginLayoutStyleCache();
+    // v0.10.66 — each font's own mark corrections (ink clearance, glyph offsets)
+    setFontMarkTuning(input.designSettings?.fontMarkTuning);
     try {
       // v0.10.49 — the book's footnote mark style (off unless set)
       // v0.10.64 — heading ornaments: room made by the heading's spacing
@@ -426,6 +435,33 @@ export class PaginationEngine {
       for (const block of page.peripheralStreams ?? []) fix(block.lines);
     }
     return doc;
+  }
+
+  /**
+   * v0.10.66 — page locks (see page-locks.ts): the book is laid out in
+   * stretches around its locked pages, which are kept as they were. With
+   * no lock that holds, the book is laid out as one stretch, as before.
+   */
+  private static withPageLocks(
+    input: PaginationInput,
+    units: ContentUnit[],
+    layout: (units: ContentUnit[]) => BookTypesetDocument
+  ): BookTypesetDocument {
+    const locks = input.pageLocks;
+    if (!locks?.length) return layout(units);
+    let first: BookTypesetDocument | null = null;
+    const around = paginateAroundLocks(units, locks, us => {
+      const d = layout(us);
+      if (!first) first = d;
+      return d.pages;
+    });
+    if (!around) {
+      const d = layout(units);
+      return { ...d, lockReport: { lockedPages: [], lockIds: [], broken: locks.map(l => ({ id: l.id, reason: 'text-changed' as const })) } };
+    }
+    const base: BookTypesetDocument = first ?? layout([]);
+    for (const p of around.pages) if (!p.designSettings) p.designSettings = input.designSettings;
+    return { ...base, pages: around.pages, totalPages: around.pages.length, lockReport: around.result };
   }
 
   private static paginateDocumentInner(input: PaginationInput): BookTypesetDocument {
@@ -525,18 +561,20 @@ export class PaginationEngine {
     let doc: BookTypesetDocument;
     switch (layoutType) {
       case 'single_column':
-        doc = this.paginateSingleColumn(
-          title,
-          units,
-          geometry,
-          contentWidth,
-          contentHeight,
-          effectiveSourceFontSize,
-          enableOrnaments,
-          userSuppliedOrnaments,
-          userOrnamentRules,
-          rulesConfig,
-          designSettings
+        doc = this.withPageLocks(input, units, us =>
+          this.paginateSingleColumn(
+            title,
+            us,
+            geometry,
+            contentWidth,
+            contentHeight,
+            effectiveSourceFontSize,
+            enableOrnaments,
+            userSuppliedOrnaments,
+            userOrnamentRules,
+            rulesConfig,
+            designSettings
+          )
         );
         break;
       case 'two_column':
@@ -544,14 +582,16 @@ export class PaginationEngine {
         // balanced columns, column boxes). The old line-count pager stays
         // reachable for one release: columns.pager = 'legacy'.
         if ((designSettings?.columns as { pager?: string } | undefined)?.pager !== 'legacy') {
-          doc = paginateProseColumns({
-            title,
-            units,
-            geometry,
-            fontSize: effectiveSourceFontSize,
-            designSettings,
-            rulesConfig,
-          });
+          doc = this.withPageLocks(input, units, us =>
+            paginateProseColumns({
+              title,
+              units: us,
+              geometry,
+              fontSize: effectiveSourceFontSize,
+              designSettings,
+              rulesConfig,
+            })
+          );
           break;
         }
         doc = this.paginateTwoColumn(

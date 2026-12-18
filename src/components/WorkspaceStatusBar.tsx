@@ -8,8 +8,7 @@ import {
   ChevronRight,
   ChevronLeft,
   Minus,
-  Plus,
-} from 'lucide-react';
+  Plus, Timer } from 'lucide-react';
 import { BookLayoutType, PageTypesetResult, QaIssue } from '../types/typesetter';
 import { getSemanticRoleLabel, SemanticStyleRole } from '../types/design-settings';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -53,6 +52,14 @@ interface WorkspaceStatusBarProps {
   developerMode?: boolean;
   onToggleAiChat: () => void;
   isAiChatOpen: boolean;
+  /** v0.10.66 — how long the last layout took and what it re-used */
+  layoutTiming?: { totalMs: number; layoutMs: number; paragraphsReused: number; paragraphsLaidOut: number; pagesSent: number; pagesKept: number; workers: number } | null;
+  layoutPending?: boolean;
+}
+
+/** 840 → "840 ms", 12400 → "12.4 s" */
+function fmtMs(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
 }
 
 const LAYOUT_LABELS_HE: Record<BookLayoutType, string> = {
@@ -103,6 +110,8 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
   developerMode = false,
   onToggleAiChat,
   isAiChatOpen,
+  layoutTiming,
+  layoutPending,
 }) => {
   const { t, tf, dir, lang } = useLanguage();
   const criticalCount = qaIssues.filter(i => i.severity === 'critical' && !i.autoFixed).length;
@@ -261,6 +270,29 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
           ·
         </span>
 
+        {/* v0.10.66 — layout time: the last layout, and what it re-used */}
+        <span
+          data-testid="statusbar-layout-time"
+          className="flex items-center gap-1 font-mono tabular-nums"
+          title={
+            layoutTiming
+              ? tf('סידור הספר: {total} — מתוכם חישוב העמודים {layout}. פסקאות: {reused} נשמרו מהסידור הקודם, {laid} סודרו מחדש. עמודים: {sent} עודכנו, {kept} לא השתנו.', {
+                  total: fmtMs(layoutTiming.totalMs),
+                  layout: fmtMs(layoutTiming.layoutMs),
+                  reused: String(layoutTiming.paragraphsReused),
+                  laid: String(layoutTiming.paragraphsLaidOut),
+                  sent: String(layoutTiming.pagesSent),
+                  kept: String(layoutTiming.pagesKept),
+                })
+              : t('זמן סידור הספר')
+          }
+        >
+          <Timer className="w-3.5 h-3.5" />
+          {layoutPending ? t('מסדר…') : layoutTiming ? tf('סידור {t}', { t: fmtMs(layoutTiming.totalMs) }) : '—'}
+        </span>
+        <span aria-hidden="true" className="text-[var(--ui-border-strong)]">
+          ·
+        </span>
         {/* v0.10.64 — overset text and warnings, like a preflight line */}
         <span
           data-testid="statusbar-overset"

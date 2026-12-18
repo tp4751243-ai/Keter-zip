@@ -81,6 +81,16 @@ jobs:
         run: npx tsx scripts/training/vilna-commentary-test.ts
       - name: Line fill (Gemara and Mikraot Gedolot pages end in full lines)
         run: npx tsx scripts/training/line-fill-test.ts
+      - name: Page locks, reflow and the paragraph cache
+        run: npx tsx scripts/training/page-locks-test.ts
+      - name: Lines per text and ±1 line nudges
+        run: npx tsx scripts/training/stream-balance-test.ts
+      - name: Grammar marks (shva na, dagesh chazak, kamatz katan)
+        run: npx tsx scripts/training/grammar-marks-test.ts
+      - name: Per-font mark positioning in ink clearance
+        run: npx tsx scripts/training/font-mark-profile-test.ts
+      - name: Book-spec typography and line-break rules
+        run: npx tsx scripts/training/spec-rules-test.ts
       - name: Mikraot Gedolot page rules (Devarim 1–2)
         run: npx tsx scripts/training/chumash-harness.ts deuteronomy --no-render --min-score 100
       - name: Brace-tagged prose sefer (Mesilat Yesharim, two columns)

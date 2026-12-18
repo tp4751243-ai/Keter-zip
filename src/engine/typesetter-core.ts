@@ -133,7 +133,67 @@ export function computeParagraphLineIndents(
 
 import { TEAMIM_FALLBACK_FONT, fontLacksTeamim, wordHasTeamim } from './font-analyzer';
 import { optimalBreaks, applyGlyphStretch, breaksWithLineAdjust, type BreakOptions } from './line-breaker';
-import { stripModernPunctuation, stripDashesOnly, applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah } from './sefer-text-rules';
+import { stripModernPunctuation, stripDashesOnly, applyDivineDisplay, divineNoBreakAfter, gemaraKeyPhraseIndices, hagahBrackets, hagahRanges, rebracketHagah, unitLooksLikeHagah, applyTypography, hebrewOrLatin, parseReplacements, applyReplacements, breakRuleNoBreakAfter, specYes } from './sefer-text-rules';
+
+/**
+ * v0.10.66 — laid-out paragraphs kept between layouts (see
+ * typesetContentUnit). Keys hold hashes, not the settings or the text.
+ */
+const PARAGRAPH_CACHE_MAX = 40000;
+const paragraphLineCache = new Map<string, TypesetLine[]>();
+const paragraphCacheStats = { hits: 0, misses: 0 };
+let paragraphCacheEnabled = true;
+const objectHashes = new WeakMap<object, string>();
+/** cyrb53 — a fast 53-bit string hash (base 36) plus the length. */
+export function hashString(str: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + ':' + str.length.toString(36);
+}
+/** A settings object's hash, worked out once per object (settings are read-only during a layout). */
+function objectHash(o: object | undefined): string {
+  if (!o) return '-';
+  let h = objectHashes.get(o);
+  if (h === undefined) {
+    // time stamps say when a setting changed, not what it is
+    h = hashString(JSON.stringify(o, (k, v) => (k === 'updatedAt' || k === 'createdAt' ? undefined : v)));
+    objectHashes.set(o, h);
+  }
+  return h;
+}
+/**
+ * A copy the page layout may change freely: lines and words are new
+ * objects; glyph records are shared (they never change after shaping).
+ */
+function copyLines(lines: TypesetLine[]): TypesetLine[] {
+  return lines.map(l => ({ ...l, words: l.words.map(w => ({ ...w })) }));
+}
+/** Forget laid-out paragraphs (fonts changed: every measurement changes). */
+export function clearParagraphLineCache(): void {
+  paragraphLineCache.clear();
+  paragraphCacheStats.hits = 0;
+  paragraphCacheStats.misses = 0;
+}
+/** For tests and the timing readout: paragraphs reused / laid out since the last reset. */
+export function paragraphLineCacheStats(reset = false): { hits: number; misses: number; size: number } {
+  const out = { ...paragraphCacheStats, size: paragraphLineCache.size };
+  if (reset) {
+    paragraphCacheStats.hits = 0;
+    paragraphCacheStats.misses = 0;
+  }
+  return out;
+}
+/** Tests compare cached and uncached layouts. */
+export function setParagraphLineCacheEnabled(on: boolean): void {
+  paragraphCacheEnabled = on;
+}
 
 export class TypesetterEngine {
   private shaper: HarfBuzzShaperEngine;
@@ -410,16 +470,38 @@ export class TypesetterEngine {
     let noBreakAfter = new Set<number>();
     const isNote = unit.role === 'footnote';
     const isHeading = ['chapter', 'main_title', 'heading', 'subheading', 'siman', 'subtitle'].includes(unit.role);
+    // v0.10.66 — typography (״ ׳ ־ the Hebrew or the Latin way) and automatic replacements
+    const typo = { quotes: hebrewOrLatin(spec['typo.quotes']), geresh: hebrewOrLatin(spec['typo.geresh']), maqaf: hebrewOrLatin(spec['typo.maqaf']) };
+    const replacements = parseReplacements(spec['typo.autoReplace']);
+    if (typo.quotes || typo.geresh || typo.maqaf || replacements.length) {
+      tokens.forEach((t, i) => {
+        let out = replacements.length ? applyReplacements(t, replacements) : t;
+        out = applyTypography(out, typo);
+        if (out !== t) text.set(i, out);
+      });
+    }
     const display = spec['divine.display'];
     if (typeof display === 'string' && display && display !== 'מלא') {
       tokens.forEach((t, i) => {
-        const out = applyDivineDisplay(t, display);
-        if (out !== t) text.set(i, out);
+        const src = text.get(i) ?? t;
+        const out = applyDivineDisplay(src, display);
+        if (out !== src) text.set(i, out);
       });
     }
     const current = tokens.map((t, i) => text.get(i) ?? t);
     if (spec['divine.noBreak'] === true || spec['divine.noBreak'] === 'כן' || spec['divine.noBreak'] === 'true') {
       noBreakAfter = divineNoBreakAfter(current);
+    }
+    // v0.10.66 — line-break rules of the book spec
+    const phrases = typeof spec['break.noBreakList'] === 'string' ? (spec['break.noBreakList'] as string).split(/[\n,;]+/).map(x => x.trim()).filter(Boolean) : [];
+    const breakOpts = {
+      noBreakNumber: specYes(spec['break.noBreakNumber']),
+      noBreakAbbrev: specYes(spec['break.noBreakAbbrev']),
+      noSingleWordLastLine: specYes(spec['break.noSingleWordLastLine']) && !isHeading,
+      phrases,
+    };
+    if (breakOpts.noBreakNumber || breakOpts.noBreakAbbrev || breakOpts.noSingleWordLastLine || phrases.length) {
+      for (const i of breakRuleNoBreakAfter(current, breakOpts)) noBreakAfter.add(i);
     }
     if ((spec['gemara.keyPhrasesBold'] === true || spec['gemara.keyPhrasesBold'] === 'true') && !isNote && !isHeading) {
       for (const i of gemaraKeyPhraseIndices(current)) bold.add(i);
@@ -456,6 +538,74 @@ export class TypesetterEngine {
    * Typesets a single ContentUnit into lines while preserving its TextRuns and Dibbur HaMatchil
    */
   public typesetContentUnit(
+    unit: ContentUnit,
+    targetWidth: number,
+    lineHeight?: number,
+    justify: boolean = true
+  ): TypesetLine[] {
+    // v0.10.66 — re-layout only what changed: a paragraph whose text,
+    // style and width are the same as in the last layout keeps its lines
+    // (shaping and line breaking are most of a layout's time).
+    if (unit.layoutSkipLines !== undefined || unit.layoutKeepLines !== undefined) {
+      // v0.10.66 — page locks: the whole paragraph's lines, then only the
+      // part placed in this stretch of the book
+      const { layoutSkipLines, layoutKeepLines, ...whole } = unit;
+      return this.typesetContentUnit(whole as ContentUnit, targetWidth, lineHeight, justify).slice(layoutSkipLines ?? 0, layoutKeepLines);
+    }
+    const key = paragraphCacheEnabled ? this.paragraphKey(unit, targetWidth, lineHeight, justify) : '';
+    if (key) {
+      const hit = paragraphLineCache.get(key);
+      if (hit) {
+        paragraphLineCache.delete(key);
+        paragraphLineCache.set(key, hit);
+        paragraphCacheStats.hits++;
+        return copyLines(hit);
+      }
+    }
+    // the shaper's font is set per word while shaping: put it back, so the
+    // next paragraph's key (and its lines) never depend on which paragraph
+    // before it was re-used and which was laid out
+    const sh = this.shaper;
+    const saved = [sh.getFontSize(), sh.getFontFamily(), sh.getFontWeight(), sh.getTrackingEm(), sh.getHorizontalScalePercent(), sh.getWordSpacingRatio()] as const;
+    const lines = this.typesetContentUnitUncached(unit, targetWidth, lineHeight, justify);
+    if (sh.getFontSize() !== saved[0]) sh.setFontSize(saved[0]);
+    if (sh.getFontFamily() !== saved[1]) sh.setFontFamily(saved[1]);
+    if (sh.getFontWeight() !== saved[2]) sh.setFontWeight(saved[2]);
+    if (sh.getTrackingEm() !== saved[3]) sh.setTrackingEm(saved[3]);
+    if (sh.getHorizontalScalePercent() !== saved[4]) sh.setHorizontalScalePercent(saved[4]);
+    if (sh.getWordSpacingRatio() !== saved[5]) sh.setWordSpacingRatio(saved[5]);
+    if (key) {
+      paragraphCacheStats.misses++;
+      if (paragraphLineCache.size >= PARAGRAPH_CACHE_MAX) {
+        const oldest = paragraphLineCache.keys().next().value;
+        if (oldest !== undefined) paragraphLineCache.delete(oldest);
+      }
+      paragraphLineCache.set(key, copyLines(lines));
+    }
+    return lines;
+  }
+
+  /** Everything a paragraph's lines depend on, as one key. */
+  private paragraphKey(unit: ContentUnit, targetWidth: number, lineHeight: number | undefined, justify: boolean): string {
+    const s = this.shaper;
+    return [
+      objectHash(this.designSettings),
+      objectHash(this.rulesConfig),
+      this.defaultFontSize,
+      s.getFontSize(),
+      s.getFontFamily(),
+      s.getFontWeight(),
+      s.getTrackingEm(),
+      s.getHorizontalScalePercent(),
+      s.getWordSpacingRatio(),
+      targetWidth,
+      lineHeight ?? '',
+      justify ? 1 : 0,
+      hashString(JSON.stringify(unit)),
+    ].join('|');
+  }
+
+  private typesetContentUnitUncached(
     unit: ContentUnit,
     targetWidth: number,
     lineHeight?: number,
@@ -631,7 +781,9 @@ export class TypesetterEngine {
 
   /** v0.10.64 — the most letters may be widened in a justified line (%). */
   public glyphMaxPct(): number {
-    const v = Number(this.designSettings?.bookSpec?.['linetool.glyphMax']);
+    const spec = this.designSettings?.bookSpec;
+    const raw = spec?.['linetool.glyphMax'] ?? spec?.['just.maxStretch'];
+    const v = raw === undefined || raw === '' ? NaN : Number(raw);
     return Number.isFinite(v) && v >= 0 ? Math.min(6, v) : 2.5;
   }
 

@@ -53,7 +53,7 @@
  * fallback gave, but labelled as unmatched instead of a match.
  */
 
-import type { AnchorLink, ContentRole, ContentUnit, DibburNode, LinkingReport, RavTextLink } from '../types/typesetter';
+import type { AnchorLink, ContentRole, ContentUnit, DibburNode, LinkingReport, LinkVerdict, LinkVerdictReason, RavTextLink } from '../types/typesetter';
 import { normalizeHebrewForMatch, detectDibburFromSource } from './vilna-shas';
 import { stripNikudTaamim, normalizeKtiv } from './hebrew-search';
 import { CONFIDENT_MATCH_THRESHOLD } from './docx-importer';
@@ -205,6 +205,22 @@ export function wordSimilarity(a: string, b: string): number {
 
 /* ── 3. Sliding-window anchor resolution ──────────────────────────── */
 
+/** v0.10.66 — an exact match this far past the commentary's position is worth a look */
+const JUMP_WORDS = 200;
+/** … and so is one whose short opening words come again within this many words */
+const REPEAT_WINDOW_WORDS = 120;
+
+/**
+ * v0.10.66 — the verdict of a link (links made before verdicts existed,
+ * or by the older linker, get one from their confidence).
+ */
+export function linkVerdict(l: AnchorLink, opts: LinkerOptions = {}): LinkVerdict {
+  if (l.verdict) return l.verdict;
+  if (l.method === 'unmatched' || !l.targetMainNodeId) return 'notFound';
+  const o = { ...DEFAULT_LINKER_OPTIONS, ...opts };
+  return l.linkConfidence >= o.highConfidenceThreshold ? 'sure' : 'check';
+}
+
 export interface LinkerOptions {
   /** Words the search may look back behind the cursor. Default 30. */
   lookbackWords?: number;
@@ -342,21 +358,23 @@ export function linkCommentariesToSource(
       dibburText,
       dibburSource,
     };
-    const unmatched = (confidence: number): AnchorLink => ({
+    const unmatched = (confidence: number, reason: LinkVerdictReason = 'none'): AnchorLink => ({
       ...base,
       linkConfidence: confidence,
       method: 'unmatched',
+      verdict: 'notFound',
+      verdictReason: reason,
     });
 
     if (!dibburText) {
-      links.push(unmatched(0));
+      links.push(unmatched(0, 'empty'));
       continue;
     }
     const dibburWords = normalizeHebrewForMatching(dibburText)
       .split(' ')
       .filter(Boolean);
     if (dibburWords.length === 0) {
-      links.push(unmatched(0));
+      links.push(unmatched(0, 'empty'));
       continue;
     }
 
@@ -393,6 +411,13 @@ export function linkCommentariesToSource(
       const target = byId.get(first.unitId);
       const verbatim = !!target && target.rawText.includes(dibburText);
       const end = hit + dibburWords.length;
+      // v0.10.66 — is it certain? The same short opening words again close
+      // by, a place behind the commentary's position, or a long jump
+      // ahead each make it worth a look.
+      let reason: LinkVerdictReason = verbatim ? 'exact' : 'spelling';
+      if (hit < cursor) reason = 'behind';
+      else if (hit - cursor > JUMP_WORDS && cursor > 0) reason = 'jump';
+      else if (dibburWords.length <= 2 && exactAt(end, Math.min(winEnd, end + REPEAT_WINDOW_WORDS)) >= 0) reason = 'repeated';
       // Monotonic: a match inside the lookback buffer must NOT move
       // the cursor backwards — the sugya only advances.
       cursors[key] = Math.max(cursor, end);
@@ -401,8 +426,10 @@ export function linkCommentariesToSource(
         targetMainNodeId: first.unitId,
         targetCharOffset: first.charOffset,
         targetWordIndex: first.wordIndexInUnit,
-        linkConfidence: verbatim ? 1.0 : 0.95,
+        linkConfidence: reason === 'exact' ? 1.0 : reason === 'spelling' ? 0.95 : 0.85,
         method: 'exact',
+        verdict: reason === 'exact' || reason === 'spelling' ? 'sure' : 'check',
+        verdictReason: reason,
         matchedText: target
           ? target.rawText.slice(first.charOffset, first.charOffset + dibburText.length + 8)
           : undefined,
@@ -444,6 +471,8 @@ export function linkCommentariesToSource(
         targetWordIndex: first.wordIndexInUnit,
         linkConfidence: Math.min(0.9, 0.5 + bestScore * 0.4),
         method: 'fuzzy',
+        verdict: 'check',
+        verdictReason: 'fuzzy',
         matchedText: target
           ? target.rawText.slice(first.charOffset, first.charOffset + dibburText.length + 8)
           : undefined,
@@ -481,6 +510,9 @@ export function buildLinkingReport(links: AnchorLink[], opts: LinkerOptions = {}
     unmatchedCount: unmatched.length,
     unmatched,
     links,
+    sureCount: links.filter(l => linkVerdict(l, o) === 'sure').length,
+    checkCount: links.filter(l => linkVerdict(l, o) === 'check').length,
+    notFoundCount: links.filter(l => linkVerdict(l, o) === 'notFound').length,
   };
 }
 
@@ -519,12 +551,42 @@ export function formatLinkingReportSummary(
   const n = (v: number) => v.toLocaleString(locale);
   const word = (count: number, singular: string, plural: string) =>
     count === 1 ? t(singular) : t(plural);
+  // v0.10.66 — the plain verdicts first: sure, to check, not found
+  if (report.sureCount !== undefined) {
+    return (
+      `✓ ${n(report.sureCount)} ${t('בטוחים')} · ` +
+      `? ${n(report.checkCount ?? 0)} ${t('לבדיקה')} · ` +
+      `✗ ${n(report.notFoundCount ?? 0)} ${t('לא נמצאו')}`
+    );
+  }
   return (
     `${n(report.linkedCount)} ${t('ד״ה')} ${word(report.linkedCount, 'קושר', 'קושרו')} · ` +
     `${n(report.highConfidenceCount)} ${t('בוודאות גבוהה')} · ` +
     `${n(report.reviewCount)} ${word(report.reviewCount, 'ממתין לסקירה', 'ממתינים לסקירה')} · ` +
     `${n(report.unmatchedCount)} ${word(report.unmatchedCount, 'לא קושר', 'לא קושרו')}`
   );
+}
+
+/** v0.10.66 — why a link needs a look, in a few words (through t()). */
+export const LINK_REASON_LABELS: Record<LinkVerdictReason, string> = {
+  exact: 'המילים כמו שהן',
+  spelling: 'אותן מילים בכתיב אחר',
+  repeated: 'המילים חוזרות שוב קרוב — אולי במקום השני',
+  behind: 'נמצא לפני המקום שהפירוש הגיע אליו',
+  jump: 'נמצא רחוק קדימה',
+  fuzzy: 'נמצאו רק מילים דומות',
+  none: 'לא נמצא מקום',
+  empty: 'אין דיבור המתחיל לחפש',
+};
+
+/** v0.10.66 — how many links need a look for each reason (for the review list). */
+export function linkReasonCounts(links: AnchorLink[]): Array<{ reason: LinkVerdictReason; count: number }> {
+  const m = new Map<LinkVerdictReason, number>();
+  for (const l of links) {
+    if (linkVerdict(l) === 'sure' || !l.verdictReason) continue;
+    m.set(l.verdictReason, (m.get(l.verdictReason) ?? 0) + 1);
+  }
+  return [...m.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
 }
 
 /* ── 5. DibburNode → AnchorLink, and conversion to RavTextLink ───── */

@@ -294,6 +294,18 @@ const LIVE: Record<string, Binding> = {
   'notes.maxArea': { ...specOnly('notes.maxArea', 'number'), unit: '%' },
   'hagah.mark': { ...specOnly('hagah.mark', 'choice'), choices: ch([['ללא', 'ללא', 'none'], ['סוגריים מרובעים', '[ ] מרובעים', '[ ] square'], ['עיגול', '( ) עגולים', '( ) round'], ['מסולסלים', '{ } מסולסלים', '{ } curly'], ['כוכבית', 'כוכבית *', 'asterisk *']]) },
   'dh.font': specOnly('dh.font', 'font'),
+  // v0.10.66 — wired: typography and line-break rules (typesetter-core textRulesFor)
+  'typo.quotes': { ...specOnly('typo.quotes', 'choice'), choices: ch([['hebrew', '״ (עברי)', '״ (Hebrew)'], ['latin', '" (לועזי)', '" (Latin)']]) },
+  'typo.geresh': { ...specOnly('typo.geresh', 'choice'), choices: ch([['hebrew', '׳ (עברי)', '׳ (Hebrew)'], ['latin', "' (לועזי)", "' (Latin)"]]) },
+  'typo.maqaf': { ...specOnly('typo.maqaf', 'choice'), choices: ch([['hebrew', '־ (עברי)', '־ (Hebrew)'], ['latin', '- (לועזי)', '- (Latin)']]) },
+  'typo.autoReplace': specOnly('typo.autoReplace', 'text'),
+  'break.noBreakNumber': specOnly('break.noBreakNumber', 'boolean'),
+  'break.noBreakAbbrev': specOnly('break.noBreakAbbrev', 'boolean'),
+  'break.noBreakList': specOnly('break.noBreakList', 'text'),
+  'break.noSingleWordLastLine': specOnly('break.noSingleWordLastLine', 'boolean'),
+  // how far word spaces may shrink (typesetter-core lineToolShrink) and how much letters may widen (glyphMaxPct)
+  'just.wordSpaceMin': { ...specOnly('just.wordSpaceMin', 'number'), unit: '%' },
+  'just.maxStretch': { ...specOnly('just.maxStretch', 'number'), unit: '%' },
   'typo.fallbackFont': { type: 'font', status: 'live', read: s => s.bookSpec?.['typo.fallbackFont'] as string | undefined, write: (s, v) => ({ ...s, bookSpec: { ...(s.bookSpec ?? {}), 'typo.fallbackFont': String(v) } }) },
 };
 

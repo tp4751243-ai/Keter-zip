@@ -30,6 +30,7 @@ import { CustomLayoutDesign, ProfessionalDesignSettings } from '../types/design-
 import { DesignSettingsEngine } from './design-settings-engine';
 import { DocxImporter } from './docx-importer';
 import type { AnchoredBreakInstruction } from './break-instructions';
+import type { PageLock } from './page-locks';
 import JSZip from 'jszip';
 
 const AUTOSAVE_KEY = 'keter_autosave_state_v2';
@@ -161,6 +162,8 @@ export interface UndoRedoSnapshotState {
    * lost on reload — and never reached exports).
    */
   breakInstructions?: AnchoredBreakInstruction[];
+  /** v0.10.66 — locked pages and "reflow from here" (page-locks.ts) */
+  pageLocks?: PageLock[];
   projectMetadata?: {
     projectId: string;
     createdAt: number;
@@ -238,6 +241,7 @@ export class UndoRedoHistoryManager {
       localOverrides: s.localOverrides ?? [],
       // v0.6.0 (Part B): a split changes the dirty state too.
       breakInstructions: s.breakInstructions ?? [],
+      pageLocks: (s.pageLocks ?? []).map(l => l.id),
       designSettings: s.designSettings
         ? {
             layoutType: s.designSettings.layoutType,
@@ -290,6 +294,7 @@ export class UndoRedoHistoryManager {
       breakInstructions: state.breakInstructions
         ? JSON.parse(JSON.stringify(state.breakInstructions))
         : [],
+      pageLocks: state.pageLocks?.length ? JSON.parse(JSON.stringify(state.pageLocks)) : undefined,
       designSettings: state.designSettings
         ? JSON.parse(JSON.stringify(state.designSettings))
         : undefined,
@@ -377,6 +382,7 @@ export class UndoRedoHistoryManager {
       breakInstructions: Array.isArray(snapshot.breakInstructions)
         ? JSON.parse(JSON.stringify(snapshot.breakInstructions))
         : [],
+      pageLocks: Array.isArray(snapshot.pageLocks) ? JSON.parse(JSON.stringify(snapshot.pageLocks)) : [],
       designSettings: restoredDesign,
       projectMetadata: snapshot.projectMetadata
         ? JSON.parse(JSON.stringify(snapshot.projectMetadata))

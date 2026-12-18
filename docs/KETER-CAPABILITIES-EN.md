@@ -846,16 +846,16 @@ Letters, alignment, indent and chalon, line breaking, nikud, dibbur hamatchil.
 | Break after maqaf | `spec:break.afterMaqaf` | `break.afterMaqaf(…)` | saved with the book, not used in the layout yet · sheet row 86 |
 | Break after slash | `spec:break.afterSlash` | `break.afterSlash(…)` | saved with the book, not used in the layout yet · sheet row 87 |
 | Never break inside a Divine Name | `spec:break.noBreakDivineName` | `break.noBreakDivineName(…)` | saved with the book, not used in the layout yet · sheet row 88 |
-| Never break inside an abbreviation | `spec:break.noBreakAbbrev` | `break.noBreakAbbrev(…)` | saved with the book, not used in the layout yet · sheet row 89 |
-| Never break between a number and its word | `spec:break.noBreakNumber` | `break.noBreakNumber(…)` | saved with the book, not used in the layout yet · sheet row 90 |
-| Phrases that must not be split | `spec:break.noBreakList` | `break.noBreakList(…)` | saved with the book, not used in the layout yet · sheet row 91 |
+| Never break inside an abbreviation | `spec:break.noBreakAbbrev` | `break.noBreakAbbrev(…)` | used by the layout · sheet row 89 |
+| Never break between a number and its word | `spec:break.noBreakNumber` | `break.noBreakNumber(…)` | used by the layout · sheet row 90 |
+| Phrases that must not be split | `spec:break.noBreakList` | `break.noBreakList(…)` | used by the layout · sheet row 91 |
 | Minimum last-line length | `spec:break.minLastLine` | `break.minLastLine(…)` | saved with the book, not used in the layout yet · % · sheet row 92 |
-| No single word on a last line | `spec:break.noSingleWordLastLine` | `break.noSingleWordLastLine(…)` | saved with the book, not used in the layout yet · sheet row 93 |
+| No single word on a last line | `spec:break.noSingleWordLastLine` | `break.noSingleWordLastLine(…)` | used by the layout · sheet row 93 |
 | Warn on the same word starting lines | `spec:break.stackedWordsWarning` | `break.stackedWordsWarning(…)` | saved with the book, not used in the layout yet · sheet row 94 |
-| Quotation marks | `spec:typo.quotes` | `typo.quotes(…)` | saved with the book, not used in the layout yet · ״ (Hebrew) / Latin · sheet row 167 |
-| Geresh | `spec:typo.geresh` | `typo.geresh(…)` | saved with the book, not used in the layout yet · ׳ (Hebrew) / Latin · sheet row 168 |
-| Maqaf | `spec:typo.maqaf` | `typo.maqaf(…)` | saved with the book, not used in the layout yet · Hebrew ־ / Latin · sheet row 169 |
-| Automatic replacements | `spec:typo.autoReplace` | `typo.autoReplace(…)` | saved with the book, not used in the layout yet · sheet row 170 |
+| Quotation marks | `spec:typo.quotes` | `typo.quotes(…)` | used by the layout · ״ (Hebrew) / " (Latin) · sheet row 167 |
+| Geresh | `spec:typo.geresh` | `typo.geresh(…)` | used by the layout · ׳ (Hebrew) / ' (Latin) · sheet row 168 |
+| Maqaf | `spec:typo.maqaf` | `typo.maqaf(…)` | used by the layout · ־ (Hebrew) / - (Latin) · sheet row 169 |
+| Automatic replacements | `spec:typo.autoReplace` | `typo.autoReplace(…)` | used by the layout · sheet row 170 |
 | Mirrored brackets | `spec:typo.mirrorBrackets` | `typo.mirrorBrackets(…)` | saved with the book, not used in the layout yet · automatic / manual · sheet row 173 |
 | Fallback font for Latin and digits | `spec:typo.fallbackFont` | `typo.fallbackFont(…)` | used by the layout · sheet row 174 |
 | Dibbur font | `spec:dh.font` | `dh.font(…)` | used by the layout · sheet row 257 |
@@ -904,14 +904,14 @@ Line spacing, space between paragraphs, words and letters, line fill-up.
 | Extra line spacing when there is nikud | `spec:marks.extraLeading` | `marks.extraLeading(…)` | saved with the book, not used in the layout yet · sheet row 43 |
 | Space before paragraph | `spec:para.spaceBefore` | `para.spaceBefore(…)` | used by the layout · pt · sheet row 54 |
 | Space after paragraph | `spec:para.spaceAfter` | `para.spaceAfter(…)` | used by the layout · pt · sheet row 55 |
-| Word spacing: minimum | `spec:just.wordSpaceMin` | `just.wordSpaceMin(…)` | saved with the book, not used in the layout yet · % · sheet row 69 |
+| Word spacing: minimum | `spec:just.wordSpaceMin` | `just.wordSpaceMin(…)` | used by the layout · % · sheet row 69 |
 | Word spacing: desired | `spec:just.wordSpaceDesired` | `just.wordSpaceDesired(…)` | saved with the book, not used in the layout yet · % · sheet row 70 |
 | Word spacing: maximum | `spec:just.wordSpaceMax` | `just.wordSpaceMax(…)` | used by the layout · % · sheet row 71 |
 | Letter spacing: minimum | `spec:just.letterSpaceMin` | `just.letterSpaceMin(…)` | saved with the book, not used in the layout yet · % · sheet row 72 |
 | Letter spacing: desired | `spec:just.letterSpaceDesired` | `just.letterSpaceDesired(…)` | saved with the book, not used in the layout yet · % · sheet row 73 |
 | Letter spacing: maximum | `spec:just.letterSpaceMax` | `just.letterSpaceMax(…)` | saved with the book, not used in the layout yet · % · sheet row 74 |
 | Letters that may be stretched | `spec:just.stretchLetters` | `just.stretchLetters(…)` | saved with the book, not used in the layout yet · sheet row 78 |
-| Maximum stretch of a letter | `spec:just.maxStretch` | `just.maxStretch(…)` | saved with the book, not used in the layout yet · % · sheet row 79 |
+| Maximum stretch of a letter | `spec:just.maxStretch` | `just.maxStretch(…)` | used by the layout · % · sheet row 79 |
 | Stretched letters per line | `spec:just.maxStretchPerLine` | `just.maxStretchPerLine(…)` | saved with the book, not used in the layout yet · sheet row 80 |
 | Where to stretch | `spec:just.stretchPosition` | `just.stretchPosition(…)` | saved with the book, not used in the layout yet · line end / last word / anywhere · sheet row 81 |
 | Order of justification methods | `spec:just.priority` | `just.priority(…)` | saved with the book, not used in the layout yet · sheet row 82 |

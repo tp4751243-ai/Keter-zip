@@ -238,3 +238,96 @@ export function stripDashesOnly(token: string): string {
   const t = token.replace(/[–—]/g, '').replace(/^-+|-+$/g, '');
   return /[^\s.,:;׃]/.test(t) ? t : t.replace(/[^.,:;׃]/g, '');
 }
+
+// ── v0.10.66 — typography and line-break rules from the book spec ────────
+
+const HEB = /[\u05D0-\u05EA]/;
+
+/** Read a yes/no spec value. */
+export const specYes = (v: unknown) => v === true || v === 'true' || v === 'כן';
+
+/**
+ * Quotation marks, geresh and maqaf written the Hebrew way (״ ׳ ־) or the
+ * Latin way (" ' -). Only marks touching a Hebrew letter are changed, so
+ * Latin text and numbers stay as they are.
+ */
+export function applyTypography(
+  token: string,
+  opts: { quotes?: 'hebrew' | 'latin'; geresh?: 'hebrew' | 'latin'; maqaf?: 'hebrew' | 'latin' }
+): string {
+  if (!HEB.test(token)) return token;
+  let t = token;
+  if (opts.quotes === 'hebrew') t = t.replace(/(?<=[\u05D0-\u05EA][\u0591-\u05C7]*)["\u201C\u201D](?=[\u05D0-\u05EA])/g, '\u05F4');
+  else if (opts.quotes === 'latin') t = t.replace(/\u05F4/g, '"');
+  if (opts.geresh === 'hebrew') t = t.replace(/(?<=[\u05D0-\u05EA][\u0591-\u05C7]*)['\u2019](?![\u05D0-\u05EA]{2})/g, '\u05F3');
+  else if (opts.geresh === 'latin') t = t.replace(/\u05F3/g, "'");
+  if (opts.maqaf === 'hebrew') t = t.replace(/(?<=[\u05D0-\u05EA][\u0591-\u05C7]*)-(?=[\u05D0-\u05EA])/g, '\u05BE');
+  else if (opts.maqaf === 'latin') t = t.replace(/\u05BE/g, '-');
+  return t;
+}
+
+/** Spec choice → 'hebrew' / 'latin' (accepts the sheet's own wording). */
+export function hebrewOrLatin(v: unknown): 'hebrew' | 'latin' | undefined {
+  if (typeof v !== 'string' || !v) return undefined;
+  if (v === 'hebrew' || v.includes('עברי')) return 'hebrew';
+  if (v === 'latin' || v.includes('לועזי')) return 'latin';
+  return undefined;
+}
+
+/**
+ * Automatic replacements: one rule per line (or separated by ;), written
+ * `from=to` or `from → to`. Whole tokens are compared; a rule may also
+ * replace inside a token when `from` has no letters (a sign).
+ */
+export function parseReplacements(v: unknown): Array<[string, string]> {
+  if (typeof v !== 'string' || !v.trim()) return [];
+  return v
+    .split(/[\n;]+/)
+    .map(r => r.split(/\s*(?:=|→|->)\s*/))
+    .filter(p => p.length === 2 && p[0].trim() !== '')
+    .map(p => [p[0].trim(), p[1].trim()] as [string, string]);
+}
+
+export function applyReplacements(token: string, rules: Array<[string, string]>): string {
+  let t = token;
+  for (const [from, to] of rules) {
+    if (t === from) return to;
+    if (!/[\p{L}\p{N}]/u.test(from) && t.includes(from)) t = t.split(from).join(to);
+  }
+  return t;
+}
+
+const NUMBER_LABELS = new Set(['סימן', 'סעיף', 'פרק', 'דף', 'עמוד', 'פסוק', 'משנה', 'הלכה', 'סי׳', 'ס״ק', 'סק״', 'סע׳', 'עמ׳', 'פ׳']);
+const isNumberToken = (t: string) => /^[(\[]?\d+[.,:)\]]?$/.test(t) || /^[(\[]?[\u05D0-\u05EA]{1,3}[׳״'"][\u05D0-\u05EA]?[.,:)\]]?$/.test(t);
+
+/**
+ * Line-break rules: where the line may NOT break (after token i).
+ *  - noBreakNumber: between a number and the word after it (3 ימים), and
+ *    between a label and its number (סימן ט״ו);
+ *  - noBreakAbbrev: after a one- or two-letter abbreviation (ר׳ יוחנן);
+ *  - phrases: multi-word phrases kept on one line;
+ *  - noSingleWordLastLine: the last two words of the paragraph stay together.
+ */
+export function breakRuleNoBreakAfter(
+  tokens: string[],
+  opts: { noBreakNumber?: boolean; noBreakAbbrev?: boolean; phrases?: string[]; noSingleWordLastLine?: boolean }
+): Set<number> {
+  const out = new Set<number>();
+  const base = tokens.map(t => baseLetters(t).replace(/[.,:;׃()[\]]/g, ''));
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    if (opts.noBreakNumber) {
+      if (/^\d+[.,]?$/.test(tokens[i])) out.add(i);
+      if ((NUMBER_LABELS.has(base[i]) || NUMBER_LABELS.has(base[i].replace(/^[ובכלמשה]{1,2}/, ''))) && isNumberToken(tokens[i + 1])) out.add(i);
+    }
+    if (opts.noBreakAbbrev && /^[\u05D0-\u05EA]{1,2}[׳']$/.test(base[i])) out.add(i);
+  }
+  for (const ph of opts.phrases ?? []) {
+    const words = ph.split(/\s+/).map(w => baseLetters(w)).filter(Boolean);
+    if (words.length < 2) continue;
+    for (let i = 0; i + words.length <= tokens.length; i++) {
+      if (words.every((w, k) => base[i + k] === w)) for (let k = 0; k < words.length - 1; k++) out.add(i + k);
+    }
+  }
+  if (opts.noSingleWordLastLine && tokens.length > 3) out.add(tokens.length - 2);
+  return out;
+}

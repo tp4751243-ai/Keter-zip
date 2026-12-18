@@ -848,16 +848,16 @@
 | שבירה אחרי מקף | `spec:break.afterMaqaf` | `break.afterMaqaf(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 86 בגיליון |
 | שבירה אחרי לוכסן | `spec:break.afterSlash` | `break.afterSlash(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 87 בגיליון |
 | איסור שבירה בשמות קודש | `spec:break.noBreakDivineName` | `break.noBreakDivineName(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 88 בגיליון |
-| איסור שבירה בראשי תיבות | `spec:break.noBreakAbbrev` | `break.noBreakAbbrev(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 89 בגיליון |
-| איסור שבירה בין מספר למילה | `spec:break.noBreakNumber` | `break.noBreakNumber(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 90 בגיליון |
-| רשימת צירופים שאסור לפצל | `spec:break.noBreakList` | `break.noBreakList(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 91 בגיליון |
+| איסור שבירה בראשי תיבות | `spec:break.noBreakAbbrev` | `break.noBreakAbbrev(…)` | משפיע על העימוד · שורה 89 בגיליון |
+| איסור שבירה בין מספר למילה | `spec:break.noBreakNumber` | `break.noBreakNumber(…)` | משפיע על העימוד · שורה 90 בגיליון |
+| רשימת צירופים שאסור לפצל | `spec:break.noBreakList` | `break.noBreakList(…)` | משפיע על העימוד · שורה 91 בגיליון |
 | אורך מינימלי לשורה אחרונה | `spec:break.minLastLine` | `break.minLastLine(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 92 בגיליון |
-| איסור מילה בודדת בשורה אחרונה | `spec:break.noSingleWordLastLine` | `break.noSingleWordLastLine(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 93 בגיליון |
+| איסור מילה בודדת בשורה אחרונה | `spec:break.noSingleWordLastLine` | `break.noSingleWordLastLine(…)` | משפיע על העימוד · שורה 93 בגיליון |
 | התראה על מילה חוזרת בתחילת שורות | `spec:break.stackedWordsWarning` | `break.stackedWordsWarning(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 94 בגיליון |
-| סוג מירכאות | `spec:typo.quotes` | `typo.quotes(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · ״ (עברי) / לועזי · שורה 167 בגיליון |
-| סוג גרש | `spec:typo.geresh` | `typo.geresh(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · ׳ (עברי) / לועזי · שורה 168 בגיליון |
-| מקף | `spec:typo.maqaf` | `typo.maqaf(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · עברי ־ / לועזי · שורה 169 בגיליון |
-| החלפות אוטומטיות | `spec:typo.autoReplace` | `typo.autoReplace(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 170 בגיליון |
+| סוג מירכאות | `spec:typo.quotes` | `typo.quotes(…)` | משפיע על העימוד · ״ (עברי) / " (לועזי) · שורה 167 בגיליון |
+| סוג גרש | `spec:typo.geresh` | `typo.geresh(…)` | משפיע על העימוד · ׳ (עברי) / ' (לועזי) · שורה 168 בגיליון |
+| מקף | `spec:typo.maqaf` | `typo.maqaf(…)` | משפיע על העימוד · ־ (עברי) / - (לועזי) · שורה 169 בגיליון |
+| החלפות אוטומטיות | `spec:typo.autoReplace` | `typo.autoReplace(…)` | משפיע על העימוד · שורה 170 בגיליון |
 | היפוך סוגריים | `spec:typo.mirrorBrackets` | `typo.mirrorBrackets(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · אוטומטי / ידני · שורה 173 בגיליון |
 | גופן חלופי ללועזית וספרות | `spec:typo.fallbackFont` | `typo.fallbackFont(…)` | משפיע על העימוד · שורה 174 בגיליון |
 | גופן | `spec:dh.font` | `dh.font(…)` | משפיע על העימוד · שורה 257 בגיליון |
@@ -906,14 +906,14 @@
 | תוספת מרווח שורות כשיש ניקוד | `spec:marks.extraLeading` | `marks.extraLeading(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 43 בגיליון |
 | רווח לפני פסקה | `spec:para.spaceBefore` | `para.spaceBefore(…)` | משפיע על העימוד · שורה 54 בגיליון |
 | רווח אחרי פסקה | `spec:para.spaceAfter` | `para.spaceAfter(…)` | משפיע על העימוד · שורה 55 בגיליון |
-| רווח בין מילים - מינימום | `spec:just.wordSpaceMin` | `just.wordSpaceMin(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 69 בגיליון |
+| רווח בין מילים - מינימום | `spec:just.wordSpaceMin` | `just.wordSpaceMin(…)` | משפיע על העימוד · שורה 69 בגיליון |
 | רווח בין מילים - רצוי | `spec:just.wordSpaceDesired` | `just.wordSpaceDesired(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 70 בגיליון |
 | רווח בין מילים - מקסימום | `spec:just.wordSpaceMax` | `just.wordSpaceMax(…)` | משפיע על העימוד · שורה 71 בגיליון |
 | רווח בין אותיות - מינימום | `spec:just.letterSpaceMin` | `just.letterSpaceMin(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 72 בגיליון |
 | רווח בין אותיות - רצוי | `spec:just.letterSpaceDesired` | `just.letterSpaceDesired(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 73 בגיליון |
 | רווח בין אותיות - מקסימום | `spec:just.letterSpaceMax` | `just.letterSpaceMax(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 74 בגיליון |
 | אותיות מותרות למתיחה | `spec:just.stretchLetters` | `just.stretchLetters(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 78 בגיליון |
-| מתיחה מקסימלית לאות | `spec:just.maxStretch` | `just.maxStretch(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 79 בגיליון |
+| מתיחה מקסימלית לאות | `spec:just.maxStretch` | `just.maxStretch(…)` | משפיע על העימוד · שורה 79 בגיליון |
 | מספר אותיות מתוחות בשורה | `spec:just.maxStretchPerLine` | `just.maxStretchPerLine(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 80 בגיליון |
 | מיקום מועדף למתיחה | `spec:just.stretchPosition` | `just.stretchPosition(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · סוף שורה / מילה אחרונה / כל מקום · שורה 81 בגיליון |
 | סדר עדיפות בין שיטות יישור | `spec:just.priority` | `just.priority(…)` | נשמר עם הספר, עוד לא משפיע על העימוד · שורה 82 בגיליון |

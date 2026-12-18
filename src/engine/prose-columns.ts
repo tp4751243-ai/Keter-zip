@@ -401,7 +401,31 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         }
         continue;
       }
-      const rest = item.lines.slice(lineIdx);
+      // v0.10.66 — a page needs only the lines that can reach it: look
+      // at a window a little over two full columns (it was the whole rest
+      // of the book on every page — most of a large book's layout time).
+      // Past the window the rest cannot fit in two balanced columns, so
+      // every decision below comes out the same.
+      let rest = item.lines.slice(lineIdx);
+      if (item.kind !== 'span' && rest.length > 64) {
+        let w = 64;
+        for (;;) {
+          const win = item.lines.slice(lineIdx, lineIdx + w);
+          if (lineIdx + w >= item.lines.length) break;
+          let sum = 0;
+          let maxH = 0;
+          for (let i = 0; i < win.length; i++) {
+            const h = lineH(win[i], i, win);
+            sum += h;
+            if (h > maxH) maxH = h;
+          }
+          if (sum > 2 * contentH + 4 * maxH + 1) {
+            rest = win;
+            break;
+          }
+          w *= 2;
+        }
+      }
       if (item.kind === 'span') {
         const H = rest.reduce((s, l, i) => s + lineH(l, i, rest), 0) + spanGap;
         // keep with next: two lines of the following run must fit too
@@ -442,11 +466,20 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
       };
       const startUnit = (i: number) => startsUnit(item, lineIdx + i);
       // Footnotes of every paragraph that STARTS in the run so far.
+      // (running sums: the column planner asks this for every line)
+      const fnSums: number[] = [0];
+      const fnSeen = new Set<string>();
       const fnFor = (k: number) => {
-        let s = 0;
-        const seen = new Set<string>();
-        for (let i = 0; i < k; i++) if (startUnit(i) && !seen.has(rest[i].unitId)) { seen.add(rest[i].unitId); s += takeFootnotes(rest[i].unitId); }
-        return s;
+        while (fnSums.length <= k) {
+          const i = fnSums.length - 1;
+          let s = fnSums[i];
+          if (i < rest.length && startUnit(i) && !fnSeen.has(rest[i].unitId)) {
+            fnSeen.add(rest[i].unitId);
+            s += takeFootnotes(rest[i].unitId);
+          }
+          fnSums.push(s);
+        }
+        return fnSums[k];
       };
       const roomFor = (k: number) => contentH - y - (fnH + fnFor(k) > 0 ? fnH + fnFor(k) + 10 : 0);
       const total = hs.reduce((a, b) => a + b, 0);

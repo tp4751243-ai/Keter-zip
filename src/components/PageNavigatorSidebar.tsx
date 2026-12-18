@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronLeft,
   PanelRightClose,
+  Lock,
 } from 'lucide-react';
 import {
   BookLayoutType,
@@ -46,6 +47,13 @@ interface PageNavigatorSidebarProps {
   onReorderPage: (fromIndex: number, toIndex: number) => void;
   onInsertPage?: (afterIndex: number) => void;
   onDeletePage?: (pageIndex: number) => void;
+  /** v0.10.66 — locked pages on screen (page index → lock id) */
+  lockedPages?: Map<number, string>;
+  onTogglePageLock?: (pageIndex: number) => void;
+  /** keep every page before this one as it is; lay the book out again from it */
+  onReflowFromPage?: (pageIndex: number) => void;
+  onUnlockAllPages?: () => void;
+  brokenLocks?: number;
 }
 
 /**
@@ -228,6 +236,10 @@ export const PageNavigatorSidebar: React.FC<PageNavigatorSidebarProps> = ({
   onReorderPage,
   onInsertPage,
   onDeletePage,
+  lockedPages,
+  onTogglePageLock,
+  onReflowFromPage,
+  onUnlockAllPages,
 }) => {
   const { t, dir, lang } = useLanguage();
   const thumbCellPx = Math.round((pages[0]?.geometry.pageWidth ?? 450) * THUMB_SCALE) + 12;
@@ -420,6 +432,17 @@ export const PageNavigatorSidebar: React.FC<PageNavigatorSidebarProps> = ({
             </div>
           </div>
 
+          {onUnlockAllPages && (
+            <div className="px-3 py-1.5 border-b border-[var(--ui-border)] flex items-center justify-between gap-2 text-[11px] bg-[var(--ui-surface-subtle)]" data-testid="nav-locks-bar">
+              <span className="flex items-center gap-1 text-[var(--ui-text-secondary)]">
+                <Lock className="w-3 h-3" />
+                {lockedPages?.size ?? 0} {t('עמודים נעולים')}
+              </span>
+              <button type="button" onClick={onUnlockAllPages} className="underline text-[var(--ui-accent)]" data-testid="nav-unlock-all">
+                {t('שחרר הכול')}
+              </button>
+            </div>
+          )}
           <div className="flex-1 min-h-0 overflow-y-auto p-2.5">
             <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${thumbCellPx}px, 1fr))` }}>
             {pages.map((page, idx) => {
@@ -449,6 +472,20 @@ export const PageNavigatorSidebar: React.FC<PageNavigatorSidebarProps> = ({
                   } ${dragFrom === idx ? 'opacity-50' : ''}`}
                 >
                   <MiniPage page={page} layoutType={layoutType} isSelected={isSelected} thumbScale={THUMB_SCALE} />
+                  {lockedPages?.has(idx) && (
+                    <button
+                      type="button"
+                      data-testid="nav-page-locked"
+                      className="absolute top-1 start-1 w-5 h-5 rounded bg-[var(--ui-accent)] text-white flex items-center justify-center shadow"
+                      title={t('העמוד נעול — לחצו לשחרור')}
+                      onClick={e => {
+                        e.stopPropagation();
+                        onTogglePageLock?.(idx);
+                      }}
+                    >
+                      <Lock className="w-3 h-3" />
+                    </button>
+                  )}
                   <div className={`mt-1 text-[11px] leading-tight text-center ${isSelected ? 'font-bold text-[var(--ui-accent)]' : 'text-[var(--ui-text-primary)]'}`}>
                     <span className="font-serif">{folio.he}</span>
                     <span className="ms-1 font-mono text-[10px] text-[var(--ui-text-muted)]">{idx + 1}</span>
@@ -482,6 +519,34 @@ export const PageNavigatorSidebar: React.FC<PageNavigatorSidebarProps> = ({
                         >
                           {t('הוסף עמוד אחרי זה')}
                         </button>
+                        {onTogglePageLock && (
+                          <button
+                            type="button"
+                            data-testid="nav-page-lock-toggle"
+                            className="block w-full text-start px-2 py-1 rounded text-xs hover:bg-[var(--ui-hover)]"
+                            title={t('עמוד נעול נשאר בדיוק כמו שהוא גם כשמשנים טקסט לפניו')}
+                            onClick={() => {
+                              onTogglePageLock(idx);
+                              setMenuFor(null);
+                            }}
+                          >
+                            {lockedPages?.has(idx) ? t('שחרר את העמוד') : t('נעל את העמוד')}
+                          </button>
+                        )}
+                        {onReflowFromPage && idx > 0 && (
+                          <button
+                            type="button"
+                            data-testid="nav-page-reflow"
+                            className="block w-full text-start px-2 py-1 rounded text-xs hover:bg-[var(--ui-hover)]"
+                            title={t('העמודים שלפני העמוד הזה נשמרים כמו שהם; רק מכאן והלאה הספר מסודר מחדש')}
+                            onClick={() => {
+                              onReflowFromPage(idx);
+                              setMenuFor(null);
+                            }}
+                          >
+                            {t('סדר מחדש מעמוד זה')}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="block w-full text-start px-2 py-1 rounded text-xs hover:bg-[var(--ui-hover)] text-red-600 disabled:opacity-50"

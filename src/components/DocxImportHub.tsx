@@ -14,7 +14,7 @@ import {
   anchorLinksToRavTextLinks,
   mergeLinkSets,
   buildLinkingReport,
-  formatLinkingReportSummary,
+  formatLinkingReportSummary, linkReasonCounts, LINK_REASON_LABELS,
 } from '../engine/commentary-linker';
 // v0.9.8 Phase 1 — Sefer Wizard Step 2/3: archetype slot matrix.
 // v0.9.9 — the pending-archetype seam is gone: the parent passes the
@@ -969,6 +969,15 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
             <p className={`${tone.muted} text-[11px]`} data-testid={`${testIdPrefix}-linking-report`}>
               {t("דו״ח קישור דיבורי המתחיל")}: {formatLinkingReportSummary(linkingReport, t, lang)}
             </p>
+          )}
+          {linkingReport && linkReasonCounts(linkingReport.links).length > 0 && (
+            <ul className={`${tone.muted} text-[11px] list-disc ps-4`} data-testid={`${testIdPrefix}-linking-reasons`}>
+              {linkReasonCounts(linkingReport.links).map(r => (
+                <li key={r.reason}>
+                  {t(LINK_REASON_LABELS[r.reason])}: {r.count}
+                </li>
+              ))}
+            </ul>
           )}
           <p className={`${tone.muted} text-[11px]`}>
             {t("קישורים אלו לא יוחלו אוטומטית. יש לאשר, להקצות למקור אחר, או לוותר על כל אחד מהם — קישור שלא הוכרע לא ייובא.")}
