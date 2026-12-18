@@ -32,7 +32,7 @@
  * in `title-page-templates.ts`.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   borderCommandsToSvg,
   buildTitlePageBorderCommands,
@@ -44,6 +44,7 @@ import {
 } from '../engine/title-page-borders';
 import {
   effectiveTitlePageBackground,
+  coverArtStyleOf,
   effectiveTitlePageBorderStyleId,
   layoutTemplateMetadataRows,
   readTitlePageTemplateState,
@@ -53,6 +54,7 @@ import {
   type TitlePageMetadataRow,
 } from '../engine/title-page-templates';
 import { OrnamentLibraryEngine } from '../engine/ornament-library';
+import { coverArtDataUrl } from '../engine/cover-art';
 import type { TitlePageSettings } from '../types/design-settings';
 import type { FrameToolId } from '../engine/frame-tools';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -319,6 +321,25 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
   const ornaments = template ? resolveTemplateOrnaments(titlePage, template) : [];
   const titleRow = rows.find(r => r.fieldId === 'title');
   const publisherRow = rows.find(r => r.fieldId === 'publisher');
+  // v0.10.67 — silver cover art: one SVG image (kept in an <img> so its
+  // ids never clash with another page's art), drawn round the real title
+  // and publisher rows.
+  const artStyle = coverArtStyleOf(backgroundKind);
+  const artTitleKey = titleRow ? `${titleRow.yBaselinePt}|${titleRow.fontSizePt}` : '';
+  const artPubKey = publisherRow ? `${publisherRow.yBaselinePt}|${publisherRow.fontSizePt}` : '';
+  const artUrl = useMemo(
+    () =>
+      artStyle
+        ? coverArtDataUrl(artStyle, {
+            widthPt: pageWidthPt,
+            heightPt: pageHeightPt,
+            title: titleRow ? { baselinePt: titleRow.yBaselinePt, fontSizePt: titleRow.fontSizePt } : undefined,
+            publisher: publisherRow ? { baselinePt: publisherRow.yBaselinePt, fontSizePt: publisherRow.fontSizePt } : undefined,
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [artStyle, pageWidthPt, pageHeightPt, artTitleKey, artPubKey]
+  );
 
   const renderField = (
     key: string,
@@ -437,7 +458,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     colorHex: mrow.colorHex,
   });
 
-  const renderOrnament = (orn: { ornamentId: string; position: string; widthPt: number }) => {
+  const renderOrnament = (orn: { ornamentId: string; position: string; widthPt: number; dyPt?: number }) => {
     const vb = OrnamentLibraryEngine.TITLE_PAGE_ORNAMENT_VIEWBOX[orn.ornamentId];
     if (!vb) return null;
     const wPx = orn.widthPt * scale;
@@ -446,7 +467,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     if (orn.position === 'topCenter') {
       topPt = pageHeightPt * 0.055;
     } else if (orn.position === 'belowTitle') {
-      topPt = titleRow ? titleRow.yBaselinePt + 10 : pageHeightPt * 0.4;
+      topPt = titleRow ? titleRow.yBaselinePt + 10 + (orn.dyPt ?? 0) : pageHeightPt * 0.4;
     } else if (orn.position === 'abovePublisher') {
       topPt = publisherRow ? publisherRow.yBaselinePt - 46 : pageHeightPt * 0.78;
     } else {
@@ -487,6 +508,16 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
             backgroundImage:
               'repeating-linear-gradient(0deg, rgba(120, 100, 60, 0.05) 0 1px, transparent 1px 5px), repeating-linear-gradient(90deg, rgba(120, 100, 60, 0.04) 0 1px, transparent 1px 5px)',
           }}
+        />
+      )}
+      {artUrl && (
+        <img
+          src={artUrl}
+          alt=""
+          draggable={false}
+          data-testid="title-page-cover-art"
+          className="absolute inset-0 pointer-events-none"
+          style={{ width: '100%', height: '100%' }}
         />
       )}
       {border.kind === 'image' && borderImageRect ? (

@@ -79,7 +79,12 @@ export class SpatialExclusionEngine {
     line.xRight = xRight;
     line.yTop = yTop;
     line.yBottom = yBottom;
-    line.targetWidth = xRight - xLeft;
+    // v0.10.67 — the line's own indents (first-line, hanging, chalon) stay
+    // out of its width: the renderers place the words inside
+    // targetWidth + indents, so a full-box width pushed an indented line
+    // past the left edge of the text block.
+    const indentPt = (line.firstLineIndentPt ?? line.firstLineIndent ?? 0) + (line.hangingIndentPt ?? 0) + (line.rightIndentPt ?? 0) + (line.leftIndentPt ?? 0);
+    line.targetWidth = Math.max(1, xRight - xLeft - Math.max(0, indentPt));
 
     const region: OccupiedRegion = {
       id: `${idPrefix}-${line.lineIndex}`,

@@ -2,7 +2,7 @@
 
 # כתר — כל היכולות, ההגדרות והתכונות
 
-הרשימה המלאה של מה שהתוכנה יודעת: 874 פריטים ב-50 חלקים. נכתבה אוטומטית מהקוד (src/engine/capability-catalog.ts); בדיקה במערכת נכשלת אם יש בקוד הגדרה שאין לה שם כאן. לכל פריט: שמו, המקום שלו בהגדרות (או הערך), ומחרוזת התכונה שמפעילה אותו — כדי לאמן את התוכנה הלאה במילים האלה.
+הרשימה המלאה של מה שהתוכנה יודעת: 883 פריטים ב-50 חלקים. נכתבה אוטומטית מהקוד (src/engine/capability-catalog.ts); בדיקה במערכת נכשלת אם יש בקוד הגדרה שאין לה שם כאן. לכל פריט: שמו, המקום שלו בהגדרות (או הערך), ומחרוזת התכונה שמפעילה אותו — כדי לאמן את התוכנה הלאה במילים האלה.
 
 ## תוכן
 
@@ -11,13 +11,13 @@
 3. עיצובים מאומנים (תבניות) (27)
 4. מנועי עימוד (7)
 5. סוגי פסקאות (תפקידי תוכן) (33)
-6. מחרוזות תכונה (לשימוש בכל ספר) (33)
+6. מחרוזות תכונה (לשימוש בכל ספר) (36)
 7. עמוד ושוליים (30)
 8. אותיות (לכל סוג פסקה) (23)
-9. פסקה (לכל סוג פסקה) (31)
+9. פסקה (לכל סוג פסקה) (33)
 10. ריווח גוש הטקסט (7)
 11. טורים (6)
-12. סוגי כותרות, כותרת רצה, מספרי עמודים (37)
+12. סוגי כותרות, כותרת רצה, מספרי עמודים (41)
 13. עמוד רב-טקסט (גמרא ומפרשים) (60)
 14. הערות שוליים (15)
 15. פריסה מותאמת (תיבות מצוירות) (11)
@@ -202,7 +202,10 @@
 | טורים | `feature:columns` | `columns(count=2, gap=…)` | מספר הטורים והמרווח ביניהם. |
 | כותרות בתוך הטור | `feature:headings-in-column` | `headings-in-column(on=true)` | כותרת פרשה / סימן יושבת בתוך הטור והטקסט ממשיך, לא על פני שני הטורים. |
 | קו בין הטורים | `feature:column-rule` | `column-rule(on=true)` | קו דק בין שני הטורים. |
-| כותרת עליונה | `feature:running-head` | `running-head(on=true, font=…)` | שורת כותרת בראש כל עמוד, ואפשר בגופן משלה. |
+| לוח מעוגל סביב הכותרת | `feature:heading-plaque` | `heading-plaque(role=main_title, on=true, style=rounded, frame=…)` | מסגרת מעוגלת ומוצללת קלות סביב הכותרת (כמו שם הספר בעמוד הראשון). |
+| עיטור בין פרקים | `feature:section-divider` | `section-divider(ornament=orn-tp-pearl-curl, width=86)` | עיטור קטן ברווח שלפני כל פרק או חלק חדש (לא בראש עמוד). |
+| רצועה אפורה מאחורי הכותרת העליונה | `feature:head-band` | `head-band(on=true)` | רצועה אפורה בהירה מאחורי הכותרת העליונה, עם קו דק מתחתיה. |
+| כותרת עליונה | `feature:running-head` | `running-head(on=true, font=…, chapter=…)` | שורת כותרת בראש כל עמוד, ואפשר בגופן משלה. |
 | שם הספר מחולק מעל הטורים | `feature:split-title-head` | `split-title-head(scale=1.3)` | חצי שם הספר מעל כל טור, הנושא (פרשה / יום טוב) באמצע, מספר הדף בפינה. |
 | מילת קישור (השומר) | `feature:catchword` | `catchword(on=true)` | המילה הראשונה של העמוד הבא בתחתית העמוד, כבדפוסים הישנים. |
 | כותרת וילנא | `feature:vilna-running-head` | `vilna-running-head` | שם הפרק, מספר הפרק ושם המסכת בראש הדף, הדף בפינה החיצונית. |
@@ -303,6 +306,8 @@
 | מילות פתיחה מודגשות | `roleStyles.<role>.paragraph.openingWordsBold` | `opening-words(count=…)` |
 | גופן מילות הפתיחה | `roleStyles.<role>.paragraph.openingWordsFontFamily` | `opening-words(font=…)` |
 | הגדלת מילות הפתיחה | `roleStyles.<role>.paragraph.openingWordsScale` | `opening-words(scale=…)` |
+| עיצוב סביב הכותרת (לוח מעוגל / לשונית אפורה / מסגרת) | `roleStyles.<role>.paragraph.plaque` | `heading-plaque(role=…, style=…)` |
+| סוג המסגרת סביב הכותרת | `roleStyles.<role>.paragraph.plaqueFrameStyle` | `heading-plaque(style=frame, frame=…)` |
 | שבירת מילים (ללא / מקף) | `roleStyles.<role>.paragraph.hyphenation` |  |
 | שמור עם הפסקה הבאה | `roleStyles.<role>.paragraph.keepWithNext` |  |
 | שורות שנשמרות עם הבאה | `roleStyles.<role>.paragraph.keepWithNextLines` |  |
@@ -346,6 +351,10 @@
 | סוג כותרת: כותרת וילנא (פרק, מספר פרק, מסכת) | `pageElements.runningHeader.useStructuredVilnaHeader` | `vilna-running-head` |
 | סוג כותרת: שם הספר מחולק מעל הטורים, הנושא באמצע | `pageElements.splitTitleHeader` | `split-title-head` |
 | גודל הכותרת ביחס לגוף | `pageElements.headerScale` | `split-title-head(scale=…)` |
+| רצועה אפורה מאחורי הכותרת העליונה | `pageElements.headBand` | `head-band` |
+| שם הפרק ליד שם הספר בכותרת | `pageElements.chapterInHead` | `running-head(chapter=true)` |
+| עיטור בין פרקים | `pageElements.sectionDivider.ornamentId` | `section-divider(ornament=…)` |
+| רוחב העיטור בין פרקים | `pageElements.sectionDivider.widthPt` | `section-divider(width=…)` |
 | סוג כותרת: שם הספר | `pageElements.runningHeader.showBookTitle` |  |
 | סוג כותרת: שם הפרק / הפרשה | `pageElements.runningHeader.showChapterTitle` |  |
 | מספר עמוד בכותרת | `pageElements.runningHeader.showPageNumber` |  |

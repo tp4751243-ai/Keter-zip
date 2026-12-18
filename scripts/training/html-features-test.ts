@@ -86,7 +86,7 @@ for (let ch = 1; ch <= 2; ch++) {
   body.push(p(r(`פרק ${ch === 1 ? 'ראשון' : 'שני'}`), 'Heading1'));
   for (let k = 0; k < 12; k++) {
     body.push(p(r(para.repeat(3)) + fnRef(id) + r(para) + fnRef(id + 1) + r('[הגה"ה כך נראה לי בזה] ועוד.')));
-    notes.push(`<w:footnote w:id="${id}"><w:p><w:pPr><w:bidi/></w:pPr><w:r><w:footnoteRef/></w:r>${r(' עיין שם בפירוש ' + 'והוא דבר נכון מאד בעיקר הדין '.repeat(k % 3 === 0 ? 14 : 3))}</w:p></w:footnote>`);
+    notes.push(`<w:footnote w:id="${id}"><w:p><w:pPr><w:bidi/></w:pPr><w:r><w:footnoteRef/></w:r>${r(' עיין שם בפירוש ' + 'והוא דבר נכון מאד בעיקר הדין '.repeat(k % 3 === 0 ? 34 : 3))}</w:p></w:footnote>`);
     notes.push(`<w:footnote w:id="${id + 1}"><w:p><w:pPr><w:bidi/></w:pPr><w:r><w:footnoteRef/></w:r>${r(' ראה עוד.')}</w:p></w:footnote>`);
     id += 2;
   }

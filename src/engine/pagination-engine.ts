@@ -100,6 +100,7 @@ import {
   type QueuedMarginal,
 } from './vilna-marginalia';
 import { paginateMikraotGedolot, chumashHeaderParts } from './mikraot-gedolot';
+import { looksLikeShulchanAruch, paginateShulchanAruch } from './shulchan-aruch';
 import { paginateProseColumns } from './prose-columns';
 import { derivePerakim, layoutCatchword, layoutHeaderParts, layoutSplitTitleHeader, layoutVilnaHeader, resolveMasechetName, type PerekInfo } from './vilna-header';
 
@@ -578,6 +579,23 @@ export class PaginationEngine {
         );
         break;
       case 'two_column':
+        // v0.10.67 — a Shulchan Aruch book (halacha main text WITH
+        // commentaries) gets the real halacha page: siman title, Mechaber
+        // + Rema, Be'er HaGolah in the margin, small commentaries side by
+        // side, Mishnah Berurah band, Sha'ar HaTziyun at the foot.
+        if (designSettings?.pageLayout?.seferType === 'halacha' && looksLikeShulchanAruch(units)) {
+          doc = this.withPageLocks(input, units, us =>
+            paginateShulchanAruch({
+              title,
+              units: us,
+              links: effectiveRavLinks,
+              geometry,
+              designSettings,
+              rulesConfig,
+            })
+          );
+          break;
+        }
         // Layout training T8 — real two-column flow (spanning headings,
         // balanced columns, column boxes). The old line-count pager stays
         // reachable for one release: columns.pager = 'legacy'.
@@ -1066,6 +1084,10 @@ export class PaginationEngine {
     const vilnaHeaderFont =
       (runningHeaderCfg?.fontFamily ?? '').trim() || effectiveSourceFontFamily || 'Frank Ruhl Libre';
     let lastPerek: PerekInfo | undefined;
+    // v0.10.67 — a one-column book with the perek in its head (the user's
+    // one-column reference): the perek the page's text belongs to.
+    const chapterInHead = layoutType === 'single_column' && designSettings?.pageElements?.chapterInHead === true && !talmudFolio;
+    let carriedChapter: string | undefined;
 
     // the masechta's first amud (opening frame) — from the whole book, not a worker's share
     const firstAmudKey = talmudFolio ? (splitTalmudIntoAmudim(units)?.[0]?.key ?? null) : null;
@@ -1095,9 +1117,13 @@ export class PaginationEngine {
         const amudIdx = pg.amudKey && talmudFolio ? bodyIndexOfAmud(pg.amudKey, fnCfg?.startDaf ?? 2, fnCfg?.startAmud ?? 'a') : null;
         // Front matter (title, שער, הסכמות, הקדמה) carries no number; the
         // book proper is numbered from א (the user).
-        if (pg.isFrontMatter) frontPageCount++;
+        // v0.10.67 — unless the book numbers its front matter too
+        // ("Numbering starts after the front matter" off): then the
+        // hakdama pages carry numbers and the book goes on from them.
+        const numberFront = fnCfg?.excludeFrontMatter === false && !talmudFolio;
+        if (pg.isFrontMatter && !numberFront) frontPageCount++;
         const folioInfo = formatBodyFolioLabel(amudIdx ?? bIdx - frontPageCount, layoutType, designSettings?.pageElements, talmudFolio);
-        if (pg.isFrontMatter) folioInfo.folioDisplay = '';
+        if (pg.isFrontMatter && !numberFront) folioInfo.folioDisplay = '';
         pg.folioDisplay = folioInfo.folioDisplay;
         pg.pageNumberHebrew = folioInfo.folioDisplay;
         const spreadSide = spreadSideForPageIndex(sideIdx);
@@ -1107,6 +1133,21 @@ export class PaginationEngine {
           title,
           pg.headerTitle || title
         );
+
+        if (chapterInHead && pg.runningChapter === undefined) {
+          const chapters = pg.sourceLines
+            .filter(l => l.role === 'chapter' && l.unitId)
+            .sort((a, b) => a.yBaseline - b.yBaseline)
+            .map(l => (unitById.get(l.unitId)?.rawText ?? '').replace(/\s+/g, ' ').trim())
+            .filter(t => t && t.length <= 48);
+          const firstBody = pg.sourceLines.filter(l => !['chapter', 'heading', 'subheading', 'subtitle', 'main_title'].includes(l.role)).sort((a, b) => a.yBaseline - b.yBaseline)[0];
+          const firstChapterLine = pg.sourceLines.filter(l => l.role === 'chapter').sort((a, b) => a.yBaseline - b.yBaseline)[0];
+          // a page that opens with a new perek names it; otherwise the perek carried over
+          const opensWithChapter = firstChapterLine && (!firstBody || firstChapterLine.yBaseline < firstBody.yBaseline);
+          const name = (opensWithChapter ? chapters[0] : carriedChapter) ?? chapters[0];
+          pg.runningChapter = name ?? '';
+          if (chapters.length) carriedChapter = chapters[chapters.length - 1];
+        }
 
         if (vilnaHeaderOn) {
           // The perek of the page is the perek of its first Gemara line.
@@ -1151,7 +1192,10 @@ export class PaginationEngine {
             folioInfo.folioDisplay,
             spreadSide,
             vilnaHeaderFont,
-            Math.round(effectiveSourceFontSize * 0.85 * 10) / 10
+            Math.round(effectiveSourceFontSize * 0.85 * 10) / 10,
+            0,
+            // the grey band behind the head needs room of its own above the text
+            designSettings?.pageElements?.headBand ? Math.round(effectiveSourceFontSize * 0.5 + 4) : 0
           );
         } else if (layoutType === 'mikraot_gedolot' && !talmudFolio) {
           // Layout training T7 — Chumash head: sefer · perek centred,
@@ -1937,11 +1981,12 @@ export class PaginationEngine {
       let newlyTriggeredFns: ContentUnit[] = [];
 
       if (remLines > 0) {
-        const estPagesRemaining = Math.max(1, Math.ceil(remLines / baseMaxLinesPerPage));
-        take =
-          estPagesRemaining === 1
-            ? remLines
-            : Math.min(baseMaxLinesPerPage, Math.ceil(remLines / estPagesRemaining));
+        // v0.10.67 — every page as full as it goes (a printed sefer's pages
+        // are full; only the last is short). Before, the remaining lines were
+        // spread evenly over an ESTIMATED page count, so with paragraph
+        // spacing every page of the user's one-column sefer ended at 73–81%.
+        // The fit loop below trims the page to what really fits.
+        take = Math.min(remLines, baseMaxLinesPerPage * 2 + 4);
 
         // Iteratively adjust `take` so main lines + required footnote lines fit within `contentHeight` without collision!
         // If a single footnote is extraordinarily long (> maxFnLinesWithMain), cap its per-page slice to `maxFnLinesWithMain`
@@ -2063,6 +2108,28 @@ export class PaginationEngine {
           autoFixesApplied.push('מניעת שורה יתומה (Widow) בראש העמוד הבא באמצעות Look-Ahead.');
         }
 
+        // v0.10.67 — a paragraph's widow and orphan inside the book (not
+        // only at its end): the next page never opens with a paragraph's
+        // last line alone, and a page never ends with a paragraph's first
+        // line alone (the user's one-column sefer).
+        if (cursor + take < allLines.length && take > 4) {
+          const sameUnit = (i: number, j: number) => allLines[i] && allLines[j] && allLines[i].unitId === allLines[j].unitId;
+          const isBodyLine = (i: number) => !['chapter', 'heading', 'subheading', 'subtitle', 'siman', 'main_title'].includes(String(allLines[i]?.role));
+          const paraOf = (i: number) => (designSettings ? DesignSettingsEngine.resolveStyle(designSettings, { role: allLines[i].role, unitId: allLines[i].unitId }).paragraph : undefined);
+          const next = cursor + take;
+          const pNext = paraOf(next);
+          if (isBodyLine(next) && sameUnit(next - 1, next) && !sameUnit(next, next + 1) && (pNext?.preventWidows ?? true)) {
+            take--;
+            autoFixesApplied.push('מניעת שורה אלמנה בראש העמוד הבא.');
+          }
+          const last = cursor + take - 1;
+          const pLast = paraOf(last);
+          if (take > 4 && isBodyLine(last) && !sameUnit(last - 1, last) && sameUnit(last, last + 1) && (pLast?.preventOrphans ?? true)) {
+            take--;
+            autoFixesApplied.push('מניעת שורה יתומה בתחתית העמוד.');
+          }
+        }
+
         // Heading Keep-With-Next & Minimum Following Lines via TypesettingRulesEngine (Priority 80 / Hard Rule support)
         for (let scanBack = 1; scanBack <= Math.min(4, take - 1); scanBack++) {
           const checkLineIdx = cursor + take - scanBack;
@@ -2071,6 +2138,8 @@ export class PaginationEngine {
             checkLine &&
             (checkLine.role === 'chapter' ||
               checkLine.role === 'heading' ||
+              checkLine.role === 'subtitle' ||
+              checkLine.role === 'subheading' ||
               checkLine.role === 'siman' ||
               checkLine.role === 'main_title')
           ) {
@@ -2094,7 +2163,9 @@ export class PaginationEngine {
               let headingStartIdx = checkLineIdx;
               while (
                 headingStartIdx > cursor &&
-                allLines[headingStartIdx - 1].unitId === checkLine.unitId
+                (allLines[headingStartIdx - 1].unitId === checkLine.unitId ||
+                  // v0.10.67 — the perek title above a subtitle goes with it
+                  ['chapter', 'heading', 'subheading', 'subtitle', 'siman', 'main_title'].includes(String(allLines[headingStartIdx - 1].role)))
               ) {
                 headingStartIdx--;
               }

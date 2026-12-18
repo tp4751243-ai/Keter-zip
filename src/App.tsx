@@ -107,6 +107,7 @@ import { titlePageSettingsFromClassification } from './engine/title-page-borders
 import {
   TITLE_PAGE_METADATA_LABELS_HE,
   readTitlePageTemplateState,
+  isTitlePageBackgroundKind,
   writeTitlePageTemplateState,
 } from './engine/title-page-templates';
 // v0.9.0 Part C — automatic layout on import + historical recipes.
@@ -1155,7 +1156,7 @@ export default function App() {
           metadata[key as keyof typeof TITLE_PAGE_METADATA_LABELS_HE] = text;
         } else if (key === 'titleStyle' && (text === 'upright' || text === 'boldItalic')) {
           metadata.titleStyle = text;
-        } else if (key === 'backgroundOverride' && (text === 'plain' || text === 'warm' || text === 'textured')) {
+        } else if (key === 'backgroundOverride' && isTitlePageBackgroundKind(text)) {
           metadata.backgroundOverride = text;
         } else if (key === 'emblemId') {
           metadata.emblemId = text;

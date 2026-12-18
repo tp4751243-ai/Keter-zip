@@ -196,6 +196,15 @@ export interface ParagraphStyleSettings {
    */
   openingWordsFontFamily?: string;
   openingWordsScale?: number;
+  /**
+   * v0.10.67 — a rounded, lightly shaded plaque behind the paragraph's
+   * lines (the sefer name on the first page of the user's Ateret Tzvi
+   * reference), a grey tab with a rule under it ('tab'), or a framed
+   * cartouche ('frame', drawn with `plaqueFrameStyle`, a first-word box
+   * style). Absent / 'none' = no plaque.
+   */
+  plaque?: 'none' | 'rounded_shade' | 'tab' | 'frame';
+  plaqueFrameStyle?: string;
   justifyNonFinalLines: boolean;
   hyphenation: 'none' | 'hebrew_maqaf' | 'standard';
   keepWithNext: boolean;
@@ -546,6 +555,21 @@ export interface PageElementsDesignSettings {
    * topic (parsha / Yom Tov) centred, the folio on the outer corner.
    */
   splitTitleHeader?: boolean;
+  /**
+   * v0.10.67 — a one-column book names the perek / section it is in
+   * beside the book name in the running head (the user's one-column
+   * reference). Off = the book name alone, as before.
+   */
+  chapterInHead?: boolean;
+  /**
+   * v0.10.67 — a small ornament (a title-page divider: 'orn-tp-pearl-curl' …)
+   * set in the space before each new perek / section that does not open
+   * its page (the user's one-column reference: "a design to separate
+   * paragraphs or sections"). Absent = none.
+   */
+  sectionDivider?: { ornamentId: string; widthPt?: number };
+  /** v0.10.67 — a light grey band behind the running head (the user's reference heads). */
+  headBand?: boolean;
   /** Version of the trained two-column sefer design this book has (2: blank line between paragraphs). */
   twoColumnSeferVersion?: number;
   /** Running-head size ÷ body size for the split-title head (default 1.3). */

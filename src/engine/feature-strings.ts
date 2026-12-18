@@ -74,7 +74,7 @@ export interface FeatureDef {
 const E = DesignSettingsEngine;
 const PT_PER_MM = 72 / 25.4;
 const COMMENTARY_ROLES = 'primary_comment+secondary_comment+tertiary_comment';
-const ROLE_CHOICES = ['main_source', 'primary_comment', 'secondary_comment', 'tertiary_comment', 'chapter', 'heading', 'subtitle', 'verse', 'footnote'] as const;
+const ROLE_CHOICES = ['main_source', 'primary_comment', 'secondary_comment', 'tertiary_comment', 'chapter', 'heading', 'subtitle', 'main_title', 'verse', 'footnote'] as const;
 
 const role = (def: string): FeatureParamDef => ({ key: 'role', type: 'choice', default: def, choices: ROLE_CHOICES, labelHe: 'סגנון', labelEn: 'Style' });
 const roles = (def: string): FeatureParamDef => ({ key: 'roles', type: 'roles', default: def, labelHe: 'סגנונות', labelEn: 'Styles' });
@@ -339,18 +339,69 @@ export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
 
   // ── running head and foot ─────────────────────────────────────────────
   {
+    id: 'heading-plaque', category: 'headings', labelHe: 'לוח מעוגל סביב הכותרת', labelEn: 'Rounded plaque around a heading',
+    descriptionHe: 'מסגרת מעוגלת ומוצללת קלות סביב הכותרת (כמו שם הספר בעמוד הראשון).',
+    params: [
+      role('main_title'),
+      on,
+      { key: 'style', type: 'choice', default: 'rounded', choices: ['rounded', 'tab', 'frame'], labelHe: 'צורה (מעוגל / לשונית / מסגרת)', labelEn: 'Look (rounded / tab / frame)' },
+      { key: 'frame', type: 'choice', choices: OPENING_BOX_STYLES, labelHe: 'סוג המסגרת', labelEn: 'Frame' },
+    ],
+    apply: (s, p) => {
+      const kind = p.on === false ? 'none' : p.style === 'tab' ? 'tab' : p.style === 'frame' ? 'frame' : 'rounded_shade';
+      // room above and below for the design, so it never touches the text
+      const st = (s.roleStyles as unknown as Record<string, { character?: { fontSizePt?: number }; paragraph?: ParagraphStyleSettings } | undefined>)[r(p)];
+      const fs = st?.character?.fontSizePt ?? 16;
+      const room = kind === 'frame' ? fs * 0.75 + 6 : kind === 'tab' ? fs * 0.35 + 3 : kind === 'rounded_shade' ? fs * 0.5 + 4 : 0;
+      const before = Math.max(st?.paragraph?.spaceBeforePt ?? 0, Math.round(room));
+      const after = Math.max(st?.paragraph?.spaceAfterPt ?? 0, Math.round(room));
+      return setPara(s, r(p), {
+        plaque: kind,
+        ...(p.frame ? { plaqueFrameStyle: String(p.frame) } : {}),
+        ...(room > 0 ? { spaceBeforePt: before, spaceAfterPt: after } : {}),
+      });
+    },
+    remove: (s, p) => setPara(s, r(p), { plaque: 'none' }),
+    detect: s => {
+      const hit = (Object.entries(s.roleStyles ?? {}) as [string, { paragraph?: ParagraphStyleSettings }][]).find(([, st]) => !!st?.paragraph?.plaque && st.paragraph.plaque !== 'none');
+      if (!hit) return null;
+      const k = hit[1].paragraph!.plaque;
+      return { role: hit[0], ...(k === 'tab' ? { style: 'tab' } : k === 'frame' ? { style: 'frame', ...(hit[1].paragraph!.plaqueFrameStyle ? { frame: hit[1].paragraph!.plaqueFrameStyle } : {}) } : {}) };
+    },
+  },
+  {
+    id: 'section-divider', category: 'headings', labelHe: 'עיטור בין פרקים', labelEn: 'Ornament between sections',
+    descriptionHe: 'עיטור קטן ברווח שלפני כל פרק או חלק חדש (לא בראש עמוד).',
+    params: [
+      { key: 'ornament', type: 'choice', default: 'orn-tp-pearl-curl', choices: ['orn-tp-pearl-curl', 'orn-tp-knot-curl', 'orn-tp-leaf-divider', 'orn-tp-ring-divider'], labelHe: 'עיטור', labelEn: 'Ornament' },
+      { key: 'width', type: 'number', default: 86, min: 40, max: 200, labelHe: 'רוחב (pt)', labelEn: 'Width (pt)' },
+    ],
+    apply: (s, p) => E.updatePageElementsSettings(s, { sectionDivider: { ornamentId: String(p.ornament ?? 'orn-tp-pearl-curl'), widthPt: num(p.width) ?? 86 } }, 'ai'),
+    remove: s => E.updatePageElementsSettings(s, { sectionDivider: undefined }, 'ai'),
+    detect: s => (s.pageElements?.sectionDivider ? { ornament: s.pageElements.sectionDivider.ornamentId, width: s.pageElements.sectionDivider.widthPt ?? 86 } : null),
+  },
+  {
+    id: 'head-band', category: 'head-foot', labelHe: 'רצועה אפורה מאחורי הכותרת העליונה', labelEn: 'Grey band behind the running head',
+    descriptionHe: 'רצועה אפורה בהירה מאחורי הכותרת העליונה, עם קו דק מתחתיה.',
+    params: [on],
+    apply: (s, p) => E.updatePageElementsSettings(s, { headBand: p.on !== false }, 'ai'),
+    remove: s => E.updatePageElementsSettings(s, { headBand: false }, 'ai'),
+    detect: s => (s.pageElements?.headBand ? {} : null),
+  },
+  {
     id: 'running-head', category: 'head-foot', labelHe: 'כותרת עליונה', labelEn: 'Running head',
     descriptionHe: 'שורת כותרת בראש כל עמוד, ואפשר בגופן משלה.',
-    params: [on, { key: 'font', type: 'text', labelHe: 'גופן', labelEn: 'Font' }],
+    params: [on, { key: 'font', type: 'text', labelHe: 'גופן', labelEn: 'Font' }, { key: 'chapter', type: 'boolean', labelHe: 'עם שם הפרק', labelEn: 'With the perek' }],
     apply: (s, p) => {
       let next = E.updatePageElementsSettings(s, { showRunningHeader: p.on !== false }, 'ai');
+      if (p.chapter !== undefined) next = E.updatePageElementsSettings(next, { chapterInHead: p.chapter === true || p.chapter === 'true' }, 'ai');
       if (p.font && next.pageElements.runningHeader) {
         next = E.updatePageElementsSettings(next, { runningHeader: { ...next.pageElements.runningHeader, fontFamily: String(p.font) } }, 'ai');
       }
       return next;
     },
-    remove: s => E.updatePageElementsSettings(s, { showRunningHeader: false }, 'ai'),
-    detect: s => (s.pageElements?.showRunningHeader ? { ...(s.pageElements.runningHeader?.fontFamily ? { font: s.pageElements.runningHeader.fontFamily } : {}) } : null),
+    remove: s => E.updatePageElementsSettings(s, { showRunningHeader: false, chapterInHead: false }, 'ai'),
+    detect: s => (s.pageElements?.showRunningHeader ? { ...(s.pageElements.runningHeader?.fontFamily ? { font: s.pageElements.runningHeader.fontFamily } : {}), ...(s.pageElements.chapterInHead ? { chapter: true } : {}) } : null),
   },
   {
     id: 'split-title-head', category: 'head-foot', labelHe: 'שם הספר מחולק מעל הטורים', labelEn: 'Split title head',

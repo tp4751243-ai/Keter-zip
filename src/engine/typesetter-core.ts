@@ -377,10 +377,13 @@ export class TypesetterEngine {
         if (inOpening && (!effectiveIsBold || globalWordIndex >= 8)) inOpening = false;
         // the opening face and size: the paragraph's first word(s) only
         // (Word's bold run after it stays bold, at the body size)
-        if (inOpening && openingFace && globalWordIndex < Math.max(1, openingBold)) {
-          runFontFamily = openingFace;
-          if (runFontSizePt && openingScale !== 1) runFontSizePt = Number((runFontSizePt * openingScale).toFixed(2));
-          this.shaper.setFontFamily(runFontFamily);
+        // v0.10.67 — the larger opening word without a face of its own too
+        // (the user's one-column sefer: "the first word is bigger")
+        if (inOpening && (openingFace || Math.abs(openingScale - 1) > 0.001) && globalWordIndex < Math.max(1, openingBold)) {
+          if (openingFace) runFontFamily = openingFace;
+          const base = runFontSizePt ?? resolvedChar?.fontSizePt;
+          if (base && openingScale !== 1) runFontSizePt = Number((base * openingScale).toFixed(2));
+          if (runFontFamily) this.shaper.setFontFamily(runFontFamily);
           if (runFontSizePt) this.shaper.setFontSize(runFontSizePt);
         }
 

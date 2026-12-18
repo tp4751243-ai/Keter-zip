@@ -102,14 +102,14 @@ The part below is generated from the code. Rewrite it with
 `npx tsx scripts/feature-catalog.ts`.
 
 <!-- generated:start -->
-### All feature strings (33)
+### All feature strings (36)
 
 #### Letters
 
 | String | Hebrew name | What it does | Parameters |
 |---|---|---|---|
-| `body-font(family=…, size=…, role=main_source)` | גופן וגודל | הגופן והגודל של סגנון (גוף הטקסט כברירת מחדל). *(cannot be removed, only replaced)* | `family`, `size`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `leading(pt=16.5, role=main_source)` | ריווח שורות | המרחק בין שורה לשורה בנקודות. *(cannot be removed, only replaced)* | `pt` = 16.5, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
+| `body-font(family=…, size=…, role=main_source)` | גופן וגודל | הגופן והגודל של סגנון (גוף הטקסט כברירת מחדל). *(cannot be removed, only replaced)* | `family`, `size`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `leading(pt=16.5, role=main_source)` | ריווח שורות | המרחק בין שורה לשורה בנקודות. *(cannot be removed, only replaced)* | `pt` = 16.5, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
 | `kashya(ratio=1.15)` | יישור במרווחי מילים (כשיא) | שורה מלאה מושגת בהרחבת הרווחים בין המילים — הספר הקלאסי. | `ratio` = 1.15 |
 | `tracking(em=0.02)` | ריווח אותיות | ריווח קבוע בין האותיות — מהדורה מודרנית. | `em` = 0.02 |
 
@@ -117,24 +117,26 @@ The part below is generated from the code. Rewrite it with
 
 | String | Hebrew name | What it does | Parameters |
 |---|---|---|---|
-| `justify(role=main_source)` | יישור לשני הצדדים | בלוק מלא — השורות מגיעות לשני השוליים. | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `solid-block(role=main_source)` | בלוק אחיד | בלוק מיושר אחד בלי הזחה, שורה אחרונה לימין (גוף הגמרא בווילנא). *(cannot be removed, only replaced)* | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `no-indent(role=main_source)` | ללא הזחה | אין הזחה בשורה הראשונה ולא בשורות שאחריה. *(cannot be removed, only replaced)* | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `first-line-indent(pt=12, role=main_source)` | הזחת שורה ראשונה | השורה הראשונה של כל פסקה פנימה (שו״ת, מוסר). | `pt` = 12, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
+| `justify(role=main_source)` | יישור לשני הצדדים | בלוק מלא — השורות מגיעות לשני השוליים. | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `solid-block(role=main_source)` | בלוק אחיד | בלוק מיושר אחד בלי הזחה, שורה אחרונה לימין (גוף הגמרא בווילנא). *(cannot be removed, only replaced)* | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `no-indent(role=main_source)` | ללא הזחה | אין הזחה בשורה הראשונה ולא בשורות שאחריה. *(cannot be removed, only replaced)* | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `first-line-indent(pt=12, role=main_source)` | הזחת שורה ראשונה | השורה הראשונה של כל פסקה פנימה (שו״ת, מוסר). | `pt` = 12, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
 | `hanging-indent(pt=12, roles=primary_comment+secondary_comment+tertiary_comment)` | הזחה מהשורה השנייה | כל השורות אחרי הראשונה פנימה (המפרשים; פסוק במקראות גדולות). | `pt` = 12, `roles` = primary_comment+secondary_comment+tertiary_comment |
-| `second-line-indent(role=main_source)` | הזחת שורה שנייה (12pt) | כלל הטיפוגרפיה הקבוע: הזחה תלויה של 12 נקודות. *(cannot be removed, only replaced)* | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `chalon(pt=18, mode=opening-word, lines=2, role=main_source)` | חלון | השורה השנייה של הפסקה מתחילה מתחת למילה השנייה של השורה הראשונה — החלון ברוחב מילת הפתיחה, כמו בספרים (או הזחה קבועה, מספר שורות, או כולן). | `pt` = 18, `mode` = opening-word (second-line / window / all / opening-word), `lines` = 2, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `opening-words(count=1, scale=…, font=…, role=main_source)` | מילות פתיחה | המילים הראשונות של כל פסקה מודגשות, ואפשר גם גדולות יותר ובגופן אחר. | `count` = 1, `scale`, `font`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `paragraph-space(before=…, after=…, role=main_source)` | רווח בין פסקאות | רווח לפני ואחרי כל פסקה בנקודות (שורה ריקה = מרחק שורה). | `before`, `after`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `last-line(align=center, role=main_source)` | שורה אחרונה | יישור השורה האחרונה הקצרה של פסקה (ממורכזת תחת הפסקה). | `align` = center (right / center / justify), `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
+| `second-line-indent(role=main_source)` | הזחת שורה שנייה (12pt) | כלל הטיפוגרפיה הקבוע: הזחה תלויה של 12 נקודות. *(cannot be removed, only replaced)* | `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `chalon(pt=18, mode=opening-word, lines=2, role=main_source)` | חלון | השורה השנייה של הפסקה מתחילה מתחת למילה השנייה של השורה הראשונה — החלון ברוחב מילת הפתיחה, כמו בספרים (או הזחה קבועה, מספר שורות, או כולן). | `pt` = 18, `mode` = opening-word (second-line / window / all / opening-word), `lines` = 2, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `opening-words(count=1, scale=…, font=…, role=main_source)` | מילות פתיחה | המילים הראשונות של כל פסקה מודגשות, ואפשר גם גדולות יותר ובגופן אחר. | `count` = 1, `scale`, `font`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `paragraph-space(before=…, after=…, role=main_source)` | רווח בין פסקאות | רווח לפני ואחרי כל פסקה בנקודות (שורה ריקה = מרחק שורה). | `before`, `after`, `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `last-line(align=center, role=main_source)` | שורה אחרונה | יישור השורה האחרונה הקצרה של פסקה (ממורכזת תחת הפסקה). | `align` = center (right / center / justify), `role` = main_source (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
 | `line-fill(on=true, min=0)` | מילוי שורה | השורה האחרונה של טור בעמוד, כשהטקסט ממשיך בעמוד הבא, נפרסת עד סוף השורה (כמו בגמרא ובמקראות גדולות). | `on` = true, `min` = 0 |
 
 #### Headings
 
 | String | Hebrew name | What it does | Parameters |
 |---|---|---|---|
-| `center-title(role=chapter)` | כותרת ממורכזת | כותרת הפרק / הפרשה באמצע. | `role` = chapter (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
-| `heading-style(role=heading, font=…, size=…, bold=…, color=…, align=…, before=…, after=…)` | סגנון כותרת | גופן, גודל, הדגשה, צבע, יישור ורווחים של כותרת. *(cannot be removed, only replaced)* | `role` = heading (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote), `font`, `size`, `bold`, `color`, `align` (right / center / justify), `before`, `after` |
+| `center-title(role=chapter)` | כותרת ממורכזת | כותרת הפרק / הפרשה באמצע. | `role` = chapter (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
+| `heading-style(role=heading, font=…, size=…, bold=…, color=…, align=…, before=…, after=…)` | סגנון כותרת | גופן, גודל, הדגשה, צבע, יישור ורווחים של כותרת. *(cannot be removed, only replaced)* | `role` = heading (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote), `font`, `size`, `bold`, `color`, `align` (right / center / justify), `before`, `after` |
+| `heading-plaque(role=main_title, on=true, style=rounded, frame=…)` | לוח מעוגל סביב הכותרת | מסגרת מעוגלת ומוצללת קלות סביב הכותרת (כמו שם הספר בעמוד הראשון). | `role` = main_title (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote), `on` = true, `style` = rounded (rounded / tab / frame), `frame` (simple_frame / double_ornate / crown_panel / chumash_cartouche / patterned_rect / stepped_frame / corner_ornament / swirl_scroll / filigree_corners / lace_band / oval_cartouche / scroll_corners) |
+| `section-divider(ornament=orn-tp-pearl-curl, width=86)` | עיטור בין פרקים | עיטור קטן ברווח שלפני כל פרק או חלק חדש (לא בראש עמוד). | `ornament` = orn-tp-pearl-curl (orn-tp-pearl-curl / orn-tp-knot-curl / orn-tp-leaf-divider / orn-tp-ring-divider), `width` = 86 |
 
 #### Columns
 
@@ -148,7 +150,8 @@ The part below is generated from the code. Rewrite it with
 
 | String | Hebrew name | What it does | Parameters |
 |---|---|---|---|
-| `running-head(on=true, font=…)` | כותרת עליונה | שורת כותרת בראש כל עמוד, ואפשר בגופן משלה. | `on` = true, `font` |
+| `head-band(on=true)` | רצועה אפורה מאחורי הכותרת העליונה | רצועה אפורה בהירה מאחורי הכותרת העליונה, עם קו דק מתחתיה. | `on` = true |
+| `running-head(on=true, font=…, chapter=…)` | כותרת עליונה | שורת כותרת בראש כל עמוד, ואפשר בגופן משלה. | `on` = true, `font`, `chapter` |
 | `split-title-head(scale=1.3)` | שם הספר מחולק מעל הטורים | חצי שם הספר מעל כל טור, הנושא (פרשה / יום טוב) באמצע, מספר הדף בפינה. | `scale` = 1.3 |
 | `catchword(on=true)` | מילת קישור (השומר) | המילה הראשונה של העמוד הבא בתחתית העמוד, כבדפוסים הישנים. | `on` = true |
 | `vilna-running-head` | כותרת וילנא | שם הפרק, מספר הפרק ושם המסכת בראש הדף, הדף בפינה החיצונית. | — |
@@ -165,7 +168,7 @@ The part below is generated from the code. Rewrite it with
 |---|---|---|---|
 | `dibbur-bold(on=true)` | דיבור המתחיל מודגש | מילות הדיבור המתחיל במפרשים מודגשות. | `on` = true |
 | `vilna-proportions` | פרופורציות וילנא | גודלי הגמרא והמפרשים וריווח השורות כפי שנמדדו בש״ס וילנא, לפי רוחב הדף. *(cannot be removed, only replaced)* | — |
-| `commentary-script-like(role=secondary_comment, like=primary_comment)` | מפרש בכתב של מפרש אחר | תוספות באותיות רש״י כמו רש״י (בש״ס וילנא). *(cannot be removed, only replaced)* | `role` = secondary_comment (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote), `like` = primary_comment (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / verse / footnote) |
+| `commentary-script-like(role=secondary_comment, like=primary_comment)` | מפרש בכתב של מפרש אחר | תוספות באותיות רש״י כמו רש״י (בש״ס וילנא). *(cannot be removed, only replaced)* | `role` = secondary_comment (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote), `like` = primary_comment (main_source / primary_comment / secondary_comment / tertiary_comment / chapter / heading / subtitle / main_title / verse / footnote) |
 | `opening-frame(scope=masechet_start, style=…)` | מסגרת למילה הפותחת | המילה הראשונה בתחילת המסכת בתוך מסגרת מעוטרת (בלי רצועת המכתב). | `scope` = masechet_start (masechet_start / chapter_start), `style` (simple_frame / double_ornate / crown_panel / chumash_cartouche / patterned_rect / stepped_frame / corner_ornament / swirl_scroll / filigree_corners / lace_band / oval_cartouche / scroll_corners) |
 
 #### Page and margins
@@ -182,7 +185,7 @@ The part below is generated from the code. Rewrite it with
 | `engine(name=single_column)` | מנוע עימוד | איזה מנוע מסדר את הדף: גמרא עם ברכיים, מקראות גדולות, טור אחד, שני טורים… *(cannot be removed, only replaced)* | `name` = single_column (rav_text / mikraot_gedolot / source_top_commentary_bottom / two_column / single_column / yiddish_sefer / custom_layout) |
 | `sefer-type(type=prose)` | סוג ספר | כללי הסוג: בגמרא — כותרת וילנא, דף ועמוד, מסגרת פתיחה, גמ׳, עין משפט; בספר בטור אחד — מילת פתיחה מודגשת. *(cannot be removed, only replaced)* | `type` = prose (talmud / chumash / mishnah / halacha / siddur / yiddish / prose) |
 
-### Every trained sefer type as strings (27)
+### Every trained sefer type as strings (28)
 
 **ש״ס וילנא — דף — Talmud Bavli — Vilna folio** (`talmud-bavli`)
 
@@ -456,6 +459,25 @@ catchword
 split-title-head(scale=1.6)
 running-head(font=Frank Ruhl Libre)
 design-version(two-column-sefer=5)
+```
+
+**single-column** (`single-column`)
+
+```
+no-indent
+justify
+kashya
+center-title
+folio(style=hebrew)
+opening-words(count=1, scale=1.12)
+chalon(pt=18, mode=opening-word)
+paragraph-space(before=0, after=3)
+heading-style(role=main_title, bold=true, size=22, align=center, before=16, after=20)
+heading-plaque(role=main_title)
+heading-style(role=chapter, bold=true, size=17, align=center, before=30, after=6)
+heading-style(role=subtitle, bold=true, size=14, align=center, before=0, after=8)
+section-divider(ornament=orn-tp-pearl-curl, width=86)
+running-head(chapter=true)
 ```
 
 **סידור — Siddur** (`siddur`)

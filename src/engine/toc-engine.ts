@@ -10,6 +10,7 @@
  * page-index map (unitId -> printed page number) or from the typeset pages.
  */
 
+import type { CoverArtRow } from './cover-art';
 import {
   BookTypesetDocument,
   ContentRole,
@@ -106,6 +107,9 @@ export interface CoverPageData {
   ornaments?: TitlePageTemplateOrnament[];
   background?: TitlePageBackgroundKind;
   metadataRows?: TitlePageMetadataRow[];
+  /** v0.10.67 — the title and publisher rows the silver cover art is
+   *  drawn around (cover-art.ts). Absent = the art's default anchors. */
+  coverArtRows?: { title?: CoverArtRow; publisher?: CoverArtRow };
 }
 
 /**
@@ -135,6 +139,14 @@ export function titlePageSettingsToCoverData(
     templateMetadata: Object.keys(metadata).length > 0 ? metadata : undefined,
     ornaments: template ? resolveTemplateOrnaments(settings, template) : undefined,
     background: effectiveTitlePageBackground(settings),
+    coverArtRows: (() => {
+      const t = standardRows.find(r => r.fieldId === 'title');
+      const p = standardRows.find(r => r.fieldId === 'publisher');
+      return {
+        title: t ? { baselinePt: t.yBaselinePt, fontSizePt: t.fontSizePt } : undefined,
+        publisher: p ? { baselinePt: p.yBaselinePt, fontSizePt: p.fontSizePt } : undefined,
+      };
+    })(),
     metadataRows: template
       ? layoutTemplateMetadataRows(
           settings,

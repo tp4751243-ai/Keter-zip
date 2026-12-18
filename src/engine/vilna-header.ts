@@ -177,7 +177,9 @@ export function layoutHeaderParts(
   pageSide: 'left' | 'right',
   fontFamily: string,
   fontSizePt: number,
-  blockInsetPt = 0
+  blockInsetPt = 0,
+  /** extra room between the head and the text block (a head band needs it) */
+  liftPt = 0
 ): VilnaHeaderGeom {
   const g = page.geometry;
   const left = textBlockLeft(g) + blockInsetPt;
@@ -185,7 +187,7 @@ export function layoutHeaderParts(
   const size = fontSizePt;
   // Baseline sits just above the text block; never closer to the paper
   // edge than one line of the head itself.
-  const yBaseline = Math.max(size * 1.05, g.marginTop - Math.max(5, size * 0.45));
+  const yBaseline = Math.max(size * 1.05, g.marginTop - Math.max(5, size * 0.45) - liftPt);
   const shaper = new HarfBuzzShaperEngine(size, fontFamily, 400);
   const parts = rawParts.filter(p => p && p.trim());
   const items: VilnaHeaderItem[] = [];

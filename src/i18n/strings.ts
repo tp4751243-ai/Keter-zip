@@ -705,6 +705,16 @@ export const EN_STRINGS: Record<string, string> = {
 "מילת קישור (השומר) בתחתית הדף": "Catchword at the foot of the page",
 "גודל כותרת הדף (ביחס לגוף הטקסט):": "Page head size (relative to the body):",
 "גודל כותרת הדף": "Page head size",
+"עיצוב כותרות ומפרידים": "Heading designs and separators",
+"שם הספר בעמוד הראשון": "Sefer name on the first page",
+"כותרות פרקים": "Chapter headings",
+"בלי עיטור": "No design",
+"לוח מעוגל ומוצל": "Rounded shaded plaque",
+"פס אפור עם קו": "Grey tab with a rule",
+"מסגרת כפולה": "Double frame",
+"קישוט קטן לפני כל פרק חדש": "A small ornament before each new chapter",
+"שם הפרק בכותרת העליונה": "Chapter name in the running head",
+"פס אפור מאחורי הכותרת העליונה": "Grey band behind the running head",
 "תכונות הספר": "Book features",
 "כל תכונה של הספר כמחרוזת: רואים, מוסיפים, מסירים ומקלידים — לכל סוג ספר.": "Every feature of the book as a string: see, add, remove and type — for any book type.",
 "כל תכונה של ספר היא מחרוזת קצרה שאפשר להוסיף לכל ספר — גם לפריסה שאינה אחד מסוגי הספרים המוכנים.": "Every feature of a sefer is a short string you can add to any book — also to a layout that is not one of the ready book types.",
@@ -2427,6 +2437,12 @@ export const EN_STRINGS: Record<string, string> = {
   "כלי עריכת טקסט (T) — לחיצה על טקסט בדף עורכת ישירות במקום": "Type tool (T) — click text on the page to edit directly in place",
   "לחיצה כפולה או T לעריכת הכותרת במקום": "Double-click or press T to edit header in place",
   "עריכת כותרת רצה": "Edit running header",
+  // v0.10.67 — silver cover art.
+  "דמשק כסוף עם חלון מקושת": "Silver damask with arched window",
+  "פסים כסופים עם תחרה": "Silver stripes with lace panel",
+  "פסים כסופים עם שרשרת פנינים": "Silver stripes with bead chain",
+  "שיש אפור עם קשת תחרה": "Gray marble with lace arch",
+  "ברק כסוף עם סלסולים בצדדים": "Silver sheen with side filigree",
 };
 
 /**

@@ -91,6 +91,12 @@ jobs:
         run: npx tsx scripts/training/font-mark-profile-test.ts
       - name: Book-spec typography and line-break rules
         run: npx tsx scripts/training/spec-rules-test.ts
+      - name: Silver cover art (procedural ornaments)
+        run: npx tsx scripts/training/cover-art-test.ts
+      - name: Shulchan Aruch page rules
+        run: npx tsx scripts/training/shulchan-aruch-test.ts
+      - name: One-column sefer rules (Ateret Tzvi reference)
+        run: npx tsx scripts/training/one-column-sefer-test.ts
       - name: Mikraot Gedolot page rules (Devarim 1–2)
         run: npx tsx scripts/training/chumash-harness.ts deuteronomy --no-render --min-score 100
       - name: Brace-tagged prose sefer (Mesilat Yesharim, two columns)

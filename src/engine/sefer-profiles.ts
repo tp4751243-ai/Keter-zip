@@ -93,6 +93,27 @@ export const SEFER_PROFILES: Readonly<Record<string, ReadonlyArray<string>>> = O
     'design-version(two-column-sefer=5)',
   ],
 
+  // ── One-column sefer ──
+  // v0.10.67 — the user's annotated one-column reference (Ateret Tzvi) and
+  // their one-column prints: the first word of each paragraph bold and a
+  // little larger, line 2 indented under the first line's second word, the
+  // sefer name in a rounded shaded plaque, a small ornament before each new
+  // perek, the perek beside the book name in the running head.
+  'single-column': [
+    ...CLASSIC_BODY,
+    'center-title',
+    'folio(style=hebrew)',
+    'opening-words(count=1, scale=1.12)',
+    'chalon(pt=18, mode=opening-word)',
+    'paragraph-space(before=0, after=3)',
+    'heading-style(role=main_title, bold=true, size=22, align=center, before=16, after=20)',
+    'heading-plaque(role=main_title)',
+    'heading-style(role=chapter, bold=true, size=17, align=center, before=30, after=6)',
+    'heading-style(role=subtitle, bold=true, size=14, align=center, before=0, after=8)',
+    'section-divider(ornament=orn-tp-pearl-curl, width=86)',
+    'running-head(chapter=true)',
+  ],
+
   // ── Prayer ──
   siddur: [...CLASSIC_BODY, 'center-title'],
   machzor: [...CLASSIC_BODY, 'center-title', 'folio(style=numbers, position=top_outside)'],

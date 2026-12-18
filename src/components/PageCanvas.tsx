@@ -1,4 +1,6 @@
 import { columnRuleSegments } from '../engine/prose-columns';
+import { pageDecorations, plaqueSvgMarkup, headBandSvgMarkup, DIVIDER_COLOR } from '../engine/page-decorations';
+import { OrnamentLibraryEngine } from '../engine/ornament-library';
 import { openingBoxCommands, openingBoxFontPt } from '../engine/ornament-frames';
 import { isTalmudFolio } from '../engine/sefer-type';
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
@@ -655,6 +657,8 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 
   // Convert points to screen pixels (base 1.25 px per pt at zoom 1.0)
   const scale = zoom * 1.25;
+  // v0.10.67 — heading plaques and section ornaments of this page
+  const pageDeco = useMemo(() => pageDecorations(typesetResult), [typesetResult]);
   const pageW = Math.round(geometry.pageWidth * scale);
   const pageH = Math.round(geometry.pageHeight * scale);
 
@@ -2890,6 +2894,18 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             )}
 
             {/* Traditional Running Header (כותרת רצה ומספר דף) */}
+            {/* v0.10.67 — the grey band behind the running head (before the head, so the head paints over it) */}
+            {pageDeco.headBand && !isTitlePage && (
+              <svg
+                aria-hidden="true"
+                data-testid="head-band"
+                className="absolute pointer-events-none overflow-visible"
+                style={{ left: `${textBlockLeft(geometry) * scale}px`, top: `${geometry.marginTop * scale}px` }}
+                width={1}
+                height={1}
+                dangerouslySetInnerHTML={{ __html: headBandSvgMarkup(pageDeco.headBand, scale) }}
+              />
+            )}
             {vilnaHeader && !isTitlePage && (
               <>
                 {vilnaHeader.items.flatMap((it, ii) =>
@@ -3791,6 +3807,37 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   pointer-events-none — only the lines themselves (see
                   renderLine's pointer-events-auto) receive mouse events,
                   so the stacked containers never swallow clicks. */}
+              {/* v0.10.67 — heading plaques behind the text and the ornament
+                  between sections (engine/page-decorations.ts — the same
+                  drawing as the PDF). */}
+              {pageDeco.plaques.length + pageDeco.dividers.length > 0 && (
+                <svg
+                  aria-hidden="true"
+                  data-testid="page-decorations"
+                  className="absolute left-0 top-0 z-10 pointer-events-none overflow-visible"
+                  width={(geometry.pageWidth - geometry.marginInside - geometry.marginOutside) * scale}
+                  height={(geometry.pageHeight - geometry.marginTop - geometry.marginBottom) * scale}
+                >
+                  {pageDeco.plaques.map((pq, i) => (
+                    <g key={`pq-${i}`} dangerouslySetInnerHTML={{ __html: plaqueSvgMarkup(pq, scale) }} />
+                  ))}
+                  {pageDeco.dividers.map((dv, i) => {
+                    const vb = OrnamentLibraryEngine.TITLE_PAGE_ORNAMENT_VIEWBOX[dv.ornamentId];
+                    return vb ? (
+                      <svg
+                        key={`dv-${i}`}
+                        x={dv.x * scale}
+                        y={dv.y * scale}
+                        width={dv.w * scale}
+                        height={dv.h * scale}
+                        viewBox={`0 0 ${vb.w} ${vb.h}`}
+                        preserveAspectRatio="none"
+                        dangerouslySetInnerHTML={{ __html: OrnamentLibraryEngine.titlePageOrnamentSvgMarkup(dv.ornamentId, DIVIDER_COLOR) }}
+                      />
+                    ) : null;
+                  })}
+                </svg>
+              )}
               <div data-tier="source" className="absolute inset-0 z-20 pointer-events-none">
                 {sourceLines.map(line => renderLine(line, 'src'))}
               </div>

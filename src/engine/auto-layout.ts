@@ -73,7 +73,7 @@ import {
 import { seferTypeForRecipe, type SeferType } from './sefer-type';
 import { applyGenreTypography, applyRecipeToSettings as applyRecipeToSettingsEngine } from './layout-recipes';
 import { applyFeatureStrings } from './feature-strings';
-import { engineStringsFor } from './sefer-profiles';
+import { engineStringsFor, profileFor } from './sefer-profiles';
 import type { LayoutRecipe } from './layout-recipes';
 import { classifyShasParagraph, normalizeHebrewForMatch } from './vilna-shas';
 import { classifyYiddishParagraph, detectYiddish } from './yiddish-sefarim';
@@ -244,6 +244,12 @@ const AUTHOR_MARKERS: ReadonlyArray<AuthorMarker> = Object.freeze([
   { name: 'Shach', nameHe: 'ש״ך', styleSubstrings: ['shach', 'shakh', 'ש״ך', 'שך'], openRes: [/^(ש["״]ך)/], tier: 'outer_commentaries' },
   { name: 'Taz', nameHe: 'ט״ז', styleSubstrings: ['taz', 'ט״ז', 'טז'], openRes: [/^(ט["״]ז)/], tier: 'outer_commentaries' },
   { name: "Be'er Hetev", nameHe: 'באר היטב', styleSubstrings: ["be'er hetev", 'beer hetev', 'באר היטב'], openRes: [/^(באר היטב)/], tier: 'outer_commentaries' },
+  // v0.10.67 — the rest of the Shulchan Aruch page (shulchan-aruch.ts).
+  { name: "Be'er HaGolah", nameHe: 'באר הגולה', styleSubstrings: ["be'er hagolah", 'beer hagolah', 'באר הגולה'], openRes: [/^(באר הגולה)/], tier: 'outer_commentaries' },
+  { name: 'Magen Avraham', nameHe: 'מגן אברהם', styleSubstrings: ['magen avraham', 'מגן אברהם'], openRes: [/^(מגן אברהם)/], tier: 'outer_commentaries' },
+  { name: 'Biur HaGra', nameHe: 'ביאור הגר״א', styleSubstrings: ['biur hagra', 'ביאור הגר"א', 'ביאור הגר״א'], openRes: [/^(ביאור הגר["״]א|באור הגר["״]א)/], tier: 'outer_commentaries' },
+  { name: 'Machatzit HaShekel', nameHe: 'מחצית השקל', styleSubstrings: ['machatzit hashekel', 'מחצית השקל'], openRes: [/^(מחצית השקל)/], tier: 'outer_commentaries' },
+  { name: 'Pri Megadim', nameHe: 'פרי מגדים', styleSubstrings: ['pri megadim', 'פרי מגדים'], openRes: [/^(פרי מגדים)/], tier: 'outer_commentaries' },
   { name: 'Mishnah Berurah', nameHe: 'משנה ברורה', styleSubstrings: ['mishnah berurah', 'mishna berura', 'משנה ברורה'], openRes: [/^(משנה ברורה|מ"ב)/], tier: 'outer_commentaries' },
   { name: 'Rabbeinu Chananel', nameHe: 'רבינו חננאל', styleSubstrings: ['chananel', 'hananel', 'חננאל'], openRes: [/^(רבינו חננאל|ר"ח)/], tier: 'outer_commentaries' },
   { name: 'Ran', nameHe: 'ר״ן (רבינו ניסים)', styleSubstrings: ['rabbeinu nissim', 'ניסים'], styleRe: /(^|[^a-z])ran([^a-z]|$)/, openRes: [/^(ר["״]ן|רבינו ניסים)/], tier: 'outer_commentaries' },
@@ -650,7 +656,9 @@ export function applyRecipeToSettingsById(
 ): ProfessionalDesignSettings {
   const settings = freshDesignFor(previous);
   if (recipeId === 'single-column') {
-    return DesignSettingsEngine.updateLayoutSettings(settings, { layoutType: 'single_column' }, 'ai');
+    // v0.10.67 — the trained one-column sefer (sefer-profiles.ts), not a bare layout type
+    const plain = DesignSettingsEngine.updateLayoutSettings(settings, { layoutType: 'single_column' }, 'ai');
+    return applyFeatureStrings(plain, [...profileFor('single-column'), 'sefer-type(prose)']).settings;
   }
   if (recipeId === 'two-column') {
     return DesignSettingsEngine.updateLayoutSettings(settings, { layoutType: 'two_column' }, 'ai');

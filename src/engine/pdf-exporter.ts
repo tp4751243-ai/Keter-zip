@@ -5,6 +5,7 @@
  * typography with full Nikud, Taamim, Noto Rashi Hebrew font, and mathematical word spacing justification.
  */
 
+import { coverArtDataUrl, getRasterizedCoverArt, rasterizeCoverArt, type CoverArtOptions, type CoverArtRow } from './cover-art';
 import { columnRuleSegments } from './prose-columns';
 import { isTalmudFolio } from './sefer-type';
 import { jsPDF } from 'jspdf';
@@ -24,6 +25,8 @@ import {
   TransitionMarkerGeom,
   TypesetLine,
 } from '../types/typesetter';
+import { formatBodyFolioLabel } from './vilna-shas';
+import { pageDecorations, drawPlaquesOnCanvas, drawDividersOnCanvas, drawPlaquesOnPdf, drawDividersOnPdf, drawHeadBandOnCanvas, drawHeadBandOnPdf } from './page-decorations';
 import { OrnamentLibraryEngine } from './ornament-library';
 import { drawOrnamentCommandsOnCanvas, drawOrnamentCommandsOnPdf, openingBoxCommands, openingBoxFontPt, pathToPdfSegments, scalePathData } from './ornament-frames';
 import { computeSpineWidthMm } from './book-production';
@@ -36,6 +39,7 @@ import {
 import { buildTocFromBook, CoverPageData, TocEntry, titlePageSettingsToCoverData } from './toc-engine';
 import {
   effectiveTitlePageBackground,
+  coverArtStyleOf,
   effectiveTitlePageBorderStyleId,
   layoutTemplateMetadataRows,
   readTitlePageTemplateState,
@@ -238,6 +242,9 @@ export interface TitlePagePlanData {
   ornaments?: TitlePageTemplateOrnament[];
   background?: TitlePageBackgroundKind;
   metadataRows?: TitlePageMetadataRow[];
+  /** v0.10.67 — rows the silver cover art is drawn around. */
+  titleArtRow?: CoverArtRow;
+  publisherArtRow?: CoverArtRow;
   titleRowYBaselinePt?: number;
   publisherRowYBaselinePt?: number;
 }
@@ -491,9 +498,9 @@ export class PdfExporter {
     fontSize: number,
     isBold: boolean,
     colorHex: string
-  ): void {
+  ): number {
     const words = phrase.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return;
+    if (words.length === 0) return rightX;
     const gapPt = fontSize * 0.28;
     const wordWidths = words.map(w =>
       Math.max(fontSize * 0.6, PdfNativeTextEngine.stripNikud(w).length * fontSize * 0.52)
@@ -514,6 +521,8 @@ export class PdfExporter {
       });
       curRight -= wW + gapPt;
     }
+    /** the phrase's left edge (v0.10.67: the TOC leader runs up to it) */
+    return curRight + gapPt;
   }
 
   /**
@@ -791,6 +800,65 @@ export class PdfExporter {
     };
   }
 
+  /** v0.10.67 — the cover-art options for a cover (page size + the rows). */
+  private static coverArtOptionsFor(cover: CoverPageData, geometry: PageGeometry): CoverArtOptions {
+    return {
+      widthPt: geometry.pageWidth,
+      heightPt: geometry.pageHeight,
+      title: cover.coverArtRows?.title,
+      publisher: cover.coverArtRows?.publisher,
+    };
+  }
+
+  /**
+   * v0.10.67 — raster the silver cover art of the cover and of every
+   * in-document title page before the (synchronous) page writers run.
+   * Never throws: a failed raster leaves the flat silver fill.
+   */
+  public static async prepareCoverArtForExport(
+    cover: CoverPageData | null | undefined,
+    pages: PageTypesetResult[],
+    bookTitle: string,
+    geometry: PageGeometry
+  ): Promise<void> {
+    const covers: CoverPageData[] = [];
+    if (cover) covers.push(cover);
+    for (const page of pages) {
+      const tp = page.designSettings?.titlePage;
+      if (!page.isTitlePage || page.isBackOfTitle || !tp?.enabled) continue;
+      covers.push(titlePageSettingsToCoverData(tp, page.headerTitle || bookTitle || 'ספר קודש', geometry.pageHeight));
+    }
+    for (const c of covers) {
+      const style = coverArtStyleOf(c.background);
+      if (!style) continue;
+      try {
+        await rasterizeCoverArt(style, this.coverArtOptionsFor(c, geometry));
+      } catch {
+        // flat fill fallback
+      }
+    }
+  }
+
+  /** The plan-side art options (title / publisher rows from the plan). */
+  private static coverArtOptionsForPlan(tp: TitlePagePlanData, geometry: PageGeometry): CoverArtOptions {
+    return {
+      widthPt: geometry.pageWidth,
+      heightPt: geometry.pageHeight,
+      title: tp.titleArtRow,
+      publisher: tp.publisherArtRow,
+    };
+  }
+
+  /** The art data URL a title page's canvas render will ask for, or null. */
+  private static buildPlanTitlePageForArt(page: PageTypesetResult): string | null {
+    const tp = page.designSettings?.titlePage;
+    if (!tp?.enabled) return null;
+    const style = coverArtStyleOf(effectiveTitlePageBackground(tp));
+    if (!style) return null;
+    const c = titlePageSettingsToCoverData(tp, page.headerTitle || 'ספר קודש', page.geometry.pageHeight);
+    return coverArtDataUrl(style, this.coverArtOptionsFor(c, page.geometry));
+  }
+
   public static renderCoverPageToPdf(
     doc: jsPDF,
     cover: CoverPageData,
@@ -813,13 +881,28 @@ export class PdfExporter {
     // warm #F5EDDC, textured #FCFAF5 + a faint dot pattern. Black-only
     // press output stays white.
     const bg = cover.background ?? 'plain';
-    const bgFill: [number, number, number] = blackOnly
+    const artStyle = coverArtStyleOf(bg);
+    const bgFill: [number, number, number] = artStyle
+      ? [233, 234, 236]
+      : blackOnly
       ? [255, 255, 255]
       : bg === 'warm'
         ? [245, 237, 220]
         : [252, 250, 245];
     doc.setFillColor(...bgFill);
     doc.rect(0, 0, mediaW, mediaH, 'F');
+    if (artStyle) {
+      // v0.10.67 — silver cover art: the raster made before the export
+      // (prepareCoverArtForExport). Missing raster = the flat silver fill.
+      const art = getRasterizedCoverArt(artStyle, this.coverArtOptionsFor(cover, geometry));
+      if (art) {
+        try {
+          doc.addImage(art, 'JPEG', frontXOffset, bleed, geometry.pageWidth, geometry.pageHeight);
+        } catch {
+          // keep the flat fill
+        }
+      }
+    }
     if (!blackOnly && bg === 'textured') {
       doc.setFillColor(232, 226, 214);
       for (let dy = 12; dy < mediaH; dy += 24) {
@@ -1056,7 +1139,7 @@ export class PdfExporter {
       if (orn.position === 'topCenter') {
         y = bleed + 10;
       } else if (orn.position === 'belowTitle') {
-        y = (titleRowForOrnament?.yBaselinePt ?? geometry.pageHeight * 0.42) + bleed + 10;
+        y = (titleRowForOrnament?.yBaselinePt ?? geometry.pageHeight * 0.42) + bleed + 10 + (orn.dyPt ?? 0);
       } else if (orn.position === 'abovePublisher') {
         y = (publisherRow?.yBaselinePt ?? geometry.pageHeight * 0.88) + bleed - h - 10;
       } else {
@@ -1127,6 +1210,11 @@ export class PdfExporter {
       leader?: 'dots' | 'line' | 'none';
       /** v0.10.64 — the PDF page an entry links to (no link when undefined) */
       linkPageOf?: (entry: TocEntry) => number | undefined;
+      /** v0.10.67 — the book name in the head of the contents page */
+      headText?: string;
+      /** v0.10.67 — the contents page's own number (when it counts in the numbering) */
+      folioText?: string;
+      folioOnLeft?: boolean;
     } = {}
   ): void {
     const blackOnly = opts.colorMode === 'blackOnly';
@@ -1143,6 +1231,13 @@ export class PdfExporter {
     doc.rect(0, 0, mediaW, mediaH, 'F');
     this.drawTrimCropMarks(doc, mediaW, mediaH, bleed, blackOnly ? [150, 150, 150] : [153, 148, 142]);
 
+    // v0.10.67 — the head: the book name over the page, the number on the outer corner
+    const headY = Math.max(14 + bleed, mTop - 12);
+    if (opts.headText) this.drawCenteredPhrase(doc, opts.headText, mediaW / 2, headY, mediaH, 10.5, false, g('#2C2A29'));
+    if (opts.folioText) {
+      if (opts.folioOnLeft) this.drawRightPhrase(doc, opts.folioText, mLeft + opts.folioText.length * 6.5 + 4, headY, mediaH, 11, true, g('#121214'));
+      else this.drawRightPhrase(doc, opts.folioText, mRight, headY, mediaH, 11, true, g('#121214'));
+    }
     this.drawCenteredPhrase(doc, 'תוכן העניינים', mediaW / 2, mTop + 24, mediaH, 20, true, g('#121214'));
     const ruleRgb = blackOnly ? this.toGrayRgb(184, 174, 160) : [184, 174, 160];
     doc.setDrawColor(ruleRgb[0], ruleRgb[1], ruleRgb[2]);
@@ -1157,7 +1252,7 @@ export class PdfExporter {
       const indent = (entry.level - 1) * 18;
       const titleRight = mRight - indent;
       const pageNum = entry.folioLabel || (entry.pageNumber !== undefined ? String(entry.pageNumber) : '');
-      this.drawRightPhrase(doc, entry.title, titleRight, y, mediaH, fontSize, isBold, g('#121214'));
+      const titleLeft = this.drawRightPhrase(doc, entry.title, titleRight, y, mediaH, fontSize, isBold, g('#121214'));
       const target = opts.linkPageOf?.(entry);
       if (target) {
         try {
@@ -1169,13 +1264,15 @@ export class PdfExporter {
       if (pageNum) {
         // Dotted leader between the title and the page number.
         const numW = pageNum.length * fontSize * 0.55 + 6;
-        const leaderRight = mLeft + numW + 8;
-        const leaderLeft = titleRight - 220 > leaderRight ? titleRight - 220 : leaderRight;
+        // v0.10.67 — the dots run the whole way from the title to the
+        // number (the user's one-column reference), not a fixed 220 pt
+        const leaderRight = mLeft + numW + 6;
+        const leaderLeft = Math.max(leaderRight, titleLeft - 6);
         const dotRgb = blackOnly ? this.toGrayRgb(184, 174, 160) : [184, 174, 160];
         doc.setDrawColor(dotRgb[0], dotRgb[1], dotRgb[2]);
         doc.setLineWidth(0.5);
         try {
-          (doc as any).setLineDashPattern(leaderStyle === 'line' ? [] : [1, 4], 0);
+          (doc as any).setLineDashPattern(leaderStyle === 'line' ? [] : [0.9, 3.1], 0);
         } catch {
           // jsPDF builds without dash support still draw a plain leader.
         }
@@ -1189,6 +1286,36 @@ export class PdfExporter {
       }
       y += lineH;
     }
+  }
+
+  /**
+   * v0.10.67 — move every printed body folio on by `shift` (the contents
+   * pages counted in the numbering). The page's head carries its folio
+   * too; that word is replaced in place.
+   */
+  public static shiftBodyFolios(
+    pages: PageTypesetResult[],
+    shift: number,
+    layoutType: string,
+    pageElements: Parameters<typeof formatBodyFolioLabel>[2]
+  ): PageTypesetResult[] {
+    if (shift <= 0) return pages;
+    let n = 0;
+    return pages.map(p => {
+      if (p.isTitlePage || p.isImageOnlyPage || !p.folioDisplay || p.amudKey) return p;
+      const label = formatBodyFolioLabel(n + shift, layoutType, pageElements, false).folioDisplay;
+      n++;
+      const old = p.folioDisplay;
+      const vilnaHeader = p.vilnaHeader
+        ? {
+            ...p.vilnaHeader,
+            items: p.vilnaHeader.items.map(it =>
+              it.kind === 'folio' ? { ...it, words: it.words.map(w => (w.text === old ? { ...w, text: label } : w)) } : it
+            ),
+          }
+        : p.vilnaHeader;
+      return { ...p, folioDisplay: label, pageNumberHebrew: label, vilnaHeader };
+    });
   }
 
   /**
@@ -1719,6 +1846,14 @@ export class PdfExporter {
             })(),
             ornaments: tpTemplate ? resolveTemplateOrnaments(tp, tpTemplate) : undefined,
             background: effectiveTitlePageBackground(tp),
+            titleArtRow: (() => {
+              const r = tpStandardRows.find(x => x.fieldId === 'title');
+              return r ? { baselinePt: r.yBaselinePt, fontSizePt: r.fontSizePt } : undefined;
+            })(),
+            publisherArtRow: (() => {
+              const r = tpStandardRows.find(x => x.fieldId === 'publisher');
+              return r ? { baselinePt: r.yBaselinePt, fontSizePt: r.fontSizePt } : undefined;
+            })(),
             metadataRows: tpTemplate
               ? layoutTemplateMetadataRows(
                   tp,
@@ -2145,6 +2280,11 @@ export class PdfExporter {
         ctx.fillStyle = '#F5EDDC';
         ctx.fillRect(0, 0, geometry.pageWidth, geometry.pageHeight);
       }
+      const canvasArt = coverArtStyleOf(tp.background);
+      if (canvasArt) {
+        const artImg = getLoadedBorderImage(coverArtDataUrl(canvasArt, this.coverArtOptionsForPlan(tp, geometry)));
+        if (artImg) ctx.drawImage(artImg, 0, 0, geometry.pageWidth, geometry.pageHeight);
+      }
       if (tp.customBorderImageDataUrl) {
         const img = getLoadedBorderImage(tp.customBorderImageDataUrl);
         if (img) {
@@ -2244,7 +2384,7 @@ export class PdfExporter {
         if (orn.position === 'topCenter') {
           y = 10;
         } else if (orn.position === 'belowTitle') {
-          y = (tp.titleRowYBaselinePt ?? geometry.pageHeight * 0.42) + 10;
+          y = (tp.titleRowYBaselinePt ?? geometry.pageHeight * 0.42) + 10 + (orn.dyPt ?? 0);
         } else if (orn.position === 'abovePublisher') {
           y = (tp.publisherRowYBaselinePt ?? geometry.pageHeight * 0.88) - h - 10;
         } else {
@@ -2254,6 +2394,9 @@ export class PdfExporter {
       }
       return canvas;
     }
+
+    // v0.10.67 — the grey band behind the running head
+    drawHeadBandOnCanvas(ctx, pageDecorations(page), textBlockLeft(page.geometry), page.geometry.marginTop);
 
     // 3. Running Header, Hebrew Folio & Continuation Header (respecting pageElements settings)
     const folioNumberText =
@@ -2452,6 +2595,11 @@ export class PdfExporter {
       PdfExporter.drawOpeningBoxOnCanvas(ctx, renderPlan.openingWordBox, renderPlan.openingDecorationThicknessPt ?? 1.1);
     }
 
+    // v0.10.67 — heading plaques behind the text, section dividers between sections
+    const pageDeco = pageDecorations(page);
+    drawPlaquesOnCanvas(ctx, pageDeco, textBlockLeft(page.geometry), page.geometry.marginTop);
+    drawDividersOnCanvas(ctx, pageDeco, textBlockLeft(page.geometry), page.geometry.marginTop);
+
     // 6. Draw all solved lines & words from the authoritative renderPlan
     for (const lineCmd of renderPlan.lines) {
       const defaultFill =
@@ -2570,6 +2718,9 @@ export class PdfExporter {
     const dataUrl =
       page.isTitlePage && tp?.enabled ? tp.customBorderImage?.dataUrl : undefined;
     if (dataUrl) await loadBorderImage(dataUrl);
+    // v0.10.67 — the silver cover art, warmed the same way.
+    const plan = page.isTitlePage && tp?.enabled ? this.buildPlanTitlePageForArt(page) : null;
+    if (plan) await loadBorderImage(plan);
     return this.renderPageToCanvas(page, scale);
   }
 
@@ -2684,6 +2835,9 @@ export class PdfExporter {
         curRight -= wW + gapPt;
       }
     };
+
+    // v0.10.67 — the grey band behind the running head
+    drawHeadBandOnPdf(doc, pageDecorations(page), textBlockLeft(geometry) + bleedPt, geometry.marginTop + bleedPt, blackOnly);
 
     // 3. Running Header, Hebrew Folio & Continuation Header
     const hebrewFolio = this.toHebrewGematria(pageNumber);
@@ -2969,6 +3123,17 @@ export class PdfExporter {
           true,
           '#3B2F1E'
         );
+      }
+    }
+
+    // v0.10.67 — heading plaques behind the text, section dividers between sections
+    {
+      const pageDeco = pageDecorations(page);
+      if (pageDeco.plaques.length || pageDeco.dividers.length) {
+        const dox = textBlockLeft(geometry) + bleedPt;
+        const doy = geometry.marginTop + bleedPt;
+        drawPlaquesOnPdf(doc, pageDeco, dox, doy, blackOnly);
+        drawDividersOnPdf(doc, pageDeco, dox, doy);
       }
     }
 
@@ -3432,23 +3597,36 @@ export class PdfExporter {
 
     let tocEntries: TocEntry[] = [];
     let tocPages: TocEntry[][] = [];
+    let tocCountsInNumbering = 0;
     if (opts.includeToc) {
       const supplied = opts.tocEntries ?? null;
       const tocOpts = { maxLevel: opts.tocMaxLevel, includeBookTitle: opts.tocIncludeBookTitle };
       const draft = supplied ?? buildTocFromBook(bookDoc, bodyPages, 0, tocOpts);
       const tocPageCount = Math.max(1, Math.ceil(draft.length / this.TOC_ENTRIES_PER_PAGE));
       const frontMatterOffset = (cover ? 1 : 0) + tocPageCount;
+      // v0.10.67 — "in some sefarim the index is included in the page
+      // numbering" (the user): with front matter numbered, the contents
+      // pages take the first numbers and the body's folios move on.
+      if (bookDoc.designSettings?.pageElements?.folioNumbering?.excludeFrontMatter === false) {
+        tocCountsInNumbering = tocPageCount;
+        // numbered over the whole book, then the chosen range taken from it
+        const shifted = this.shiftBodyFolios(bookDoc.pages, tocPageCount, bookDoc.layoutType, bookDoc.designSettings?.pageElements);
+        const byPage = new Map(bookDoc.pages.map((p, i) => [p, shifted[i]] as const));
+        bodyPages = bodyPages.map(p => byPage.get(p) ?? p);
+      }
       tocEntries = supplied
         ? supplied.map(e => ({
             ...e,
             pageNumber: e.pageNumber !== undefined ? e.pageNumber + frontMatterOffset : undefined,
           }))
-        : buildTocFromBook(bookDoc, bodyPages, frontMatterOffset, tocOpts);
+        : buildTocFromBook(bookDoc, bodyPages, tocCountsInNumbering ? 0 : frontMatterOffset, tocOpts);
       for (let i = 0; i < tocEntries.length; i += this.TOC_ENTRIES_PER_PAGE) {
         tocPages.push(tocEntries.slice(i, i + this.TOC_ENTRIES_PER_PAGE));
       }
       if (tocPages.length === 0) tocPages = [[]];
     }
+
+    await this.prepareCoverArtForExport(cover, bodyPages, bookDoc.title, geometry);
 
     if (opts.spreads) {
       return this.generateSpreadPdf(
@@ -3524,11 +3702,16 @@ export class PdfExporter {
       const i = e.unitId ? unitBodyIndex.get(e.unitId) : undefined;
       return i === undefined ? undefined : bodyStartPdfPage + i;
     };
-    for (const entries of tocPages) {
+    for (const [tocIdx, entries] of tocPages.entries()) {
       addPdfPage(mediaW, mediaH);
       this.renderTocPageToPdf(doc, entries, geometry, {
         bleedPt,
         colorMode: opts.colorMode,
+        headText: bookDoc.title || undefined,
+        folioText: tocCountsInNumbering
+          ? formatBodyFolioLabel(tocIdx, bookDoc.layoutType, bookDoc.designSettings?.pageElements, false).folioDisplay
+          : undefined,
+        folioOnLeft: tocIdx % 2 === 0,
         leader: tocCfg?.leader,
         linkPageOf: tocCfg?.links ? pdfPageOfEntry : undefined,
       });

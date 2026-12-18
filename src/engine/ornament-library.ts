@@ -15,6 +15,7 @@ import {
   PlacedOrnament,
 } from '../types/typesetter';
 import { TypesettingRulesEngine } from './typesetting-rules-engine';
+import { pathToPdfSegments, scalePathData } from './ornament-frames';
 
 const STORAGE_KEY = 'keter_personal_ornament_library_v1';
 
@@ -115,7 +116,98 @@ export const BUILTIN_ORNAMENTS: OrnamentAsset[] = [
     heightPt: 24,
     isUserUploaded: false,
   },
+  // v0.10.67 — silver-cover dividers (original drawings).
+  {
+    id: 'orn-tp-pearl-curl',
+    name: 'מפריד סלסול ופנינה לשער (Title-page pearl-and-curl divider)',
+    placement: 'topic_ending',
+    format: 'svg_builtin',
+    svgPathOrDataUrl: 'builtin:tp_pearl_curl',
+    widthPt: 120,
+    heightPt: 28,
+    isUserUploaded: false,
+  },
+  {
+    id: 'orn-tp-knot-curl',
+    name: 'מפריד קשר וסלסול לשער (Title-page knot-and-curl divider)',
+    placement: 'topic_ending',
+    format: 'svg_builtin',
+    svgPathOrDataUrl: 'builtin:tp_knot_curl',
+    widthPt: 120,
+    heightPt: 24,
+    isUserUploaded: false,
+  },
 ];
+
+/** A path-built title-page ornament: absolute M / L / C / Z path data in
+ *  its viewBox, filled or stroked (weight × 1.2 viewBox units). One
+ *  description, three renderers (SVG, canvas, PDF). */
+interface PathOrnamentPart { d: string; filled: boolean; weight: number }
+
+function mirrorX(d: string, w: number): string {
+  // Flip every x of an absolute M/L/C/Z path about the viewBox centre.
+  const out: string[] = [];
+  const tokens = d.trim().split(/\s+/);
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i++];
+    if (/^[MLC]$/.test(t)) {
+      out.push(t);
+      const pairs = t === 'C' ? 3 : 1;
+      for (let k = 0; k < pairs; k++) {
+        const x = parseFloat(tokens[i++]);
+        const y = parseFloat(tokens[i++]);
+        out.push(String(Math.round((w - x) * 100) / 100), String(y));
+      }
+    } else {
+      out.push(t);
+    }
+  }
+  return out.join(' ');
+}
+
+function circleD(cx: number, cy: number, r: number): string {
+  const k = 0.5523 * r;
+  return `M ${cx + r} ${cy} C ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} C ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} C ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} C ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} Z`;
+}
+
+function buildPathOrnaments(): Record<string, PathOrnamentPart[]> {
+  // Pearl and curl (120 × 28): a pearl between two scrolls that roll
+  // outward into spirals, a leaf on each stem and a tapering tail rule.
+  const pearlHalf: PathOrnamentPart[] = [
+    { d: 'M 54 14 C 48 14 44 8.5 37 8 C 30 7.6 26.5 13 29 17 C 31 20.4 36 19.6 36.4 16 C 36.7 13.6 34.2 12.6 32.8 14', filled: false, weight: 1.1 },
+    { d: 'M 44 12 C 42 18 36 22.5 30 22 C 26 21.6 25 18.5 27 17.6', filled: false, weight: 0.7 },
+    { d: 'M 47 13 C 45 9.2 41 7.4 37.6 8.4 C 40 11 43.6 12.8 47 13 Z', filled: true, weight: 1 },
+    { d: 'M 25 14 L 4 14', filled: false, weight: 0.6 },
+    { d: circleD(32.8, 14, 1.4), filled: true, weight: 1 },
+    { d: circleD(4, 14, 1.2), filled: true, weight: 1 },
+  ];
+  const pearl: PathOrnamentPart[] = [
+    ...pearlHalf,
+    ...pearlHalf.map(p => ({ ...p, d: mirrorX(p.d, 120) })),
+    { d: circleD(60, 14, 4.2), filled: false, weight: 1 },
+    { d: circleD(60, 14, 2), filled: true, weight: 1 },
+    { d: circleD(60, 6.4, 1.3), filled: true, weight: 1 },
+    { d: circleD(60, 21.6, 1.3), filled: true, weight: 1 },
+  ];
+  // Knot and curl (120 × 24): two interlaced loops at the centre and a
+  // rule each way ending in a small curl.
+  const knotHalf: PathOrnamentPart[] = [
+    { d: 'M 50 12 L 14 12', filled: false, weight: 0.8 },
+    { d: 'M 14 12 C 9 12 6 8.5 8 6.4 C 9.6 4.8 12.4 5.8 11.8 8', filled: false, weight: 0.8 },
+    { d: 'M 14 12 C 9 12 6 15.5 8 17.6 C 9.6 19.2 12.4 18.2 11.8 16', filled: false, weight: 0.8 },
+    { d: circleD(54, 12, 5.2), filled: false, weight: 1 },
+  ];
+  const knot: PathOrnamentPart[] = [
+    ...knotHalf,
+    ...knotHalf.map(p => ({ ...p, d: mirrorX(p.d, 120) })),
+    { d: 'M 50 12 C 54 4.5 66 4.5 70 12 C 66 19.5 54 19.5 50 12 Z', filled: false, weight: 1.1 },
+    { d: circleD(60, 12, 1.6), filled: true, weight: 1 },
+  ];
+  return { 'orn-tp-pearl-curl': pearl, 'orn-tp-knot-curl': knot };
+}
+
+const PATH_ORNAMENTS = buildPathOrnaments();
 
 export class OrnamentLibraryEngine {
   /**
@@ -879,6 +971,8 @@ export class OrnamentLibraryEngine {
     'orn-tp-top-medallion': { w: 100, h: 30 },
     'orn-tp-leaf-divider': { w: 120, h: 24 },
     'orn-tp-ring-divider': { w: 140, h: 24 },
+    'orn-tp-pearl-curl': { w: 120, h: 28 },
+    'orn-tp-knot-curl': { w: 120, h: 24 },
   };
 
   /**
@@ -888,6 +982,14 @@ export class OrnamentLibraryEngine {
    */
   public static titlePageOrnamentSvgMarkup(assetId: string, colorHex = '#2A2622'): string {
     const c = colorHex;
+    const parts = PATH_ORNAMENTS[assetId];
+    if (parts) {
+      return parts
+        .map(p => p.filled
+          ? `<path d="${p.d}" fill="${c}" />`
+          : `<path d="${p.d}" fill="none" stroke="${c}" stroke-width="${Math.round(p.weight * 1.2 * 100) / 100}" stroke-linecap="round" />`)
+        .join('');
+    }
     if (assetId === 'orn-tp-foot-emblem') {
       // Crown-like medallion: outer ring, inner arch, centre diamond, side dots.
       return [
@@ -951,6 +1053,25 @@ export class OrnamentLibraryEngine {
     if (!vb) return;
     const sx = w / vb.w;
     const sy = h / vb.h;
+    const pathParts = PATH_ORNAMENTS[assetId];
+    if (pathParts && typeof Path2D !== 'undefined') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(sx, sy);
+      ctx.strokeStyle = colorHex;
+      ctx.fillStyle = colorHex;
+      ctx.lineCap = 'round';
+      for (const p of pathParts) {
+        const path = new Path2D(p.d);
+        if (p.filled) ctx.fill(path);
+        else {
+          ctx.lineWidth = p.weight * 1.2;
+          ctx.stroke(path);
+        }
+      }
+      ctx.restore();
+      return;
+    }
     const X = (vx: number) => x + vx * sx;
     const Y = (vy: number) => y + vy * sy;
     ctx.save();
@@ -1058,6 +1179,16 @@ export class OrnamentLibraryEngine {
     const Y = (vy: number) => y + vy * sy;
     doc.setDrawColor(r, g, b);
     doc.setFillColor(r, g, b);
+    const pathParts = PATH_ORNAMENTS[assetId];
+    if (pathParts) {
+      for (const p of pathParts) {
+        doc.setLineWidth(Math.max(0.3, p.weight * 1.2 * s));
+        for (const sub of pathToPdfSegments(scalePathData(p.d, sx, sy), x, y)) {
+          doc.lines(sub.segments, sub.startX, sub.startY, [1, 1], p.filled ? 'F' : 'S', sub.closed);
+        }
+      }
+      return;
+    }
     doc.setLineWidth(Math.max(0.4, 1.1 * s));
     const diamond = (cx: number, cy: number, rr: number) => {
       doc.triangle(X(cx), Y(cy - rr), X(cx + rr), Y(cy), X(cx), Y(cy + rr), 'F');

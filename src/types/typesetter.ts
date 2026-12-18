@@ -910,6 +910,8 @@ export interface PageTypesetResult {
   chumashHeadings?: string[];
   /** Layout training T8 — prose pages: the perek in effect on the page (for the book · perek head). */
   runningChapter?: string;
+  /** v0.10.67 — laid out by the Shulchan Aruch page engine (shulchan-aruch.ts). */
+  halachaPage?: boolean;
   /** Layout training T12 — a Mikraot Gedolot introduction page (commentary הקדמה, no pesukim). */
   chumashIntro?: boolean;
   /** Talmud: the amud this page sets ("ב.", "ב:"), from the import's דף headings — one amud per page. */

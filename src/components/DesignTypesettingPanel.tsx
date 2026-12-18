@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { RangeInput } from './RangeInput';
 import { FeatureStringsEditor } from './FeatureStringsEditor';
+import { applyFeatureStrings } from '../engine/feature-strings';
 import { BookSpecEditor } from './BookSpecEditor';
 import { TabSpecSettings } from './TabSpecSettings';
 import { SETTINGS_TABS, type SettingsTabId } from '../engine/settings-tabs';
@@ -2330,6 +2331,54 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                   }}
                   className="w-full accent-[var(--ui-accent)]"
                 />
+              </div>
+              {/* v0.10.67 — heading designs, section ornament and head band (from the user's prints) */}
+              <div className="pt-2 space-y-2" data-testid="design-heading-decor">
+                <div className="text-[11px] font-bold">{t("עיצוב כותרות ומפרידים")}</div>
+                {([
+                  ['main_title', t("שם הספר בעמוד הראשון")],
+                  ['chapter', t("כותרות פרקים")],
+                ] as const).map(([role, label]) => (
+                  <label key={role} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span>{label}</span>
+                    <select
+                      data-testid={`design-plaque-${role}`}
+                      className="p-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[11px]"
+                      value={designSettings.roleStyles?.[role]?.paragraph?.plaque ?? 'none'}
+                      onChange={e => {
+                        const v = e.target.value;
+                        const str = v === 'none'
+                          ? `heading-plaque(role=${role}, on=false)`
+                          : `heading-plaque(role=${role}, style=${v === 'rounded_shade' ? 'rounded' : v})`;
+                        applyWithHardRuleGuard(applyFeatureStrings(designSettings, [str]).settings, label);
+                      }}
+                    >
+                      <option value="none">{t("בלי עיטור")}</option>
+                      <option value="rounded_shade">{t("לוח מעוגל ומוצל")}</option>
+                      <option value="tab">{t("פס אפור עם קו")}</option>
+                      <option value="frame">{t("מסגרת כפולה")}</option>
+                    </select>
+                  </label>
+                ))}
+                {([
+                  ['sectionDivider', t("קישוט קטן לפני כל פרק חדש"), !!designSettings.pageElements.sectionDivider, { ornamentId: 'orn-tp-pearl-curl', widthPt: 86 }],
+                  ['chapterInHead', t("שם הפרק בכותרת העליונה"), !!designSettings.pageElements.chapterInHead, true],
+                  ['headBand', t("פס אפור מאחורי הכותרת העליונה"), !!designSettings.pageElements.headBand, true],
+                ] as const).map(([key, label, checked, onValue]) => (
+                  <label key={key} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
+                    <span>{label}</span>
+                    <input
+                      type="checkbox"
+                      data-testid={`design-decor-${key}`}
+                      checked={checked}
+                      onChange={e => applyWithHardRuleGuard(
+                        DesignSettingsEngine.updatePageElementsSettings(designSettings, { [key]: e.target.checked ? onValue : (key === 'sectionDivider' ? undefined : false) } as Record<string, unknown>, 'user'),
+                        label
+                      )}
+                      className="accent-[var(--ui-accent)]"
+                    />
+                  </label>
+                ))}
               </div>
             </div>
 

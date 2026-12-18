@@ -10,6 +10,7 @@
  * itself (PageCanvas overlay); this panel is the form view of the same data.
  */
 
+import { COVER_ART_STYLES, coverArtDataUrl } from '../engine/cover-art';
 import React, { useRef, useState } from 'react';
 import { RangeInput } from './RangeInput';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -24,6 +25,8 @@ import {
 import { BUILTIN_ORNAMENTS } from '../engine/ornament-library';
 import {
   applyTitlePageTemplate,
+  coverArtStyleOf,
+  type TitlePageBackgroundKind,
   clearTitlePageTemplate,
   readTitlePageTemplateState,
   resolveTitlePageTemplate,
@@ -42,6 +45,23 @@ import type {
 
 /** Display rounding for numeric inputs (no 680.3149606299213). */
 const r2 = <T,>(v: T): T => (typeof v === 'number' && Number.isFinite(v) ? (Math.round(v * 100) / 100) as unknown as T : v);
+
+/** v0.10.67 — the silver cover-art templates first (the user's style),
+ *  each with a small picture of its art. */
+const SORTED_TEMPLATES = [...TITLE_PAGE_TEMPLATES].sort(
+  (a, b) => Number(!coverArtStyleOf(a.background)) - Number(!coverArtStyleOf(b.background))
+);
+const artThumbs = new Map<string, string>();
+function templateArtThumb(kind: TitlePageBackgroundKind): string | null {
+  const style = coverArtStyleOf(kind);
+  if (!style) return null;
+  let url = artThumbs.get(style);
+  if (!url) {
+    url = coverArtDataUrl(style, { widthPt: 432, heightPt: 648 });
+    artThumbs.set(style, url);
+  }
+  return url;
+}
 
 interface TitlePagePanelProps {
   designSettings: ProfessionalDesignSettings;
@@ -197,8 +217,9 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
               {t('בחרו תבנית לעמוד השער — הטקסט נשמר, רק המסגרת והטיפוגרפיה משתנות.')}
             </p>
             <div className="grid grid-cols-2 gap-1.5">
-              {TITLE_PAGE_TEMPLATES.map(tpl => {
+              {SORTED_TEMPLATES.map(tpl => {
                 const isActive = activeTemplateId === tpl.id;
+                const thumb = templateArtThumb(tpl.background);
                 return (
                   <button
                     key={tpl.id}
@@ -212,6 +233,9 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                     }`}
                     aria-pressed={isActive}
                   >
+                    {thumb && (
+                      <img src={thumb} alt="" draggable={false} className="block w-full mb-1 rounded-sm border border-[var(--ui-border)]" style={{ aspectRatio: '2 / 3' }} />
+                    )}
                     <span className="block text-[11px] font-medium leading-tight text-[var(--ui-text-primary)]">
                       {lang === 'en' ? tpl.nameEn : tpl.nameHe}
                     </span>
@@ -620,6 +644,9 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                       <option value="plain">{t('חלק')}</option>
                       <option value="warm">{t('חם')}</option>
                       <option value="textured">{t('מרקם עדין')}</option>
+                      {COVER_ART_STYLES.map(st => (
+                        <option key={st.id} value={st.id}>{t(st.nameHe)}</option>
+                      ))}
                     </select>
                   </div>
                   <div>

@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 874 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 883 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -9,13 +9,13 @@ The full list of what the software knows: 874 items in 50 sections. Written from
 3. Trained designs (presets / recipes) (27)
 4. Page engines (7)
 5. Paragraph types (content roles) (33)
-6. Feature strings (reusable on any book) (33)
+6. Feature strings (reusable on any book) (36)
 7. Page and margins (30)
 8. Letters (per paragraph type) (23)
-9. Paragraph (per paragraph type) (31)
+9. Paragraph (per paragraph type) (33)
 10. Text block spacing (7)
 11. Columns (6)
-12. Header types, running head, page numbers (37)
+12. Header types, running head, page numbers (41)
 13. Rav-text page (Gemara and commentaries) (60)
 14. Footnotes (15)
 15. Custom layout (drawn boxes) (11)
@@ -200,7 +200,10 @@ Every rule as a short string; trained sefer types are lists of these.
 | Columns | `feature:columns` | `columns(count=2, gap=…)` | count=2, gap |
 | Headings inside the column | `feature:headings-in-column` | `headings-in-column(on=true)` | on=true |
 | Rule between columns | `feature:column-rule` | `column-rule(on=true)` | on=true |
-| Running head | `feature:running-head` | `running-head(on=true, font=…)` | on=true, font |
+| Rounded plaque around a heading | `feature:heading-plaque` | `heading-plaque(role=main_title, on=true, style=rounded, frame=…)` | role=main_title, on=true, style=rounded, frame |
+| Ornament between sections | `feature:section-divider` | `section-divider(ornament=orn-tp-pearl-curl, width=86)` | ornament=orn-tp-pearl-curl, width=86 |
+| Grey band behind the running head | `feature:head-band` | `head-band(on=true)` | on=true |
+| Running head | `feature:running-head` | `running-head(on=true, font=…, chapter=…)` | on=true, font, chapter |
 | Split title head | `feature:split-title-head` | `split-title-head(scale=1.3)` | scale=1.3 |
 | Catchword | `feature:catchword` | `catchword(on=true)` | on=true |
 | Vilna running head | `feature:vilna-running-head` | `vilna-running-head` |  |
@@ -301,6 +304,8 @@ Every rule as a short string; trained sefer types are lists of these.
 | Bold opening words | `roleStyles.<role>.paragraph.openingWordsBold` | `opening-words(count=…)` |
 | Opening words font | `roleStyles.<role>.paragraph.openingWordsFontFamily` | `opening-words(font=…)` |
 | Opening words enlarged | `roleStyles.<role>.paragraph.openingWordsScale` | `opening-words(scale=…)` |
+| Design around the heading (rounded plaque / grey tab / frame) | `roleStyles.<role>.paragraph.plaque` | `heading-plaque(role=…, style=…)` |
+| Frame around the heading | `roleStyles.<role>.paragraph.plaqueFrameStyle` | `heading-plaque(style=frame, frame=…)` |
 | Word breaking (none / maqaf) | `roleStyles.<role>.paragraph.hyphenation` |  |
 | Keep with next paragraph | `roleStyles.<role>.paragraph.keepWithNext` |  |
 | Lines kept with next | `roleStyles.<role>.paragraph.keepWithNextLines` |  |
@@ -344,6 +349,10 @@ Every rule as a short string; trained sefer types are lists of these.
 | Header type: Vilna head (perek, perek number, masechta) | `pageElements.runningHeader.useStructuredVilnaHeader` | `vilna-running-head` |
 | Header type: split title head (title over the columns, topic centred) | `pageElements.splitTitleHeader` | `split-title-head` |
 | Head size relative to the body | `pageElements.headerScale` | `split-title-head(scale=…)` |
+| Grey band behind the running head | `pageElements.headBand` | `head-band` |
+| The perek / section beside the book name in the head | `pageElements.chapterInHead` | `running-head(chapter=true)` |
+| Ornament between sections | `pageElements.sectionDivider.ornamentId` | `section-divider(ornament=…)` |
+| Width of the ornament between sections | `pageElements.sectionDivider.widthPt` | `section-divider(width=…)` |
 | Header type: book title | `pageElements.runningHeader.showBookTitle` |  |
 | Header type: chapter / parsha title | `pageElements.runningHeader.showChapterTitle` |  |
 | Page number in the head | `pageElements.runningHeader.showPageNumber` |  |

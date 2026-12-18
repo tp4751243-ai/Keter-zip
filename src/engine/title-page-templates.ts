@@ -111,6 +111,8 @@ import {
 } from './title-page-borders';
 
 /** Version of this preset collection (bump when a template's defaults change). */
+import { isCoverArtStyleId, type CoverArtStyleId } from './cover-art';
+
 export const TITLE_PAGE_TEMPLATES_VERSION = 1;
 
 export type TitlePageTemplateId =
@@ -121,9 +123,31 @@ export type TitlePageTemplateId =
   | 'frameless_minimal'
   | 'bold_geometric_ring'
   | 'bilingual_knot'
-  | 'thin_double_minimal';
+  | 'thin_double_minimal'
+  // v0.10.67 — silver cover art (cover-art.ts), the user's preferred style.
+  | 'silver_damask_window'
+  | 'silver_lace_plaque'
+  | 'silver_bead_oval'
+  | 'silver_marble_arch'
+  | 'silver_sheen_vines';
 
-export type TitlePageBackgroundKind = 'plain' | 'warm' | 'textured';
+/** 'plain' | 'warm' | 'textured' are flat fills; the silver kinds are
+ *  full-page artwork from cover-art.ts (ground + panel + frame). */
+export type TitlePageBackgroundKind = 'plain' | 'warm' | 'textured' | CoverArtStyleId;
+
+export const TITLE_PAGE_BACKGROUND_KINDS: TitlePageBackgroundKind[] = [
+  'plain', 'warm', 'textured',
+  'silver_damask', 'silver_stripes_lace', 'silver_stripes_beads', 'silver_marble_arch', 'silver_sheen',
+];
+
+export function isTitlePageBackgroundKind(v: unknown): v is TitlePageBackgroundKind {
+  return typeof v === 'string' && (TITLE_PAGE_BACKGROUND_KINDS as string[]).includes(v);
+}
+
+/** The cover-art style behind a background kind, or null for a flat fill. */
+export function coverArtStyleOf(kind: TitlePageBackgroundKind | undefined): CoverArtStyleId | null {
+  return isCoverArtStyleId(kind) ? kind : null;
+}
 
 /** Extra metadata fields a template can show. Every one is optional;
  *  empty stays empty and is never printed. Nothing here is invented by
@@ -206,7 +230,7 @@ export interface TitlePageTemplateMetadataStyle {
  *  the title anchor, 'underTitle' hangs directly under the title row,
  *  'midLower' hangs under the last standard upper row, 'foot' sits below
  *  the pinned publisher line. */
-export type TitlePageMetadataZone = 'top' | 'underTitle' | 'midLower' | 'foot';
+export type TitlePageMetadataZone = 'top' | 'aboveTitle' | 'underTitle' | 'midLower' | 'foot';
 
 export interface TitlePageTemplateMetadataSlot {
   key: TitlePageMetadataKey;
@@ -219,6 +243,8 @@ export interface TitlePageTemplateOrnament {
   ornamentId: string;
   position: 'topCenter' | 'belowTitle' | 'abovePublisher' | 'footCenter';
   widthPt: number;
+  /** v0.10.67 — extra drop below the anchor (pt), e.g. to clear a title plaque. */
+  dyPt?: number;
 }
 
 export interface TitlePageTemplate {
@@ -600,6 +626,216 @@ export const TITLE_PAGE_TEMPLATES: TitlePageTemplate[] = [
     primaryMetadata: ['hebrewHeader'],
     titleStyleOptions: ['upright', 'boldItalic'],
   },
+  {
+    id: 'silver_damask_window',
+    version: V,
+    nameHe: 'דמשק כסוף — חלון מקושת',
+    nameEn: 'Silver damask — arched window',
+    descriptionHe: 'רקע דמשק כסוף, חלון לבן מקושת סביב הכותרת, רצועות סרט ופינות סלסול; המוציא לאור בלוחית למטה.',
+    descriptionEn: 'Silver damask ground, a white arched window round the title, ribbon bands and filigree corners; the imprint in a plaque below.',
+    bestForHe: 'כריכה ושער של ספר קודש',
+    bestForEn: 'Sefer covers and title pages',
+    language: 'he',
+    borderStyleId: 'none',
+    pdfFallbackBorderStyleId: 'none',
+    borderEnabled: false,
+    borderThicknessPt: 1,
+    borderInsetMm: 12,
+    background: 'silver_damask',
+    ornaments: [{ ornamentId: 'orn-tp-pearl-curl', position: 'belowTitle', widthPt: 92, dyPt: 12 }],
+    fieldStyles: {
+      title: { fontSizePt: 36, spaceAbovePt: 0, spaceBelowPt: 30 },
+      subtitle: { fontSizePt: 14, spaceAbovePt: 6, spaceBelowPt: 6, lineHeight: 1.35 },
+      author: { fontSizePt: 14, spaceAbovePt: 16, spaceBelowPt: 6 },
+      translator: { fontSizePt: 12, spaceAbovePt: 4, spaceBelowPt: 6 },
+      volume: { fontSizePt: 13, spaceAbovePt: 10, spaceBelowPt: 4 },
+      year: { fontSizePt: 12, spaceAbovePt: 6, spaceBelowPt: 4 },
+      publisher: { fontSizePt: 13, spaceAbovePt: 0, spaceBelowPt: 0 },
+    },
+    metadataStyles: {
+      seriesLabel: { fontSizePt: 13, colorHex: '#2C2A29' },
+      openingFormula: { fontSizePt: 10, colorHex: '#4A4D52' },
+      publisherLocation: { fontSizePt: 11, colorHex: '#4A4D52' },
+      hebrewDate: { fontSizePt: 11, colorHex: '#4A4D52' },
+      dedication: { fontSizePt: 11, colorHex: '#4A4D52' },
+    },
+    metadataOrder: [
+      { key: 'seriesLabel', zone: 'aboveTitle' },
+      { key: 'openingFormula', zone: 'top' },
+      { key: 'dedication', zone: 'midLower' },
+      { key: 'publisherLocation', zone: 'foot' },
+      { key: 'hebrewDate', zone: 'foot' },
+    ],
+    primaryMetadata: ['seriesLabel'],
+  },
+  {
+    id: 'silver_lace_plaque',
+    version: V,
+    nameHe: 'פסים כסופים — לוח תחרה',
+    nameEn: 'Silver stripes — lace panel',
+    descriptionHe: 'פסים אלכסוניים כסופים, לוח לבן בשולי תחרה, הכותרת בלוחית עם סלסולים בקצוות.',
+    descriptionEn: 'Silver diagonal stripes, a white panel with a lace edge, the title in a plaque with scroll ends.',
+    bestForHe: 'כריכה ושער של ספר קודש',
+    bestForEn: 'Sefer covers and title pages',
+    language: 'he',
+    borderStyleId: 'none',
+    pdfFallbackBorderStyleId: 'none',
+    borderEnabled: false,
+    borderThicknessPt: 1,
+    borderInsetMm: 12,
+    background: 'silver_stripes_lace',
+    ornaments: [{ ornamentId: 'orn-tp-pearl-curl', position: 'belowTitle', widthPt: 92, dyPt: 12 }],
+    fieldStyles: {
+      title: { fontSizePt: 34, spaceAbovePt: 0, spaceBelowPt: 30 },
+      subtitle: { fontSizePt: 14, spaceAbovePt: 6, spaceBelowPt: 6, lineHeight: 1.35 },
+      author: { fontSizePt: 14, spaceAbovePt: 16, spaceBelowPt: 6 },
+      translator: { fontSizePt: 12, spaceAbovePt: 4, spaceBelowPt: 6 },
+      volume: { fontSizePt: 13, spaceAbovePt: 10, spaceBelowPt: 4 },
+      year: { fontSizePt: 12, spaceAbovePt: 6, spaceBelowPt: 4 },
+      publisher: { fontSizePt: 13, spaceAbovePt: 0, spaceBelowPt: 0 },
+    },
+    metadataStyles: {
+      seriesLabel: { fontSizePt: 13, colorHex: '#2C2A29' },
+      openingFormula: { fontSizePt: 10, colorHex: '#4A4D52' },
+      publisherLocation: { fontSizePt: 11, colorHex: '#4A4D52' },
+      hebrewDate: { fontSizePt: 11, colorHex: '#4A4D52' },
+      dedication: { fontSizePt: 11, colorHex: '#4A4D52' },
+    },
+    metadataOrder: [
+      { key: 'seriesLabel', zone: 'aboveTitle' },
+      { key: 'openingFormula', zone: 'top' },
+      { key: 'dedication', zone: 'midLower' },
+      { key: 'publisherLocation', zone: 'foot' },
+      { key: 'hebrewDate', zone: 'foot' },
+    ],
+    primaryMetadata: ['seriesLabel'],
+  },
+  {
+    id: 'silver_bead_oval',
+    version: V,
+    nameHe: 'פסים כסופים — מסגרת פנינים',
+    nameEn: 'Silver stripes — bead frame',
+    descriptionHe: 'פסים אלכסוניים כסופים ומסגרת סגלגלה של שרשרת פנינים סביב לוח לבן.',
+    descriptionEn: 'Silver diagonal stripes and an oval bead-chain frame round a white panel.',
+    bestForHe: 'כריכה ושער של ספר קודש',
+    bestForEn: 'Sefer covers and title pages',
+    language: 'he',
+    borderStyleId: 'none',
+    pdfFallbackBorderStyleId: 'none',
+    borderEnabled: false,
+    borderThicknessPt: 1,
+    borderInsetMm: 12,
+    background: 'silver_stripes_beads',
+    ornaments: [{ ornamentId: 'orn-tp-pearl-curl', position: 'belowTitle', widthPt: 92, dyPt: 12 }],
+    fieldStyles: {
+      title: { fontSizePt: 34, spaceAbovePt: 0, spaceBelowPt: 30 },
+      subtitle: { fontSizePt: 14, spaceAbovePt: 6, spaceBelowPt: 6, lineHeight: 1.35 },
+      author: { fontSizePt: 14, spaceAbovePt: 16, spaceBelowPt: 6 },
+      translator: { fontSizePt: 12, spaceAbovePt: 4, spaceBelowPt: 6 },
+      volume: { fontSizePt: 13, spaceAbovePt: 10, spaceBelowPt: 4 },
+      year: { fontSizePt: 12, spaceAbovePt: 6, spaceBelowPt: 4 },
+      publisher: { fontSizePt: 13, spaceAbovePt: 0, spaceBelowPt: 0 },
+    },
+    metadataStyles: {
+      seriesLabel: { fontSizePt: 13, colorHex: '#2C2A29' },
+      openingFormula: { fontSizePt: 10, colorHex: '#4A4D52' },
+      publisherLocation: { fontSizePt: 11, colorHex: '#4A4D52' },
+      hebrewDate: { fontSizePt: 11, colorHex: '#4A4D52' },
+      dedication: { fontSizePt: 11, colorHex: '#4A4D52' },
+    },
+    metadataOrder: [
+      { key: 'seriesLabel', zone: 'aboveTitle' },
+      { key: 'openingFormula', zone: 'top' },
+      { key: 'dedication', zone: 'midLower' },
+      { key: 'publisherLocation', zone: 'foot' },
+      { key: 'hebrewDate', zone: 'foot' },
+    ],
+    primaryMetadata: ['seriesLabel'],
+  },
+  {
+    id: 'silver_marble_arch',
+    version: V,
+    nameHe: 'שיש אפור — קשת תחרה',
+    nameEn: 'Gray marble — lace arch',
+    descriptionHe: 'רקע שיש אפור, לוח במילוי תחרה וחלון לבן בקשת עגולה.',
+    descriptionEn: 'Gray marble ground, a lace-filled panel and a white round-arched window.',
+    bestForHe: 'כריכה ושער של ספר קודש',
+    bestForEn: 'Sefer covers and title pages',
+    language: 'he',
+    borderStyleId: 'none',
+    pdfFallbackBorderStyleId: 'none',
+    borderEnabled: false,
+    borderThicknessPt: 1,
+    borderInsetMm: 12,
+    background: 'silver_marble_arch',
+    ornaments: [{ ornamentId: 'orn-tp-knot-curl', position: 'belowTitle', widthPt: 84, dyPt: 6 }],
+    fieldStyles: {
+      title: { fontSizePt: 36, spaceAbovePt: 0, spaceBelowPt: 30 },
+      subtitle: { fontSizePt: 14, spaceAbovePt: 6, spaceBelowPt: 6, lineHeight: 1.35 },
+      author: { fontSizePt: 14, spaceAbovePt: 16, spaceBelowPt: 6 },
+      translator: { fontSizePt: 12, spaceAbovePt: 4, spaceBelowPt: 6 },
+      volume: { fontSizePt: 13, spaceAbovePt: 10, spaceBelowPt: 4 },
+      year: { fontSizePt: 12, spaceAbovePt: 6, spaceBelowPt: 4 },
+      publisher: { fontSizePt: 13, spaceAbovePt: 0, spaceBelowPt: 0 },
+    },
+    metadataStyles: {
+      seriesLabel: { fontSizePt: 13, colorHex: '#2C2A29' },
+      openingFormula: { fontSizePt: 10, colorHex: '#4A4D52' },
+      publisherLocation: { fontSizePt: 11, colorHex: '#4A4D52' },
+      hebrewDate: { fontSizePt: 11, colorHex: '#4A4D52' },
+      dedication: { fontSizePt: 11, colorHex: '#4A4D52' },
+    },
+    metadataOrder: [
+      { key: 'seriesLabel', zone: 'aboveTitle' },
+      { key: 'openingFormula', zone: 'top' },
+      { key: 'dedication', zone: 'midLower' },
+      { key: 'publisherLocation', zone: 'foot' },
+      { key: 'hebrewDate', zone: 'foot' },
+    ],
+    primaryMetadata: ['seriesLabel'],
+  },
+  {
+    id: 'silver_sheen_vines',
+    version: V,
+    nameHe: 'ברק כסוף — גפנים בצדדים',
+    nameEn: 'Silver sheen — side vines',
+    descriptionHe: 'פסי ברק כסופים אנכיים וגפן סלסולים לבנה בכל צד; הטקסט ישירות על הרקע.',
+    descriptionEn: 'Vertical silver sheen bands and a white scroll vine down each side; text straight on the ground.',
+    bestForHe: 'כריכה ושער של ספר קודש',
+    bestForEn: 'Sefer covers and title pages',
+    language: 'he',
+    borderStyleId: 'none',
+    pdfFallbackBorderStyleId: 'none',
+    borderEnabled: false,
+    borderThicknessPt: 1,
+    borderInsetMm: 12,
+    background: 'silver_sheen',
+    ornaments: [{ ornamentId: 'orn-tp-pearl-curl', position: 'belowTitle', widthPt: 92, dyPt: 12 }],
+    fieldStyles: {
+      title: { fontSizePt: 36, spaceAbovePt: 0, spaceBelowPt: 30 },
+      subtitle: { fontSizePt: 14, spaceAbovePt: 6, spaceBelowPt: 6, lineHeight: 1.35 },
+      author: { fontSizePt: 14, spaceAbovePt: 16, spaceBelowPt: 6 },
+      translator: { fontSizePt: 12, spaceAbovePt: 4, spaceBelowPt: 6 },
+      volume: { fontSizePt: 13, spaceAbovePt: 10, spaceBelowPt: 4 },
+      year: { fontSizePt: 12, spaceAbovePt: 6, spaceBelowPt: 4 },
+      publisher: { fontSizePt: 13, spaceAbovePt: 0, spaceBelowPt: 0 },
+    },
+    metadataStyles: {
+      seriesLabel: { fontSizePt: 13, colorHex: '#2C2A29' },
+      openingFormula: { fontSizePt: 10, colorHex: '#4A4D52' },
+      publisherLocation: { fontSizePt: 11, colorHex: '#4A4D52' },
+      hebrewDate: { fontSizePt: 11, colorHex: '#4A4D52' },
+      dedication: { fontSizePt: 11, colorHex: '#4A4D52' },
+    },
+    metadataOrder: [
+      { key: 'seriesLabel', zone: 'aboveTitle' },
+      { key: 'openingFormula', zone: 'top' },
+      { key: 'dedication', zone: 'midLower' },
+      { key: 'publisherLocation', zone: 'foot' },
+      { key: 'hebrewDate', zone: 'foot' },
+    ],
+    primaryMetadata: ['seriesLabel'],
+  },
 ];
 
 export function getTitlePageTemplate(id: string | undefined | null): TitlePageTemplate | null {
@@ -855,6 +1091,11 @@ export function layoutTemplateMetadataRows(
     ? lastUpper.yBaselinePt + lastUpper.fontSizePt * lastUpper.lineHeight + 26
     : pageHeightPt * 0.62;
   let footY = pageHeightPt * 0.9;
+  // v0.10.67 — 'aboveTitle': the small word over the title ("ספר"), one
+  // line above the title's cap height; more rows stack upward.
+  let aboveTitleY = titleRow
+    ? titleRow.yBaselinePt - titleRow.fontSizePt * 1.3 - 8
+    : pageHeightPt * 0.24;
   const push = (slot: TitlePageTemplateMetadataSlot, text: string) => {
     const style: TitlePageTemplateMetadataStyle = {
       ...DEFAULT_METADATA_STYLE,
@@ -863,7 +1104,10 @@ export function layoutTemplateMetadataRows(
     const fontSizePt = style.fontSizePt;
     const lineHeight = style.lineHeight ?? 1.3;
     let y: number;
-    if (slot.zone === 'top') {
+    if (slot.zone === 'aboveTitle') {
+      y = aboveTitleY;
+      aboveTitleY = y - fontSizePt * lineHeight - 2;
+    } else if (slot.zone === 'top') {
       y = topY + fontSizePt;
       topY = y + fontSizePt * lineHeight * 0.4 + 6;
     } else if (slot.zone === 'underTitle') {
