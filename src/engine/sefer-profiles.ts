@@ -145,6 +145,9 @@ export const MIKRAOT_RECIPES: ReadonlySet<string> = new Set(['mikraot-gedolot', 
  *  - a plain design (head + body + notes) → its base layout's own engine;
  *  - a Chumash design → the Mikraot Gedolot engine.
  */
+/** Designs laid out by the Shulchan Aruch page engine. */
+export const SHULCHAN_ARUCH_RECIPES: ReadonlySet<string> = new Set(['shulchan-aruch', 'mishnah-berurah']);
+
 export function engineStringsFor(
   recipeId: string,
   recipe: { baseLayout?: BookLayoutType; regions: ReadonlyArray<{ id: string }> }
@@ -156,6 +159,11 @@ export function engineStringsFor(
     recipe.regions.every(r => /^(header|main_text|footnote)(-|$)/.test(r.id))
   ) out.push(`engine(${recipe.baseLayout})`);
   if (MIKRAOT_RECIPES.has(recipeId)) out.push('engine(mikraot_gedolot)');
+  // v0.10.69 — a Shulchan Aruch / Mishnah Berurah design goes to the trained
+  // halacha page (shulchan-aruch.ts: Mechaber + Rema, Be'er HaGolah, the
+  // commentaries side by side, the Mishnah Berurah band); a book without
+  // commentaries falls back to the two-column flow.
+  if (SHULCHAN_ARUCH_RECIPES.has(recipeId)) out.push('engine(two_column)');
   out.push(`sefer-type(${seferTypeForRecipe(recipeId, recipe.baseLayout ?? 'single_column')})`);
   return out;
 }

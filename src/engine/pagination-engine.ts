@@ -2489,6 +2489,50 @@ export class PaginationEngine {
   }
 
   /**
+   * v0.10.69 — boxes that still have text grow into the free room of a
+   * page: first up and down, until they meet another box that overlaps
+   * them horizontally (or the page edge); then left and right the same
+   * way. A footnotes box keeps its place, and nothing grows into it.
+   * Shapes and cut-outs are dropped: the grown box is a rectangle.
+   */
+  private static growBoxesIntoFreeRoom(boxes: CustomLayoutBox[], canGrow: (b: CustomLayoutBox) => boolean = () => true): CustomLayoutBox[] {
+    const out = boxes.map(b => ({ ...b }));
+    const isFn = (b: CustomLayoutBox) => !canGrow(b) || acceptedRolesForBox(b).every(r => r === 'footnote') || b.role === 'header' || b.tier === 'header' || b.tier === 'footer';
+    const overlapX = (a: CustomLayoutBox, b: CustomLayoutBox) => Math.min(a.xPct + a.widthPct, b.xPct + b.widthPct) - Math.max(a.xPct, b.xPct) > 0.5;
+    const overlapY = (a: CustomLayoutBox, b: CustomLayoutBox) => Math.min(a.yPct + a.heightPct, b.yPct + b.heightPct) - Math.max(a.yPct, b.yPct) > 0.5;
+    const GAP = 1.2;
+    for (const b of out) {
+      if (isFn(b)) continue;
+      const others = out.filter(o => o !== b && overlapX(o, b));
+      const above = others.filter(o => o.yPct + o.heightPct <= b.yPct + 0.5).map(o => o.yPct + o.heightPct + GAP);
+      const below = others.filter(o => o.yPct >= b.yPct + b.heightPct - 0.5).map(o => o.yPct - GAP);
+      const top = Math.max(0, ...above);
+      const bottom = Math.min(100, ...below);
+      if (bottom - top > b.heightPct) {
+        b.yPct = top;
+        b.heightPct = bottom - top;
+        b.shape = undefined;
+        b.exclusions = undefined;
+      }
+    }
+    for (const b of out) {
+      if (isFn(b)) continue;
+      const others = out.filter(o => o !== b && overlapY(o, b));
+      const left = others.filter(o => o.xPct + o.widthPct <= b.xPct + 0.5).map(o => o.xPct + o.widthPct + GAP);
+      const right = others.filter(o => o.xPct >= b.xPct + b.widthPct - 0.5).map(o => o.xPct - GAP);
+      const x0 = Math.max(0, ...left);
+      const x1 = Math.min(100, ...right);
+      if (x1 - x0 > b.widthPct) {
+        b.xPct = x0;
+        b.widthPct = x1 - x0;
+        b.shape = undefined;
+        b.exclusions = undefined;
+      }
+    }
+    return out;
+  }
+
+  /**
    * v0.10.67 - side glosses in the outer margin. Each gloss belongs to the
    * paragraph after it in the text (else the one before) and starts level
    * with that paragraph's first line on its page; glosses never overlap
@@ -3047,11 +3091,33 @@ export class PaginationEngine {
           : sideBoxes;
       // v0.10.43 — the footnotes box is filled last, so a note goes only
       // where its anchor was set on this page.
-      const pageBoxes = [...pageBoxesRaw.filter(b => !isFootnoteBox(b)), ...pageBoxesRaw.filter(b => isFootnoteBox(b))];
+      let pageBoxes = [...pageBoxesRaw.filter(b => !isFootnoteBox(b)), ...pageBoxesRaw.filter(b => isFootnoteBox(b))];
       const pageRolesCovered = new Set<ContentRole>(
         // v0.9.2 Part A (A1): tier roles, not role roles.
         pageBoxes.flatMap(b => acceptedRolesForBox(b))
       );
+      // v0.10.69 — when the main text has ended, the commentaries that go
+      // on take the page (as the prints do): each box with text left grows
+      // into the room of the boxes that have nothing. Before, a long
+      // commentary ran on in its small box, a few lines a page, for pages
+      // (Mishnah Berurah sample: pages 4–10 were 22% full).
+      if (!validation.pageOverrides[String(p)]?.length && pageBoxes.length > 1) {
+        currentPageStreams = new Set(pageBoxes.filter(streamActive).map(b => b.streamId!));
+        // header and footnotes boxes keep their place; a text box with
+        // nothing left gives its room to the boxes that go on
+        // (a notes box gives up its room only when no note is left at all —
+        // a note waiting for its anchor keeps its box)
+        const notesLeft = queue.some(q => q.unit.role === 'footnote' && q.next < q.words.length);
+        const fixed = (b: CustomLayoutBox) => (isFootnoteBox(b) && notesLeft) || b.role === 'header' || b.tier === 'header' || b.tier === 'footer';
+        const flowBoxes = pageBoxes.filter(b => !fixed(b));
+        const active = flowBoxes.filter(b => !isFootnoteBox(b) && peekEligible(b, pageRolesCovered) !== null);
+        if (active.length > 0 && active.length < flowBoxes.length) {
+          const keep = pageBoxes.filter(b => fixed(b) || active.includes(b));
+          const grown = PaginationEngine.growBoxesIntoFreeRoom(keep);
+          pageBoxes = [...grown.filter(b => !isFootnoteBox(b)), ...grown.filter(b => isFootnoteBox(b))];
+          autoFixesApplied.push(`דף ${p + 1}: חלק מהטקסטים הסתיימו — הטקסטים שנותרו ממלאים את העמוד.`);
+        }
+      }
       currentPageStreams = new Set(pageBoxes.filter(streamActive).map(b => b.streamId!));
       currentPageBoxes = pageBoxes;
       const runPass = (): { lines: TypesetLine[]; forced: boolean } => {
@@ -3066,7 +3132,58 @@ export class PaginationEngine {
       };
       currentExtensions = new Map();
       const snap = ravText ? { next: queue.map(q => q.next), taken: new Map(linesTakenByUnit) } : null;
+      const startSnap = { next: queue.map(q => q.next), taken: new Map(linesTakenByUnit) };
       let pass = runPass();
+      // v0.10.69 — a text that ENDS on this page gives the rest of its box
+      // to the texts that go on: lay the page out once more with the ended
+      // boxes shrunk to what they used and the others grown into the room
+      // (Kehati sample: the Mishnah ran on in its 40% box under an emptied
+      // commentary box, leaving half the page blank).
+      // (with Rav-Text wrap on, the wrap below does this job its own way)
+      if (!ravText && !pass.forced && hasRemaining() && !validation.pageOverrides[String(p)]?.length) {
+        const notesLeftNow = queue.some(q => q.unit.role === 'footnote' && q.next < q.words.length);
+        const fixedBox = (b: CustomLayoutBox) => (isFootnoteBox(b) && notesLeftNow) || b.role === 'header' || b.tier === 'header' || b.tier === 'footer';
+        const boxRect = (b: CustomLayoutBox) => ({ x0: (b.xPct / 100) * contentWidth, x1: ((b.xPct + b.widthPct) / 100) * contentWidth, y0: (b.yPct / 100) * contentHeight, y1: ((b.yPct + b.heightPct) / 100) * contentHeight });
+        const linesIn = (b: CustomLayoutBox) => {
+          const r = boxRect(b);
+          return pass.lines.filter(l => {
+            const cx = ((l.xLeft ?? 0) + (l.xRight ?? contentWidth)) / 2;
+            return cx >= r.x0 - 1 && cx <= r.x1 + 1 && l.yBaseline >= r.y0 - 1 && l.yBaseline <= r.y1 + 1;
+          });
+        };
+        const flow = pageBoxes.filter(b => !fixedBox(b) && !isFootnoteBox(b));
+        const goingOn = flow.filter(b => peekEligible(b, pageRolesCovered) !== null);
+        const ended = flow.filter(b => !goingOn.includes(b) && linesIn(b).length > 0);
+        if (goingOn.length > 0 && ended.length > 0) {
+          const kept = pageBoxes.filter(b => fixedBox(b) || goingOn.includes(b) || ended.includes(b));
+          const reshaped = kept
+            .map(b => {
+              if (!ended.includes(b)) return b;
+              const ls = linesIn(b);
+              const r = boxRect(b);
+              const usedH = Math.max(...ls.map(l => (l.yBottom ?? l.yBaseline + 4) - r.y0)) + 3;
+              const hPct = Math.min(b.heightPct, (usedH / contentHeight) * 100);
+              const ovX = (o: CustomLayoutBox) => Math.min(o.xPct + o.widthPct, b.xPct + b.widthPct) - Math.max(o.xPct, b.xPct) > 0.5;
+              const growerAbove = goingOn.some(o => ovX(o) && o.yPct + o.heightPct <= b.yPct + 0.5);
+              // under a text that goes on, the ended text sinks to the foot
+              // of the free room below it (the page foot, or the next box)
+              const floor = Math.min(100, ...kept.filter(o => o !== b && ovX(o) && o.yPct >= b.yPct + b.heightPct - 0.5).map(o => o.yPct - 1.2));
+              return { ...b, yPct: growerAbove ? floor - hPct : b.yPct, heightPct: hPct };
+            });
+          const growIds = new Set(goingOn.map(b => b.id));
+          const grown = PaginationEngine.growBoxesIntoFreeRoom(reshaped, b => growIds.has(b.id));
+          const changed = grown.some(g => { const o = pageBoxes.find(b => b.id === g.id); return !o || Math.abs(o.heightPct - g.heightPct) + Math.abs(o.widthPct - g.widthPct) > 1; });
+          if (changed) {
+            queue.forEach((q, i) => { q.next = startSnap.next[i]; });
+            linesTakenByUnit.clear();
+            for (const [k, v] of startSnap.taken) linesTakenByUnit.set(k, v);
+            pageBoxes = [...grown.filter(b => !isFootnoteBox(b)), ...grown.filter(b => isFootnoteBox(b))];
+            currentPageBoxes = pageBoxes;
+            pass = runPass();
+            autoFixesApplied.push(`דף ${p + 1}: טקסט שהסתיים בעמוד פינה את מקומו לטקסטים שממשיכים.`);
+          }
+        }
+      }
       if (snap && !pass.forced) {
         const ext = this.ravTextWrapRegions(pageBoxes, pass.lines, contentWidth, contentHeight, ravGutter, b => peekEligible(b, pageRolesCovered) !== null);
         if (ext.size > 0) {

@@ -1168,7 +1168,12 @@ export class TypesetterEngine {
         const c = resolved.character;
         const isLastOfUnit = Boolean(line.isLastLine) || isBoundaryAfter;
         line.isLastLine = isLastOfUnit;
-        const effAlign = isLastOfUnit && lines.length > 1 ? p.lastLineAlignment : p.alignment;
+        // v0.10.69 — a one-line paragraph is its own last line: set it by
+        // the last-line rule (flush) unless it is nearly full anyway. Before,
+        // a short one-line note was stretched across the whole page.
+        const naturalNow = line.words.reduce((acc, w) => acc + w.width, 0);
+        const oneLineShort = lines.length === 1 && isLastOfUnit && p.alignment === 'justify' && naturalNow < line.targetWidth * 0.9;
+        const effAlign = (isLastOfUnit && lines.length > 1) || oneLineShort ? p.lastLineAlignment : p.alignment;
         const realWordsCount = line.words.filter(w => !w.isSpace && w.text.trim().length > 0).length;
         if (effAlign !== 'justify' && line.isJustified) {
           const naturalW = line.words.reduce((acc, w) => acc + w.width, 0);

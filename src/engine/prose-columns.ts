@@ -112,12 +112,21 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   const fnLeading = designSettings?.footnotes?.leadingPt ?? 13;
 
   // Footnotes by their anchor unit.
+  // v0.10.69 — a note with no anchor mark belongs to the paragraph just
+  // before it (as the one-column pager places it). Before, such a note
+  // was dropped: 126 words of a mussar sample never reached a page.
   const fnByAnchor = new Map<string, TypesetLine[]>();
-  for (const u of input.units) {
-    if (u.role !== 'footnote') continue;
-    const anchor = u.footnoteAnchorUnitId ?? u.parentId;
+  let lastTextId: string | undefined;
+  for (const u of [...input.units].sort((a, b) => a.order - b.order)) {
+    if (u.role !== 'footnote') {
+      if (u.rawText?.trim()) lastTextId = u.id;
+      continue;
+    }
+    const anchor = u.footnoteAnchorUnitId ?? u.parentId ?? lastTextId;
     if (!anchor) continue;
-    const ls = fnEngine.typesetContentUnit(u, contentW, fnLeading, true);
+    // a one-line note is set flush, never stretched across the page
+    const probe = fnEngine.typesetContentUnit(u, contentW, fnLeading, false);
+    const ls = probe.length > 1 ? fnEngine.typesetContentUnit(u, contentW, fnLeading, true) : probe;
     fnByAnchor.set(anchor, [...(fnByAnchor.get(anchor) ?? []), ...ls]);
   }
   const fnHeight = (ls: TypesetLine[]) => ls.reduce((s, l) => s + (l.leadingPt || fnLeading), 0);
