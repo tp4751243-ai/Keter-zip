@@ -674,6 +674,13 @@ export interface ContentUnit {
    * that stream (`CustomLayoutBox.streamId`).
    */
   customStreamId?: string;
+  /**
+   * Layout training T15 — the commentary a unit belongs to on a halacha
+   * page ("Mishnah Berurah", "Be'er HaGolah", …), when the importer or the
+   * corpus knows it. Without it the halacha page reads the style name and
+   * the opening words (halacha-page.ts `halachaCommentatorOf`).
+   */
+  commentator?: string;
 }
 
 /**
@@ -957,6 +964,12 @@ export interface PageTypesetResult {
    * requires. Carries no header, folio or title; the imprint goes here.
    */
   isBackOfTitle?: boolean;
+  /**
+   * Layout training T15 — laid out by the halacha page (halacha-page.ts):
+   * every line carries its own box, and no source/commentary divider is
+   * drawn (bands are marked by their titles; the user: no lines on the page).
+   */
+  halachaPage?: boolean;
 }
 
 export type TypesetResult = PageTypesetResult;

@@ -124,6 +124,9 @@ export const MIKRAOT_RECIPES: ReadonlySet<string> = new Set(['mikraot-gedolot', 
  *  - a plain design (head + body + notes) → its base layout's own engine;
  *  - a Chumash design → the Mikraot Gedolot engine.
  */
+/** Recipes laid out by the halacha page engine (halacha-page.ts). */
+export const HALACHA_PAGE_RECIPES: ReadonlySet<string> = new Set(['shulchan-aruch', 'mishnah-berurah']);
+
 export function engineStringsFor(
   recipeId: string,
   recipe: { baseLayout?: BookLayoutType; regions: ReadonlyArray<{ id: string }> }
@@ -135,6 +138,9 @@ export function engineStringsFor(
     recipe.regions.every(r => /^(header|main_text|footnote)(-|$)/.test(r.id))
   ) out.push(`engine(${recipe.baseLayout})`);
   if (MIKRAOT_RECIPES.has(recipeId)) out.push('engine(mikraot_gedolot)');
+  // Layout training T15 — the halacha page (text on top, a titled band per
+  // commentary, each note on its anchor's page), never fixed boxes.
+  if (HALACHA_PAGE_RECIPES.has(recipeId)) out.push('engine(source_top_commentary_bottom)');
   out.push(`sefer-type(${seferTypeForRecipe(recipeId, recipe.baseLayout ?? 'single_column')})`);
   return out;
 }

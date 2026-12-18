@@ -1472,7 +1472,7 @@ export class PdfExporter {
           );
         }
       }
-    } else if (layoutType === 'source_top_commentary_bottom') {
+    } else if (layoutType === 'source_top_commentary_bottom' && !page.halachaPage) {
       for (const line of sourceLines) {
         const isHeading =
           line.role === 'chapter' ||
@@ -2396,7 +2396,7 @@ export class PdfExporter {
         ctx.lineTo(divX, mTop + seg.bottom);
         ctx.stroke();
       }
-    } else if (layoutType === 'source_top_commentary_bottom') {
+    } else if (layoutType === 'source_top_commentary_bottom' && !page.halachaPage) {
       const divY = mTop + (dividerY || contentH * 0.44);
       ctx.strokeStyle = '#8B2500';
       ctx.lineWidth = 1.0;
@@ -2836,7 +2836,7 @@ export class PdfExporter {
       for (const seg of columnRuleSegments([...page.sourceLines, ...(column2Lines ?? [])], contentW)) {
         doc.line(divX, mTop + seg.top, divX, mTop + seg.bottom);
       }
-    } else if (layoutType === 'source_top_commentary_bottom') {
+    } else if (layoutType === 'source_top_commentary_bottom' && !page.halachaPage) {
       const divY = mTop + (dividerY || contentH * 0.44);
       const srcDivRgb = grgb(139, 37, 0);
       doc.setDrawColor(srcDivRgb[0], srcDivRgb[1], srcDivRgb[2]);

@@ -1,0 +1,26 @@
+{
+ "edition": "sa",
+ "pages": 9,
+ "words": {
+  "expected": 17877,
+  "printed": 17877,
+  "lost": 0,
+  "duplicated": 0,
+  "lostByStream": {}
+ },
+ "anchors": {
+  "notes": 330,
+  "samePage": 290,
+  "samePagePct": 87.9,
+  "beforeAnchor": 0,
+  "maxPagesLate": 2
+ },
+ "fill": {
+  "meanPct": 99.4,
+  "minPct": 98.9,
+  "underfilled": 0
+ },
+ "titlesEndingPage": 0,
+ "overlaps": 0,
+ "passed": true
+}

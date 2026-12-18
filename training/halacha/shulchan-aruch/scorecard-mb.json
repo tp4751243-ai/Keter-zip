@@ -1,0 +1,26 @@
+{
+ "edition": "mb",
+ "pages": 10,
+ "words": {
+  "expected": 19423,
+  "printed": 19423,
+  "lost": 0,
+  "duplicated": 0,
+  "lostByStream": {}
+ },
+ "anchors": {
+  "notes": 376,
+  "samePage": 330,
+  "samePagePct": 87.8,
+  "beforeAnchor": 0,
+  "maxPagesLate": 2
+ },
+ "fill": {
+  "meanPct": 98.9,
+  "minPct": 94.4,
+  "underfilled": 0
+ },
+ "titlesEndingPage": 0,
+ "overlaps": 0,
+ "passed": true
+}

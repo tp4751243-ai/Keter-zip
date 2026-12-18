@@ -98,6 +98,7 @@ import {
   type QueuedMarginal,
 } from './vilna-marginalia';
 import { paginateMikraotGedolot, chumashHeaderParts } from './mikraot-gedolot';
+import { isHalachaBook, paginateHalachaPage } from './halacha-page';
 import { paginateProseColumns } from './prose-columns';
 import { derivePerakim, layoutCatchword, layoutHeaderParts, layoutSplitTitleHeader, layoutVilnaHeader, resolveMasechetName, type PerekInfo } from './vilna-header';
 
@@ -566,6 +567,13 @@ export class PaginationEngine {
         );
         break;
       case 'source_top_commentary_bottom':
+        // Layout training T15 — a Shulchan Aruch / Mishnah Berurah book is
+        // the halacha page: the text on top and a titled band per
+        // commentary, each note on the page of its anchor.
+        if (isHalachaBook(units, designSettings)) {
+          doc = paginateHalachaPage({ title, units, geometry, designSettings, rulesConfig });
+          break;
+        }
         doc = this.paginateTopSourceBottomCommentary(
           title,
           units,
@@ -1367,7 +1375,7 @@ export class PaginationEngine {
         }
 
         // Optional peripheral streams (only attached when actual enabled units have lines; zero space reserved otherwise)
-        if ((pg.tertiaryLines?.length ?? 0) > 0 && enabledPeripheralMap.size > 0) {
+        if (!pg.halachaPage && (pg.tertiaryLines?.length ?? 0) > 0 && enabledPeripheralMap.size > 0) {
           const blocksByKind = new Map<PeripheralStreamKind, PeripheralStreamBlock>();
           for (const tl of pg.tertiaryLines ?? []) {
             const rawUnit = tl.unitId ? unitById.get(tl.unitId) : undefined;
