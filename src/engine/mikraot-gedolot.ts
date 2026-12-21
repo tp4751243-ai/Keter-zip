@@ -42,7 +42,7 @@ import { detectCommentator } from './auto-layout';
 import { hebrewNumeralBare } from './hebrew-numerals';
 import { fontLacksTeamim, TEAMIM_FALLBACK_FONT, wordHasTeamim } from './font-analyzer';
 import { requiredPitch } from './ink-clearance';
-import { evenLineCount } from './column-balance';
+import { centerShortLastLine, evenLineCount } from './column-balance';
 import { chapterNumbers, chumashPositions, leadingPasukNumber, linkChumashCommentaries } from './chumash-linker';
 
 /** Fitted proportions (from the user's Chumash photos: line pitch ratios). */
@@ -525,7 +525,7 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
       out.yBottom = y + size * 1.04;
       out.ascent = asc;
       out.descent = size * 0.24;
-      return out;
+      return centerShortLastLine(out);
     };
     let y = 0;
     best.pasukLines.forEach(l => {

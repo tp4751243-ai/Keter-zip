@@ -107,3 +107,18 @@ export function evenLineCount(
   }
   return lines;
 }
+
+const COMMENT_ROLES = new Set(['primary_comment', 'secondary_comment', 'tertiary_comment', 'dibbur_hamatchil', 'footnote', 'side_note']);
+
+/**
+ * v0.10.78 — the user: "in commentaries, if it doesn't fill a line, the
+ * last line should be centred to the paragraph". A commentary paragraph's
+ * last line that falls short of the measure is set in the middle.
+ */
+export function centerShortLastLine<T extends TypesetLine>(l: T): T {
+  if (!l.isLastLine || !COMMENT_ROLES.has(l.role as string)) return l;
+  const natural = l.words.reduce((a, w) => a + w.width, 0);
+  const measure = l.targetWidth || l.width;
+  if (!(natural < measure - 1)) return l;
+  return { ...l, isJustified: false, extraSpacePerWord: 0, width: natural, alignment: 'center', paragraphAlignment: 'center', lastLineAlignment: 'center' };
+}

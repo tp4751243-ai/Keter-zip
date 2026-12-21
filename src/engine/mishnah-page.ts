@@ -52,7 +52,8 @@ import type { TypesettingRulesConfig } from './typesetting-rules-engine';
 import { TypesetterEngine } from './typesetter-core';
 import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
 import { requiredPitch } from './ink-clearance';
-import { evenLineCount } from './column-balance';
+import { fillByRebalancing } from './line-fill';
+import { centerShortLastLine, evenLineCount } from './column-balance';
 
 /** Proportions of the page (ratios to the Mishnah's type size). */
 export const MISHNAH_FIT = {
@@ -428,13 +429,49 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
   const lOn = designSettings?.pageElements?.mishnahLShape !== false && lSideW >= 90;
   const wideBand = bands.find(b => b.wide);
 
+  // v0.10.78 — the user: "even the last line in main text should fill the
+  // paragraph, if you need space all the text of the paragraph to fill to
+  // the end": the last line takes words from the lines above it, spacing
+  // spread evenly over them, and is justified to the full measure
+  const fillLast = (ls: TypesetLine[]): TypesetLine[] => {
+    const i = ls.length - 1;
+    if (i < 1 || ls[i].words.filter(w => !w.isSpace).length < 1) return ls;
+    fillByRebalancing(ls, i);
+    return ls;
+  };
+  // v0.10.78 — the mishnayot of a perek run on, one after another on the
+  // same line (as in the printed Mishnayot), so the text fills its lines;
+  // a run breaks only where a perek (or the masechet title) opens
+  const runCache = new Map<string, TypesetLine[]>();
+  const runLines = (k0: number, k1: number, width: number): TypesetLine[] => {
+    if (k1 - k0 === 1) return mainLines(k0, width);
+    const ck = `${k0}|${k1}|${width}`;
+    let l = runCache.get(ck);
+    if (!l) {
+      const ws: ShapedWord[] = [];
+      for (let k = k0; k < k1; k++) ws.push(...shape(mishnayot[k], mainSize, mainFont).map(w => ({ ...w, isParagraphEnd: false })));
+      if (ws.length) ws[ws.length - 1] = { ...ws[ws.length - 1], isParagraphEnd: true };
+      l = fillLast(setLines(ws, width, mainSize, mainFont, 'main_source', mishnayot[k0].id, mainLead));
+      runCache.set(ck, l);
+    }
+    return l;
+  };
+  /** [k0, k1) stretches of the mishnayot from..to that run on together */
+  const runsOf = (from: number, to: number): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (let k = from; k < to; k++) {
+      if (k === from || before.has(k)) out.push([k, k + 1]);
+      else out[out.length - 1][1] = k + 1;
+    }
+    return out;
+  };
   const mainCache = new Map<string, TypesetLine[]>();
   const mainLines = (k: number, width = contentW): TypesetLine[] => {
     const ck = `${k}|${width}`;
     let l = mainCache.get(ck);
     if (!l) {
       const ws = shape(mishnayot[k], mainSize, mainFont);
-      l = setLines(ws, width, mainSize, mainFont, 'main_source', mishnayot[k].id, mainLead);
+      l = fillLast(setLines(ws, width, mainSize, mainFont, 'main_source', mishnayot[k].id, mainLead));
       mainCache.set(ck, l);
     }
     return l;
@@ -521,9 +558,9 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
     const mainBlock = (width: number) => {
       const all: TypesetLine[] = [...mainCarry];
       let headH = 0;
-      for (let k = from; k < to; k++) {
-        if (k !== from || topHeadH === 0) headH += headBlockH(k);
-        all.push(...mainLines(k, width));
+      for (const [k0, k1] of runsOf(from, to)) {
+        if (k0 !== from || topHeadH === 0) headH += headBlockH(k0);
+        all.push(...runLines(k0, k1, width));
       }
       const pitch = Math.max(mainLead, all.length ? requiredPitch(all) : 0);
       return { pitch, h: headH + all.length * pitch };
@@ -631,7 +668,7 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
       out.ascent = asc;
       out.descent = size * 0.24;
       out.height = pitch;
-      return out;
+      return centerShortLastLine(out);
     };
     const centered = (into: TypesetLine[], l: TypesetLine | undefined, x: [number, number], y: number, size: number, weight: number, role: ContentUnit['role'], unitId?: string) => {
       if (!l) return;
@@ -660,9 +697,14 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
     runningPerek = to > cursor ? mishnahPerek[cursor] : mishnahPerek[Math.max(0, cursor - 1)];
     if (best.topHeadH > 0) y = heads(cursor, full, y);
     const blockTop = y;
-    for (let k = cursor; k < to; k++) {
-      if (k !== cursor || best.topHeadH === 0) y = heads(k, mainX, y);
-      const ls = mainLines(k, best.mainWidth);
+    for (const [k0, k1] of runsOf(cursor, to)) {
+      if (mainCarry.length) {
+        // past the page foot: whatever is left goes on overleaf
+        mainCarry.push(...runLines(k0, k1, best.mainWidth));
+        continue;
+      }
+      if (k0 !== cursor || best.topHeadH === 0) y = heads(k0, mainX, y);
+      const ls = runLines(k0, k1, best.mainWidth);
       for (let i = 0; i < ls.length; i++) {
         if (y + best.mainPitch > contentH + 0.5 && sourceLines.length > 0) {
           mainCarry = ls.slice(i);

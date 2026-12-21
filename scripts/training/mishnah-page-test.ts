@@ -167,6 +167,20 @@ offL.pageElements = { ...offL.pageElements, mishnahLShape: false };
 const docOff = PaginationEngine.paginateDocument({ title: 'משנה טהרות', layoutType: offL.layoutType, units, geometry: offL.pageLayout.geometry, designSettings: offL });
 check('the L can be turned off (Mishnah full width)', docOff.pages.every(p => p.sourceLines.filter(l => l.role === 'main_source').every(l => (l.xRight ?? 0) - (l.xLeft ?? 0) > cw * 0.95)));
 check('Tosafot Yom Tov in two columns', tyt.length > 0 && tyt.every(l => (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.55) && new Set(tyt.map(l => Math.round(l.xLeft ?? 0))).size === 2);
+// v0.10.78 — the mishnayot of a perek run on: a line may hold the end of
+// one mishnah and the opening of the next, and only a perek's (or a page's)
+// last line is short
+const mainLs = pages.flatMap(p => p.sourceLines.filter(l => l.role === 'main_source'));
+check('the mishnayot run on (two mishnayot share a line)', mainLs.some(l => new Set(l.words.filter(w => !w.isSpace && w.unitId).map(w => w.unitId)).size > 1));
+const shortMid = pages.filter(p => p.sourceLines.filter(l => l.role === 'main_source' && l.isLastLine).length > 1 + p.sourceLines.filter(l => l.role === 'chapter').length);
+check('no short line inside a perek on a page', shortMid.length === 0, `${shortMid.length} pages`);
+// v0.10.78 — the main text's last lines fill the measure too
+const mainLast = mainLs.filter(l => l.isLastLine && l.words.filter(w => !w.isSpace).length > 3);
+const shortLast = mainLast.filter(l => l.words.reduce((a, w) => a + w.width, 0) + (l.isJustified ? (l.extraSpacePerWord ?? 0) * l.words.filter(w => w.isSpace).length : 0) < (l.targetWidth || l.width) - 1);
+check('the Mishnah\u2019s last lines are filled to the end', mainLast.length > 0 && shortLast.length <= Math.floor(mainLast.length * 0.1), `${shortLast.length}/${mainLast.length} short`);
+// v0.10.78 — a commentary paragraph's short last line is centred
+const commentLast = pages.flatMap(p => [...p.rashiLines, ...p.tosafotLines]).filter(l => l.isLastLine && l.role !== 'heading' && l.role !== 'subtitle');
+check('a commentary\u2019s short last line is centred', commentLast.length > 0 && commentLast.every(l => l.alignment === 'center' || l.words.reduce((a, w) => a + w.width, 0) >= (l.targetWidth || l.width) - 1));
 // v0.10.77 — the L keeps one line grid: where Bartenura widens under the
 // Mishnah it goes on at the next row (no larger gap)
 const lGrid = lPages.every(p => {

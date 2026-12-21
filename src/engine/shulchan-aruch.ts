@@ -55,7 +55,7 @@ import { TypesetterEngine } from './typesetter-core';
 import { detectCommentator } from './auto-layout';
 import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
 import { requiredPitch } from './ink-clearance';
-import { evenLineCount } from './column-balance';
+import { centerShortLastLine, evenLineCount } from './column-balance';
 
 /** Proportions measured from the reference pages (line pitch ratios). */
 export const SA_FIT = {
@@ -494,7 +494,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       out.yBottom = y + size * 1.04;
       out.ascent = asc;
       out.descent = size * 0.24;
-      return out;
+      return centerShortLastLine(out);
     };
     const centered = (l: TypesetLine | undefined, x: [number, number], y: number, size: number, weight = 700) => {
       if (!l) return;
