@@ -592,6 +592,8 @@ export interface PageElementsDesignSettings {
    * the middle). Absent / 'none' = no rule.
    */
   headRule?: 'none' | 'plain' | 'diamond';
+  /** v0.10.76 — Mishnah page: Bartenura in an L around the Mishnah (beside it, then under it). Default on. */
+  mishnahLShape?: boolean;
   runningHeaderFontSizePt: number;
   folioNumberPosition: HeaderFolioPosition;
   /** v0.3.0 (Module C) — running-header placement; defaults to the folio position when unset. */

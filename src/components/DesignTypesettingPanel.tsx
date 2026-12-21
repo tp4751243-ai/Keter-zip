@@ -2411,6 +2411,22 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     <option value="diamond">{t("קו עם מעוין באמצע")}</option>
                   </select>
                 </label>
+                {/* v0.10.76 — Mishnah page: Bartenura in an L around the Mishnah */}
+                {designSettings.pageLayout?.customLayout?.activeTemplateId === 'mishnah-classic' && (
+                  <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
+                    <span>{t("ברטנורא בצורת ר׳ סביב המשנה (לצידה ומתחתיה)")}</span>
+                    <input
+                      type="checkbox"
+                      data-testid="design-mishnah-l-shape"
+                      checked={designSettings.pageElements?.mishnahLShape !== false}
+                      onChange={e => applyWithHardRuleGuard(
+                        { ...designSettings, pageElements: { ...designSettings.pageElements, mishnahLShape: e.target.checked }, version: (designSettings.version ?? 0) + 1, updatedAt: Date.now(), lastModifiedBy: 'user' },
+                        t("ברטנורא בצורת ר׳ סביב המשנה (לצידה ומתחתיה)")
+                      )}
+                      className="accent-[var(--ui-accent)]"
+                    />
+                  </label>
+                )}
                 {/* v0.10.70 — the book's own table of contents, laid out as pages */}
                 <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
                   <span>{t("תוכן העניינים בתוך הספר (עמוד נוסף אוטומטית)")}</span>

@@ -241,6 +241,7 @@ const headFoot: CatalogSection = {
     e('pageElements.headBand', 'Grey band behind the running head', 'רצועה אפורה מאחורי הכותרת העליונה', undefined, undefined, 'head-band'),
     e('pageElements.headTopicScale', 'Split head: the perek / parsha size relative to the book name', 'כותרת מחולקת: גודל הפרק / הפרשה ביחס לשם הספר', undefined, undefined, 'split-title-head(topic=…)'),
     e('pageElements.headRule', 'Rule under the running head (plain, or with a small diamond in the middle)', 'קו מתחת לכותרת העליונה (פשוט, או עם מעוין קטן באמצע)', undefined, undefined, 'head-rule'),
+    e('pageElements.mishnahLShape', 'Mishnah page: Bartenura in an L around the Mishnah (a column beside it, then full width under it)', 'עמוד משנה: ברטנורא בצורת ר׳ סביב המשנה (טור לצידה, ואחר כך ברוחב מלא מתחתיה)'),
     e('bookToc.enabled', 'Table of contents laid out as pages of the book (added automatically)', 'תוכן העניינים כעמודים בתוך הספר (נוסף אוטומטית)', undefined, undefined, 'book-toc'),
     e('bookToc.position', 'Table of contents in the book: at the start or at the end', 'תוכן העניינים בספר: בתחילתו או בסופו', undefined, undefined, 'book-toc(position=…)'),
     e('bookToc.columns', 'Table of contents in the book: one or two columns', 'תוכן העניינים בספר: טור אחד או שניים', undefined, undefined, 'book-toc(columns=…)'),

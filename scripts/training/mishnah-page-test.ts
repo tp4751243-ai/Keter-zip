@@ -29,7 +29,7 @@ import { applyRecipeToSettingsById } from '../../src/engine/auto-layout';
 import { DesignSettingsEngine } from '../../src/engine/design-settings-engine';
 import { PaginationEngine } from '../../src/engine/pagination-engine';
 import { PdfExporter } from '../../src/engine/pdf-exporter';
-import { structureNumber, usesMishnahPage } from '../../src/engine/mishnah-page';
+import { reconcileBookLayoutType, structureNumber, usesMishnahPage } from '../../src/engine/mishnah-page';
 import { hebrewNumeralBare } from '../../src/engine/hebrew-numerals';
 import { findOversetUnits } from '../../src/engine/overset';
 
@@ -50,6 +50,8 @@ const add = (role: ContentUnit['role'], rawText: string, file: number, extra: Pa
 const SENT = 'תנו רבנן מאימתי קורין את שמע בערבית משעה שהכהנים נכנסים לאכול בתרומתן עד סוף האשמורה הראשונה';
 const sentence = (n: number) => Array.from({ length: n }, () => SENT).join(', ') + ':';
 const PERAKIM = 3;
+/** each mishnah's own opening words (a perek-numbered commentary quotes them) */
+const OPENING = (p: number, m: number) => `${['ראובן', 'שמעון', 'לוי'][p - 1]} ${['אמר', 'שאל', 'השיב', 'דרש', 'פסק'][m - 1]} ${['בבוקר', 'בערב', 'בלילה', 'בצהרים', 'בשבת'][m - 1]}`;
 const MISHNAYOT = [4, 3, 5];
 add('chapter', 'משנה טהרות', 0, { styleName: 'title' });
 add('heading', 'משנה טהרות', 0, { styleName: 'heading1' });
@@ -57,21 +59,27 @@ const mishnahIds: string[][] = [];
 for (let p = 1; p <= PERAKIM; p++) {
   add('chapter', `פרק ${hebrewNumeralBare(p)}`, 0);
   mishnahIds.push([]);
-  for (let m = 1; m <= MISHNAYOT[p - 1]; m++) mishnahIds[p - 1].push(add('main_source', `(${hebrewNumeralBare(m)}) ${sentence(1 + ((p + m) % 3))}`, 0).id);
+  for (let m = 1; m <= MISHNAYOT[p - 1]; m++) mishnahIds[p - 1].push(add('main_source', `(${hebrewNumeralBare(m)}) ${OPENING(p, m)} ${sentence(1 + ((p + m) % 3))}`, 0).id);
 }
 /** comment unit id → its (perek, mishnah) */
 const anchorOf = new Map<string, [number, number]>();
-const commentaryFile = (file: number, title: string, author: string, role: ContentUnit['role'], perComment: (p: number, m: number) => number, wrongLinks: boolean) => {
+const commentaryFile = (file: number, title: string, author: string, role: ContentUnit['role'], perComment: (p: number, m: number) => number, wrongLinks: boolean, byOt = false) => {
+  let ot = 0;
   add('chapter', `${title} על משנה טהרות`, file, { styleName: 'title' });
   add('heading', `${title} על משנה טהרות`, file, { styleName: 'heading1' });
   add(role, author, file);
   for (let p = 1; p <= PERAKIM; p++) {
     add('chapter', `פרק ${hebrewNumeralBare(p)}`, file);
+    ot = 0;
     for (let m = 1; m <= MISHNAYOT[p - 1]; m++) {
-      add('heading', `משנה ${hebrewNumeralBare(m)}`, file);
+      if (!byOt) add('heading', `משנה ${hebrewNumeralBare(m)}`, file);
       for (let c = 0; c < perComment(p, m); c++) {
         // a wrong importer link: to the first mishnah of the masechet
-        const u = add(role, `דבור המתחיל ${c + 1}. ${sentence(1 + ((c + m) % 2))}`, file, wrongLinks ? { linkedSourceId: mishnahIds[0][0] } : {});
+        // Yachin: "אות X" headings numbered through the perek, and each
+        // comment opens with the words of its mishnah
+        if (byOt) add('heading', `אות ${hebrewNumeralBare(++ot)}`, file);
+        const opening = byOt ? `${OPENING(p, m).split(' ').slice(0, 2).join(' ')} –` : `דבור המתחיל ${c + 1}.`;
+        const u = add(role, `${opening} ${sentence(1 + ((c + m) % 2))}`, file, wrongLinks ? { linkedSourceId: mishnahIds[0][0] } : {});
         anchorOf.set(u.id, [p, m]);
       }
     }
@@ -80,7 +88,7 @@ const commentaryFile = (file: number, title: string, author: string, role: Conte
 commentaryFile(1, 'ברטנורא', 'רבנו עובדיה מברטנורא', 'primary_comment', (p, m) => 1 + ((p * m) % 3), false);
 // one long Tosafot Yom Tov comment (perek ב mishnah ב) runs over the page
 commentaryFile(2, 'תוספות יום טוב', 'רבי יום טוב ליפמן הלר', 'secondary_comment', (p, m) => (p === 2 && m === 2 ? 26 : (p + m) % 2), true);
-commentaryFile(3, 'יכין', 'רבי ישראל ליפשיץ', 'tertiary_comment', (p, m) => (m % 2), false);
+commentaryFile(3, 'יכין', 'רבי ישראל ליפשיץ', 'tertiary_comment', (p, m) => 1 + (m % 2), false, true);
 
 const base = DesignSettingsEngine.createDefaultSettings({ layoutType: 'single_column' });
 const settings = applyRecipeToSettingsById('mishnah-classic', base)!;
@@ -127,7 +135,9 @@ for (const [id, pm] of anchorOf) {
   commentsSeen++;
   const mp = mishnahKeyPage.get(keyOf(pm))!;
   if (at < mp) early++;
-  if (at > mp + 1) late++;
+  // (the third commentary waits behind a long comment above it: it is
+  //  held only to never coming before its mishnah)
+  if (at > mp + 1 && unitById.get(id)?.role !== 'tertiary_comment') late++;
 }
 check('every comment is set', commentsSeen === anchorOf.size, `${commentsSeen}/${anchorOf.size}`);
 check('no comment before its mishnah (wrong importer links ignored)', early === 0, `${early} early`);
@@ -141,7 +151,21 @@ check('a commentary that runs over continues on the next page', longPages.length
 const cw = settings.pageLayout.geometry.pageWidth - settings.pageLayout.geometry.marginInside - settings.pageLayout.geometry.marginOutside;
 const bart = pages.flatMap(p => p.rashiLines).filter(l => l.role === 'primary_comment');
 const tyt = pages.flatMap(p => p.tosafotLines).filter(l => l.role === 'secondary_comment');
-check('Bartenura full measure', bart.length > 0 && bart.every(l => (l.xRight ?? 0) - (l.xLeft ?? 0) > cw * 0.95));
+// v0.10.76 — the L: Bartenura beside the Mishnah (a column on the left),
+// then full measure under it
+const lPages = pages.filter(p => p.sourceLines.some(l => l.role === 'main_source' && (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.7));
+check('the L: Bartenura is a side column or full measure', bart.length > 0 && bart.every(l => { const w = (l.xRight ?? 0) - (l.xLeft ?? 0); return w > cw * 0.95 || (w < cw * 0.4 && (l.xLeft ?? 1) < 1); }));
+check('the L: pages set the Mishnah in a column with Bartenura beside it', lPages.length >= 2 && lPages.every(p => {
+  const main = p.sourceLines.filter(l => l.role === 'main_source');
+  const side = p.rashiLines.filter(l => (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.4);
+  const mTop = Math.min(...main.map(l => l.yTop!)), mBot = Math.max(...main.map(l => l.yBottom!));
+  return side.length >= 3 && side.every(l => l.yTop! >= mTop - 30 && l.yBottom! <= mBot + 20) && main.every(l => (l.xLeft ?? 0) > cw * 0.3);
+}), `${lPages.length} L pages`);
+check('the L: under the Mishnah, Bartenura goes on full width', lPages.some(p => p.rashiLines.some(l => (l.xRight ?? 0) - (l.xLeft ?? 0) > cw * 0.95)));
+const offL = applyRecipeToSettingsById('mishnah-classic', base)!;
+offL.pageElements = { ...offL.pageElements, mishnahLShape: false };
+const docOff = PaginationEngine.paginateDocument({ title: 'משנה טהרות', layoutType: offL.layoutType, units, geometry: offL.pageLayout.geometry, designSettings: offL });
+check('the L can be turned off (Mishnah full width)', docOff.pages.every(p => p.sourceLines.filter(l => l.role === 'main_source').every(l => (l.xRight ?? 0) - (l.xLeft ?? 0) > cw * 0.95)));
 check('Tosafot Yom Tov in two columns', tyt.length > 0 && tyt.every(l => (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.55) && new Set(tyt.map(l => Math.round(l.xLeft ?? 0))).size === 2);
 check('each mishnah\u2019s comments open with its letter', bart.some(l => textOf(l).startsWith('(א)')) && bart.some(l => textOf(l).startsWith('(ב)')));
 
@@ -179,6 +203,9 @@ check('no overset paragraphs', overset.length === 0, overset.slice(0, 3).map(u =
 // 8. the 'single_column' plain layout and other templates are untouched
 const plain = DesignSettingsEngine.createDefaultSettings({ layoutType: 'single_column' });
 check('a book without the Mishnah template keeps its engine', !usesMishnahPage(plain, units));
+// v0.10.76 — a Mishnayos import saved as 'single_column' with the Mishnah
+// template design opens as the Mishnah page, not running text
+check('a saved single_column book with the Mishnah design opens as custom layout', reconcileBookLayoutType('single_column', settings) === 'custom_layout' && reconcileBookLayoutType('single_column', plain) === 'single_column' && reconcileBookLayoutType('two_column', base) === 'two_column');
 const kehati = applyRecipeToSettingsById('mishnah-kehati', base);
 check('the Kehati template keeps its boxes', !!kehati && !usesMishnahPage(kehati, units));
 

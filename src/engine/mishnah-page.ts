@@ -66,6 +66,8 @@ export const MISHNAH_FIT = {
   mainLineSpacing: 1.32,
   commentaryLineSpacing: 1.3,
   columnGapPt: 12,
+  /** the L: the Mishnah column's share of the measure (Bartenura beside it) */
+  lMishnahShare: 0.62,
   bandGapPt: 7,
 };
 
@@ -292,12 +294,38 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
   for (const c of comments) perFile.set(c.fileKey, (perFile.get(c.fileKey) ?? 0) + 1);
   const seenInFile = new Map<string, number>();
   let lastAnchor = new Map<string, number>();
+  const plainWords = (t: string) => t.replace(NIKUD, '').replace(/[^\u05D0-\u05EA\s]/g, ' ').split(/\s+/).filter(w => w.length > 0);
+  const mishnahWords = mishnayot.map(m => plainWords(m.rawText).join(' '));
+  /** The mishnah of `perek` (from `from` on) whose text holds the comment's dibbur hamatchil. */
+  const matchDibbur = (text: string, perek: number, from?: number): number | undefined => {
+    const head = /^(.{2,80}?)\s*(?:[–—]|\s-\s|[.:])/.exec(text.replace(NIKUD, ''))?.[1] ?? text.split(/\s+/).slice(0, 3).join(' ');
+    const dw = plainWords(head).slice(0, 4);
+    if (!dw.length) return undefined;
+    const ks: number[] = [];
+    for (let k = 0; k < mishnayot.length; k++) if (mishnahPerek[k] === perek) ks.push(k);
+    const ordered = from === undefined ? ks : ks.filter(k => k >= from);
+    for (let n = Math.min(dw.length, 3); n >= 2 || (n === 1 && dw[0].length >= 4); n--) {
+      const needle = ` ${dw.slice(0, n).join(' ')} `;
+      for (const k of ordered) if (` ${mishnahWords[k]} `.includes(needle)) return k;
+      if (n === 1) break;
+    }
+    return undefined;
+  };
   const anchorOf = (c: Comment): number => {
     const j = seenInFile.get(c.fileKey) ?? 0;
     seenInFile.set(c.fileKey, j + 1);
-    const prev = lastAnchor.get(c.fileKey) ?? 0;
+    const prevSeen = lastAnchor.get(c.fileKey);
+    const prev = prevSeen ?? 0;
     let a: number | undefined;
-    if (c.perek !== undefined) {
+    if (c.perek !== undefined && c.mishnah === undefined) {
+      // a file numbered by perek only (Yachin: "פרק א", then "אות א, ב …"):
+      // the mishnah of the perek whose text holds the comment's opening
+      // words, going forward from the last comment's
+      const from = prevSeen !== undefined && mishnahPerek[prevSeen] === c.perek ? prevSeen : undefined;
+      a = matchDibbur(c.unit.rawText, c.perek, from);
+      if (a === undefined && from !== undefined) a = from;
+    }
+    if (a === undefined && c.perek !== undefined) {
       a = indexOfKey.get(`${c.perek}|${c.mishnah ?? 1}`);
       // a mishnah number the Mishnah lacks: the perek's last mishnah so far
       if (a === undefined) {
@@ -390,39 +418,57 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
   const halfW = (contentW - gap) / 2;
   const bandWidth = (b: Band) => (b.wide ? contentW : halfW);
   const titleSize = (b: Band) => r1(b.sizePt * MISHNAH_FIT.bandTitleToBand);
+  // v0.10.76 — the L: the Mishnah in a column on the right, the first
+  // commentary (Bartenura) beside it on the left and then full width
+  // under it, as the user asked ("bartenura like an L shape around the
+  // mishna, then the rest under that")
+  const lMishnahW = Math.round(contentW * MISHNAH_FIT.lMishnahShare);
+  const lSideW = contentW - lMishnahW - gap;
+  const lOn = designSettings?.pageElements?.mishnahLShape !== false && lSideW >= 90;
+  const wideBand = bands.find(b => b.wide);
 
-  const mainCache = new Map<number, TypesetLine[]>();
-  const mainLines = (k: number): TypesetLine[] => {
-    let l = mainCache.get(k);
+  const mainCache = new Map<string, TypesetLine[]>();
+  const mainLines = (k: number, width = contentW): TypesetLine[] => {
+    const ck = `${k}|${width}`;
+    let l = mainCache.get(ck);
     if (!l) {
       const ws = shape(mishnayot[k], mainSize, mainFont);
-      l = setLines(ws, contentW, mainSize, mainFont, 'main_source', mishnayot[k].id, mainLead);
-      mainCache.set(k, l);
+      l = setLines(ws, width, mainSize, mainFont, 'main_source', mishnayot[k].id, mainLead);
+      mainCache.set(ck, l);
     }
     return l;
   };
-  /** A band's fresh lines for mishnayot [from, to): each mishnah's comments open with its letter. */
-  const bandCache = new Map<string, TypesetLine[]>();
-  const freshBandLines = (b: Band, from: number, to: number): TypesetLine[] => {
+  /** A band's words for mishnayot [from, to): each mishnah's comments open with its letter. */
+  const wordsCache = new Map<string, ShapedWord[]>();
+  const freshBandWords = (b: Band, from: number, to: number): ShapedWord[] => {
     const ck = `${b.key}|${from}|${to}`;
-    const hit = bandCache.get(ck);
+    const hit = wordsCache.get(ck);
     if (hit) return hit;
     const words: ShapedWord[] = [];
-    let firstId = '';
     for (let k = from; k < to; k++) {
       const us = b.byMishnah.get(k);
       if (!us?.length) continue;
-      if (!firstId) firstId = us[0].id;
       const marker = `(${hebrewNumeralBare(mishnahNumber[k])})`;
       words.push(...shapeText(`mishnah-mark-${b.key}-${k}`, marker, b.sizePt, b.fontFamily, us[0].role).map(w => ({ ...w, isBold: true, fontWeight: 800, unitId: us[0].id, isParagraphEnd: false })));
       for (const u of us) words.push(...shape(u, b.sizePt, b.fontFamily).map(w => ({ ...w, isParagraphEnd: false })));
       // a new mishnah's comments start a new paragraph
       if (words.length) words[words.length - 1] = { ...words[words.length - 1], isParagraphEnd: true };
     }
-    const out = words.length ? setLines(words, bandWidth(b), b.sizePt, b.fontFamily, b.role, firstId, b.leadingPt) : [];
-    bandCache.set(ck, out);
+    wordsCache.set(ck, words);
+    return words;
+  };
+  const linesCache = new Map<string, TypesetLine[]>();
+  const bandLinesOf = (b: Band, words: ShapedWord[], width: number, cacheKey?: string): TypesetLine[] => {
+    if (!words.length) return [];
+    const ck = cacheKey ? `${cacheKey}|${width}` : undefined;
+    const hit = ck ? linesCache.get(ck) : undefined;
+    if (hit) return hit;
+    const firstId = words.find(w => w.unitId)?.unitId ?? b.key;
+    const out = setLines(words, width, b.sizePt, b.fontFamily, b.role, firstId, b.leadingPt);
+    if (ck) linesCache.set(ck, out);
     return out;
   };
+  const wordsIn = (ls: TypesetLine[]) => ls.reduce((a, l) => a + l.words.filter(w => !w.isSpace).length, 0);
   const headBlockH = (k: number) => {
     const hs = before.get(k);
     if (!hs) return 0;
@@ -433,11 +479,22 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
 
   // ── measuring a page ───────────────────────────────────────────────
   const carry = new Map<string, TypesetLine[]>();
+  /** the first commentary goes on as words (its lines change width in the L) */
+  let wideCarry: ShapedWord[] = [];
   let mainCarry: TypesetLine[] = [];
   const bylineShown = new Set<string>();
   interface Measured {
-    mainH: number;
+    /** the page is an L (Mishnah column, Bartenura beside and under it) */
+    L: boolean;
+    mainWidth: number;
     mainPitch: number;
+    /** headings above the Mishnah at the top of the page, full width */
+    topHeadH: number;
+    wideWords: ShapedWord[];
+    /** L: Bartenura's lines beside the Mishnah, then under it */
+    sideLines: TypesetLine[];
+    underLines: TypesetLine[];
+    widePitch: number;
     bandLines: Map<string, TypesetLine[]>;
     bandPitch: Map<string, number>;
     height: number;
@@ -446,36 +503,79 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
   }
   const bandHead = (b: Band) => MISHNAH_FIT.bandGapPt + lh(titleSize(b)) + (b.byline && !bylineShown.has(b.key) ? lh(b.sizePt) : 0);
   const measure = (from: number, to: number): Measured => {
-    const all: TypesetLine[] = [...mainCarry];
-    let headH = 0;
-    for (let k = from; k < to; k++) {
-      headH += headBlockH(k);
-      all.push(...mainLines(k));
+    const topHeadH = mainCarry.length === 0 && to > from ? headBlockH(from) : 0;
+    const mainBlock = (width: number) => {
+      const all: TypesetLine[] = [...mainCarry];
+      let headH = 0;
+      for (let k = from; k < to; k++) {
+        if (k !== from || topHeadH === 0) headH += headBlockH(k);
+        all.push(...mainLines(k, width));
+      }
+      const pitch = Math.max(mainLead, all.length ? requiredPitch(all) : 0);
+      return { pitch, h: headH + all.length * pitch };
+    };
+    const wideWords = wideBand ? [...wideCarry, ...freshBandWords(wideBand, from, to)] : [];
+    const wideKey = wideBand && wideCarry.length === 0 ? `wide|${from}|${to}` : undefined;
+    let L = false;
+    let mainWidth = contentW;
+    let main = mainBlock(contentW);
+    let sideLines: TypesetLine[] = [];
+    let underLines: TypesetLine[] = [];
+    let widePitch = wideBand?.leadingPt ?? 0;
+    let height = topHeadH + main.h;
+    let minHeight = height;
+    if (wideBand && wideWords.length) {
+      const fullLines = bandLinesOf(wideBand, wideWords, contentW, wideKey);
+      widePitch = Math.max(wideBand.leadingPt, requiredPitch(fullLines));
+      let fromL: { main: typeof main; side: TypesetLine[]; under: TypesetLine[] } | null = null;
+      if (lOn && to > from && mainCarry.length === 0) {
+        const m = mainBlock(lMishnahW);
+        const rows = Math.floor((m.h - bandHead(wideBand) + MISHNAH_FIT.bandGapPt) / widePitch);
+        const narrow = bandLinesOf(wideBand, wideWords, lSideW, wideKey);
+        // only when Bartenura fills the column beside the Mishnah (and the
+        // words come back one for one — then the rest can be set under it)
+        if (rows >= 3 && narrow.length >= rows && wordsIn(narrow) === wideWords.length && topHeadH + m.h <= contentH) {
+          const side = narrow.slice(0, rows);
+          const rest = wideWords.slice(wordsIn(side));
+          fromL = { main: m, side, under: rest.length ? bandLinesOf(wideBand, rest, contentW) : [] };
+        }
+      }
+      if (fromL) {
+        L = true;
+        mainWidth = lMishnahW;
+        main = fromL.main;
+        sideLines = fromL.side;
+        underLines = fromL.under;
+        const sideH = bandHead(wideBand) - MISHNAH_FIT.bandGapPt + sideLines.length * widePitch;
+        height = topHeadH + Math.max(main.h, sideH) + (underLines.length ? 3 + underLines.length * widePitch : 0);
+        minHeight = topHeadH + Math.max(main.h, sideH) + (underLines.length ? 3 + Math.min(3, underLines.length) * widePitch : 0);
+      } else {
+        underLines = fullLines;
+        height = topHeadH + main.h + bandHead(wideBand) + fullLines.length * widePitch;
+        minHeight = topHeadH + main.h + bandHead(wideBand) + Math.min(3, fullLines.length) * widePitch;
+      }
     }
-    const mainPitch = Math.max(mainLead, all.length ? requiredPitch(all) : 0);
-    const mainH = headH + all.length * mainPitch;
-    let height = mainH;
-    let minHeight = mainH;
     const bandLines = new Map<string, TypesetLine[]>();
     const bandPitch = new Map<string, number>();
     for (const b of bands) {
-      const lines = [...(carry.get(b.key) ?? []), ...freshBandLines(b, from, to)];
+      if (b === wideBand) continue;
+      const lines = [...(carry.get(b.key) ?? []), ...bandLinesOf(b, freshBandWords(b, from, to), bandWidth(b), `${b.key}|${from}|${to}`)];
       if (!lines.length) continue;
       const pitch = Math.max(b.leadingPt, requiredPitch(lines));
       bandLines.set(b.key, lines);
       bandPitch.set(b.key, pitch);
-      const rows = b.wide ? lines.length : Math.ceil(lines.length / 2);
+      const rows = Math.ceil(lines.length / 2);
       height += bandHead(b) + rows * pitch;
       minHeight += bandHead(b) + Math.min(rows, 3) * pitch;
     }
-    return { mainH, mainPitch, bandLines, bandPitch, height, minHeight };
+    return { L, mainWidth, mainPitch: main.pitch, topHeadH, wideWords, sideLines, underLines, widePitch, bandLines, bandPitch, height, minHeight };
   };
 
   // ── paginate ───────────────────────────────────────────────────────
   const pages: PageTypesetResult[] = [];
   let cursor = 0;
   let runningPerek = mishnahPerek[0];
-  const pendingCarry = () => mainCarry.length > 0 || [...carry.values()].some(l => l.length);
+  const pendingCarry = () => mainCarry.length > 0 || wideCarry.length > 0 || [...carry.values()].some(l => l.length);
   for (let p = 0; (cursor < mishnayot.length || pendingCarry()) && p < 5000; p++) {
     let to = cursor;
     let best = measure(cursor, cursor);
@@ -519,10 +619,19 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
       if (!l) return;
       into.push({ ...place(l, x, y, size, lh(size)), alignment: 'center', paragraphAlignment: 'center', isJustified: false, extraSpacePerWord: 0, fontWeight: weight, role, ...(unitId ? { unitId, words: l.words.map(w => ({ ...w, unitId, role })) } : {}) });
     };
+    const heads = (k: number, x: [number, number], y: number): number => {
+      for (const h of before.get(k) ?? []) {
+        const size = h.kind === 'masechet' ? masechetSize : perekSize;
+        centered(sourceLines, textLine(h.text, size, mainFont, x[1] - x[0], `mishnah-head-${h.unitId}`), x, y, size, 800, h.kind === 'perek' ? 'chapter' : 'heading', h.unitId);
+        y += lh(size) + (h.kind === 'masechet' ? 4 : 2);
+      }
+      return before.has(k) ? y + 3 : y;
+    };
 
     // the Mishnah, with the masechet title / perek where they open
     let y = 0;
     const full: [number, number] = [0, contentW];
+    const mainX: [number, number] = best.L ? [contentW - lMishnahW, contentW] : full;
     for (const l of mainCarry) {
       sourceLines.push(place(l, full, y, mainSize, best.mainPitch));
       y += best.mainPitch;
@@ -531,32 +640,70 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
     // the head names the perek of the page's first mishnah; a page that
     // carries commentary only, the perek of the mishnah it goes on with
     runningPerek = to > cursor ? mishnahPerek[cursor] : mishnahPerek[Math.max(0, cursor - 1)];
+    if (best.topHeadH > 0) y = heads(cursor, full, y);
+    const blockTop = y;
     for (let k = cursor; k < to; k++) {
-      for (const h of before.get(k) ?? []) {
-        const size = h.kind === 'masechet' ? masechetSize : perekSize;
-        centered(sourceLines, textLine(h.text, size, mainFont, contentW, `mishnah-head-${h.unitId}`), full, y, size, 800, h.kind === 'perek' ? 'chapter' : 'heading', h.unitId);
-        y += lh(size) + (h.kind === 'masechet' ? 4 : 2);
-      }
-      if (before.has(k)) y += 3;
-      const ls = mainLines(k);
+      if (k !== cursor || best.topHeadH === 0) y = heads(k, mainX, y);
+      const ls = mainLines(k, best.mainWidth);
       for (let i = 0; i < ls.length; i++) {
         if (y + best.mainPitch > contentH + 0.5 && sourceLines.length > 0) {
           mainCarry = ls.slice(i);
           break;
         }
-        sourceLines.push(place(ls[i], full, y, mainSize, best.mainPitch));
+        sourceLines.push(place(ls[i], mainX, y, mainSize, best.mainPitch));
         y += best.mainPitch;
       }
     }
 
-    // the commentaries, band under band
+    // the first commentary: beside the Mishnah and under it (the L), or a
+    // full-width band under it
     carry.clear();
+    wideCarry = [];
+    if (wideBand && best.wideWords.length) {
+      const b = wideBand;
+      const pitch = best.widePitch;
+      const titleAndByline = (x: [number, number], yy: number) => {
+        centered(extra, textLine(b.title, titleSize(b), mainFont, x[1] - x[0], `band-title-${b.key}`), x, yy, titleSize(b), 700, 'heading');
+        yy += lh(titleSize(b));
+        if (b.byline && !bylineShown.has(b.key)) {
+          centered(extra, textLine(b.byline, b.sizePt, b.fontFamily, x[1] - x[0], `band-byline-${b.key}`), x, yy, b.sizePt, 400, 'subtitle');
+          yy += lh(b.sizePt);
+          bylineShown.add(b.key);
+        }
+        return yy;
+      };
+      let used = 0;
+      let under = best.underLines;
+      if (best.L) {
+        const sideX: [number, number] = [0, lSideW];
+        let ys = titleAndByline(sideX, blockTop);
+        for (const l of best.sideLines) {
+          rashiLines.push(place(l, sideX, ys, b.sizePt, pitch));
+          ys += pitch;
+        }
+        used = wordsIn(best.sideLines);
+        y = Math.max(y, ys) + (under.length ? 3 : 0);
+      } else if (y + bandHead(b) + pitch <= contentH + 0.5) {
+        y = titleAndByline(full, y + MISHNAH_FIT.bandGapPt);
+      } else {
+        under = [];
+      }
+      const rowsFit = Math.max(0, Math.floor((contentH - y + 0.5) / pitch));
+      const take = Math.min(rowsFit, under.length);
+      under.slice(0, take).forEach((l, i) => rashiLines.push(place(l, full, y + i * pitch, b.sizePt, pitch)));
+      y += take * pitch;
+      used += wordsIn(under.slice(0, take));
+      wideCarry = best.wideWords.slice(used);
+    }
+
+    // the further commentaries, band under band, in two columns
     for (const b of bands) {
+      if (b === wideBand) continue;
       const lines = best.bandLines.get(b.key);
       if (!lines?.length) continue;
       const pitch = best.bandPitch.get(b.key) ?? b.leadingPt;
       const head = bandHead(b);
-      const into = b.role === 'footnote' ? footnoteLines : b.wide || b.role === 'primary_comment' ? rashiLines : tosafotLines;
+      const into = b.role === 'footnote' ? footnoteLines : b.role === 'primary_comment' ? rashiLines : tosafotLines;
       if (y + head + pitch > contentH + 0.5) {
         carry.set(b.key, lines);
         continue;
@@ -570,21 +717,14 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
         bylineShown.add(b.key);
       }
       const rowsFit = Math.max(0, Math.floor((contentH - y + 0.5) / pitch));
-      if (b.wide) {
-        const take = Math.min(rowsFit, lines.length);
-        lines.slice(0, take).forEach((l, i) => into.push(place(l, full, y + i * pitch, b.sizePt, pitch)));
-        y += take * pitch;
-        if (take < lines.length) carry.set(b.key, lines.slice(take));
-      } else {
-        const rows = Math.min(rowsFit, Math.ceil(lines.length / 2));
-        const take = Math.min(lines.length, rows * 2);
-        const right = lines.slice(0, Math.min(rows, take));
-        const left = lines.slice(right.length, take);
-        right.forEach((l, i) => into.push(place(l, [contentW - halfW, contentW], y + i * pitch, b.sizePt, pitch)));
-        left.forEach((l, i) => into.push(place(l, [0, halfW], y + i * pitch, b.sizePt, pitch)));
-        y += rows * pitch;
-        if (take < lines.length) carry.set(b.key, lines.slice(take));
-      }
+      const rows = Math.min(rowsFit, Math.ceil(lines.length / 2));
+      const take = Math.min(lines.length, rows * 2);
+      const right = lines.slice(0, Math.min(rows, take));
+      const left = lines.slice(right.length, take);
+      right.forEach((l, i) => into.push(place(l, [contentW - halfW, contentW], y + i * pitch, b.sizePt, pitch)));
+      left.forEach((l, i) => into.push(place(l, [0, halfW], y + i * pitch, b.sizePt, pitch)));
+      y += rows * pitch;
+      if (take < lines.length) carry.set(b.key, lines.slice(take));
     }
 
     const all = [...sourceLines, ...rashiLines, ...tosafotLines, ...footnoteLines, ...extra];
@@ -652,4 +792,18 @@ export function usesMishnahPage(designSettings: ProfessionalDesignSettings | und
   const template = cl.activeTemplateId;
   const mishnahTemplate = template === 'mishnah-classic' || (!template && pl?.seferType === 'mishnah');
   return mishnahTemplate && looksLikeMishnahBook(units);
+}
+
+/**
+ * v0.10.76 — the book's layout type, reconciled with its design: a design
+ * whose custom layout is on (a template such as the Mishnah page) is a
+ * custom-layout book, whatever layout type the project was saved with.
+ * A Mishnayos import saved its project as 'single_column' (the archetype's
+ * base layout) while its design was the Mishnah template, so the book was
+ * laid out as running text: all the Mishnah, then each commentary file.
+ */
+export function reconcileBookLayoutType<T extends string>(saved: T, design: ProfessionalDesignSettings | undefined): T | 'custom_layout' {
+  const cl = design?.pageLayout?.customLayout;
+  if (saved !== 'custom_layout' && design?.layout?.layoutType === 'custom_layout' && cl?.enabled && (cl.boxes?.length ?? 0) > 0) return 'custom_layout';
+  return saved;
 }

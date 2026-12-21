@@ -147,6 +147,7 @@ import {
   StructuredDiagnostic,
   TypesetLine,
 } from './types/typesetter';
+import { reconcileBookLayoutType } from './engine/mishnah-page';
 import { PaginationEngine, clearAmudLayoutCache, type PaginationInput } from './engine/pagination-engine';
 import { backgroundLayoutAvailable, layoutInBackground, type LayoutTiming } from './engine/layout-client';
 import { DocxImporter } from './engine/docx-importer';
@@ -896,7 +897,9 @@ export default function App() {
         ProjectPersistenceEngine.buildDesignSettingsFromSnapshot(snapshot);
       const nextState: UndoRedoSnapshotState = {
         documentTitle: snapshot.documentTitle,
-        layoutType: snapshot.layoutType,
+        // v0.10.76 — a design with its custom layout on (the Mishnah
+        // template) lays out as a custom-layout book, whatever was saved
+        layoutType: reconcileBookLayoutType(snapshot.layoutType, restoredDesign) as BookLayoutType,
         geometry: restoredDesign.layout.geometry,
         contentUnits: snapshot.units,
         explicitLinks: snapshot.links ?? [],
@@ -1005,9 +1008,10 @@ export default function App() {
         coalesce: false,
       };
       setDesignSettings(nextSettings);
-      if (nextSettings.layout.layoutType !== layoutType) {
-        setLayoutType(nextSettings.layout.layoutType);
-      }
+      // v0.10.76 — always: the `layoutType` this callback closed over can be
+      // the PREVIOUS book's (an import loads the new book in the same
+      // batch), so a "no change" test kept a Mishnah import as running text
+      setLayoutType(nextSettings.layout.layoutType);
       if (nextSettings.roleStyles.main_source.character.fontFamily !== selectedFont) {
         setSelectedFont(nextSettings.roleStyles.main_source.character.fontFamily);
       }

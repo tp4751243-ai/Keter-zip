@@ -978,6 +978,7 @@ export const EN_STRINGS: Record<string, string> = {
 "קו פשוט": "Plain rule",
 "קו עם מעוין באמצע": "Rule with a diamond in the middle",
 "תוכן העניינים בתוך הספר (עמוד נוסף אוטומטית)": "Table of contents in the book (pages added automatically)",
+"ברטנורא בצורת ר׳ סביב המשנה (לצידה ומתחתיה)": "Bartenura in an L around the Mishnah (beside it, then under it)",
 "מיקום תוכן העניינים": "Table of contents position",
 "בתחילת הספר": "At the start of the book",
 "בסוף הספר": "At the end of the book",

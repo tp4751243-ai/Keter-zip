@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 891 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 892 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -15,7 +15,7 @@ The full list of what the software knows: 891 items in 50 sections. Written from
 9. Paragraph (per paragraph type) (33)
 10. Text block spacing (7)
 11. Columns (6)
-12. Header types, running head, page numbers (47)
+12. Header types, running head, page numbers (48)
 13. Rav-text page (Gemara and commentaries) (60)
 14. Footnotes (15)
 15. Custom layout (drawn boxes) (11)
@@ -354,6 +354,7 @@ Every rule as a short string; trained sefer types are lists of these.
 | Grey band behind the running head | `pageElements.headBand` | `head-band` |
 | Split head: the perek / parsha size relative to the book name | `pageElements.headTopicScale` | `split-title-head(topic=…)` |
 | Rule under the running head (plain, or with a small diamond in the middle) | `pageElements.headRule` | `head-rule` |
+| Mishnah page: Bartenura in an L around the Mishnah (a column beside it, then full width under it) | `pageElements.mishnahLShape` |  |
 | Table of contents laid out as pages of the book (added automatically) | `bookToc.enabled` | `book-toc` |
 | Table of contents in the book: at the start or at the end | `bookToc.position` | `book-toc(position=…)` |
 | Table of contents in the book: one or two columns | `bookToc.columns` | `book-toc(columns=…)` |
