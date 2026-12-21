@@ -167,7 +167,7 @@ function main(): void {
     check('§4 Shas slots: Gemara/Rashi/Tosafot', roles('shas') === 'gemara:main_source,rashi:primary_comment,tosafot:secondary_comment', roles('shas'));
     check('§4 Chumash slots: Chumash/Targum/Rashi/Ramban/Ibn Ezra/Sforno', roles('chumash') === 'chumash:main_source,targum:verse,rashi:primary_comment,ramban:secondary_comment,ibn-ezra:tertiary_comment,sforno:tertiary_comment', roles('chumash'));
     check('§4 Mishnayot slots', roles('mishnayos') === 'mishnah:main_source,bartenura:primary_comment,tosafot-yom-tov:secondary_comment', roles('mishnayos'));
-    check('§4 Halacha slots', roles('halacha') === 'shulchan-aruch:main_source,mishnah-berurah:primary_comment,biur-halacha:secondary_comment', roles('halacha'));
+    check('§4 Halacha slots', roles('halacha') === 'shulchan-aruch:main_source,taz:tertiary_comment,magen-avraham:primary_comment,beer-hagolah:tertiary_comment,biur-hagra:secondary_comment', roles('halacha'));
     check('§4 Classic slots', roles('classic') === 'main-text:main_source,commentary:primary_comment,footnotes:footnote', roles('classic'));
     check('§4 every archetype has an additional-mefaresh slot', SEFER_ARCHETYPES.every(a => a.additionalSlot.role === 'tertiary_comment'));
     check('§4 exactly one required slot per archetype', SEFER_ARCHETYPES.every(a => a.slots.filter(s => s.required).length === 1));

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { DocxImporter, flagUncertainMatches, describeConfidence, type DocxImportResult } from '../engine/docx-importer';
 import { classifyForImport, type AutoLayoutImportInfo } from '../engine/auto-layout';
 import { linkByDafHeadings, linkChumashCommentaries, looksLikeChumash } from '../engine/chumash-linker';
+import { isShulchanAruchBook } from '../engine/shulchan-aruch';
 import { analyzeImportedDocx, formatPreviewCounts, type DocxPreviewStats } from '../engine/docx-semantics';
 // v0.9.8 Phase 3 — CommentaryLinkerEngine: the new fuzzy dibbur linker
 // runs over the old linker's output and the merge keeps the
@@ -491,6 +492,26 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
           }
           allUnits.push(u);
         }
+        // v0.10.80 — a file dropped in a named mefaresh slot (Taz, Magen
+        // Avraham…) is titled by the slot when it has no title line
+        const slotTitle = item.slotKey ? slots.find(s => s.key === item.slotKey)?.fileTitleHe : undefined;
+        const fileUnits = allUnits.filter(u => u.importFileIndex === i);
+        const firstHead = fileUnits.find(u => u.role === 'heading' || u.role === 'chapter' || u.role === 'main_title' || u.role === 'siman');
+        const ownTitle = !!firstHead && fileUnits.indexOf(firstHead) <= 1 &&
+          !/^\s*(סימן|סעיף|סי'|הלכות)\s/.test(firstHead.rawText) && firstHead.rawText.trim().split(/\s+/).length <= 5;
+        if (slotTitle && fileUnits.length > 0 && !ownTitle) {
+          const first = fileUnits[0];
+          allUnits.splice(allUnits.indexOf(first), 0, {
+            ...first,
+            id: `${first.id}-slot-title`,
+            order: first.order - 0.5,
+            role: 'heading',
+            rawText: slotTitle,
+            textRuns: undefined,
+            hierarchyLevel: 1,
+            styleName: 'Heading 1',
+          } as ContentUnit);
+        }
       }
 
       // Separate source and commentary units for link discovery.
@@ -506,8 +527,15 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
       // linked amud by amud (a whole tractate in about a second).
       // (tried first, whatever card is selected: only files that carry daf
       // headings qualify, so a Chumash is never linked this way)
-      const byDaf = autoDiscoverLinks && filesList.length > 1 ? linkByDafHeadings(allUnits) : null;
-      if (byDaf) {
+      // v0.10.80 — a Shulchan Aruch places each comment itself (by siman,
+      // "סעיף" heads and dibbur hamatchil). The Gemara linkers took two
+      // minutes on the user's Orach Chaim with the window frozen, and
+      // tied hundreds of notes to the wrong se'if.
+      const saBook = archetypeId === 'halacha' || isShulchanAruchBook(allUnits);
+      const byDaf = autoDiscoverLinks && filesList.length > 1 && !saBook ? linkByDafHeadings(allUnits) : null;
+      if (saBook) {
+        setLinkingReport(null);
+      } else if (byDaf) {
         setImportStatus(t("מזהה קישורים אוטומטיים בין המפרשים לגמרא לפי דיבור המתחיל..."));
         discoveredLinks = byDaf.links;
         setLinkingReport(null);

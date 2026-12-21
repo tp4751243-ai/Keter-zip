@@ -148,6 +148,7 @@ import {
   TypesetLine,
 } from './types/typesetter';
 import { reconcileBookLayoutType } from './engine/mishnah-page';
+import { isShulchanAruchBook } from './engine/shulchan-aruch';
 import { PaginationEngine, clearAmudLayoutCache, type PaginationInput } from './engine/pagination-engine';
 import { backgroundLayoutAvailable, layoutInBackground, type LayoutTiming } from './engine/layout-client';
 import { DocxImporter } from './engine/docx-importer';
@@ -2050,7 +2051,11 @@ export default function App() {
       // The files are unmistakably another kind of book than the card
       // (a whole tractate imported with the Chumash card): the files win,
       // the card's layout is not used either.
-      if (bookType && decision && seferTypeForRecipe(decision.recipeId, decision.layoutType) !== bookType && !pendingCustom && !chosen?.autoLayout) {
+      // v0.10.80 — but a Shulchan Aruch with its mefarshim in separate
+      // files reads like a Gemara to the classifier: with the Shulchan
+      // Aruch card it stays a Shulchan Aruch (it had become a Vilna book)
+      const keepHalachaCard = bookType === 'halacha' && isShulchanAruchBook(units, 'halacha');
+      if (bookType && decision && seferTypeForRecipe(decision.recipeId, decision.layoutType) !== bookType && !pendingCustom && !chosen?.autoLayout && !keepHalachaCard) {
         pendingArchetype = null;
         pendingRecipeId = null;
         pendingExplicitLayout = null;
@@ -2107,7 +2112,7 @@ export default function App() {
           : applyArchetypeToSettings(pendingArchetype, baseSettings);
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
         commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד אוטומטית'));
-        if (decision) {
+        if (decision && (!bookType || seferTypeForRecipe(decision.recipeId, decision.layoutType) === bookType)) {
           laidOutAs = decision;
         }
       } else if (pendingRecipeId) {

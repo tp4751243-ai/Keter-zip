@@ -2609,6 +2609,10 @@ export type WizardSlotKey =
   | 'shulchan-aruch'
   | 'mishnah-berurah'
   | 'biur-halacha'
+  | 'taz'
+  | 'magen-avraham'
+  | 'beer-hagolah'
+  | 'biur-hagra'
   | 'main-text'
   | 'commentary'
   | 'footnotes'
@@ -2650,6 +2654,10 @@ export const WIZARD_SLOT_LABELS: Record<WizardSlotKey, BilingualLabel> = {
   'shulchan-aruch': { he: 'שולחן ערוך', en: 'Shulchan Aruch' },
   'mishnah-berurah': { he: 'משנה ברורה', en: 'Mishnah Berurah' },
   'biur-halacha': { he: 'ביאור הלכה', en: 'Biur Halacha' },
+  taz: { he: 'טורי זהב', en: 'Turei Zahav (Taz)' },
+  'magen-avraham': { he: 'מגן אברהם', en: 'Magen Avraham' },
+  'beer-hagolah': { he: 'באר הגולה', en: "Be'er HaGolah" },
+  'biur-hagra': { he: 'ביאור הגר״א', en: 'Biur HaGra' },
   'main-text': { he: 'טקסט ראשי', en: 'Main text' },
   commentary: { he: 'פירוש / ביאור', en: 'Commentary' },
   footnotes: { he: 'הערות שוליים', en: 'Footnotes' },
@@ -2671,6 +2679,10 @@ export const WIZARD_SLOT_HINTS: Record<WizardSlotKey, BilingualLabel> = {
   'shulchan-aruch': { he: 'המחבר — כולל הגהות רמ״א (הגה:)', en: 'The Mechaber — including Rema glosses (Hagah:)' },
   'mishnah-berurah': { he: 'פירוש ראשון', en: 'First commentary' },
   'biur-halacha': { he: 'פירוש שני', en: 'Second commentary' },
+  taz: { he: 'לצד המחבר — מימין', en: 'Beside the Mechaber — on the right' },
+  'magen-avraham': { he: 'לצד המחבר — משמאל', en: 'Beside the Mechaber — on the left' },
+  'beer-hagolah': { he: 'טור צר בשולי הדף', en: 'Narrow column on the outer edge' },
+  'biur-hagra': { he: 'בתחתית הדף, בשני טורים', en: 'At the foot of the page, in two columns' },
   'main-text': { he: 'גוף הספר', en: 'The body of the sefer' },
   commentary: { he: 'פירוש על הטקסט', en: 'Commentary on the text' },
   footnotes: { he: 'הערות לתחתית העמוד', en: 'Notes for the bottom of the page' },

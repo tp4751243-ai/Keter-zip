@@ -113,6 +113,9 @@ export interface WizardSlot {
   role: ContentRole;
   /** Slot must hold a file before Generate (slot 1 of every archetype). */
   required: boolean;
+  /** v0.10.80 — the mefaresh's name: a file without its own title line
+   *  gets this one, so its column is titled and placed by name. */
+  fileTitleHe?: string;
 }
 
 export interface SeferArchetype {
@@ -180,9 +183,14 @@ export const SEFER_ARCHETYPES: ReadonlyArray<SeferArchetype> = Object.freeze([
     baseLayout: 'two_column',
     recipeId: 'shulchan-aruch',
     slots: [
+      // v0.10.80 — the classic Shulchan Aruch's mefarshim (the user's
+      // Orach Chaim files): Taz and Magen Avraham beside the text, Be'er
+      // HaGolah on the edge, the Gra at the foot
       { key: 'shulchan-aruch', role: 'main_source', required: true },
-      { key: 'mishnah-berurah', role: 'primary_comment', required: false },
-      { key: 'biur-halacha', role: 'secondary_comment', required: false },
+      { key: 'taz', role: 'tertiary_comment', required: false, fileTitleHe: 'טורי זהב' },
+      { key: 'magen-avraham', role: 'primary_comment', required: false, fileTitleHe: 'מגן אברהם' },
+      { key: 'beer-hagolah', role: 'tertiary_comment', required: false, fileTitleHe: 'באר הגולה' },
+      { key: 'biur-hagra', role: 'secondary_comment', required: false, fileTitleHe: 'ביאור הגר״א' },
     ],
     additionalSlot: ADDITIONAL_MEFARESH,
   },
