@@ -1361,7 +1361,7 @@ export default function App() {
     const aiIndexes = getAiIndexes(designSettings).filter(i => i.entries.length > 0);
     // v0.10.70 — the book's own table of contents, laid out as pages
     const bookToc = designSettings ? getBookToc(designSettings) : null;
-    const tocEntries = bookToc && designSettings ? bookTocEntries(body.pages, designSettings, documentTitle) : [];
+    const tocEntries = bookToc && designSettings ? bookTocEntries(body.pages, designSettings, documentTitle, contentUnits) : [];
     const tocOn = tocEntries.length > 0;
     if (!titleOn && frontSpecs.length === 0 && aiIndexes.length === 0 && !tocOn) return { ...body, bodyStart: 0 } as BookTypesetDocument & { bodyStart: number };
     const front: PageTypesetResult[] = [];
@@ -1441,7 +1441,7 @@ export default function App() {
       });
     }
     return { ...body, pages, totalPages: pages.length, bodyStart: n } as BookTypesetDocument & { bodyStart: number };
-  }, [syncBody, asyncBody, placeholderBody, geometry, layoutType, designSettings, documentTitle, rulesConfig]);
+  }, [syncBody, asyncBody, placeholderBody, geometry, layoutType, designSettings, documentTitle, rulesConfig, contentUnits]);
   /** v0.10.66 — where the body starts among the pages on screen (after the title / front pages) */
   const bodyStart = (bookDoc as BookTypesetDocument & { bodyStart?: number }).bodyStart ?? 0;
   /** v0.10.66 — pages on screen that are locked, and the lock each belongs to */
@@ -2131,7 +2131,10 @@ export default function App() {
           ? applyRecipeToSettingsById(twoColRecipe!, baseSettings)
           : decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout
             ? applyRecipeToSettingsById(decision.recipeId, baseSettings)
-            : baseSettings;
+            // v0.10.70 — a one-column book always gets the trained one-column design
+            : pendingExplicitLayout === 'single_column' && !chosen?.autoLayout
+              ? applyRecipeToSettingsById('single-column', baseSettings)
+              : baseSettings;
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
         commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד אוטומטית'));
         if (decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout) {
@@ -2256,7 +2259,7 @@ export default function App() {
         ? getArchetypeById(chosen.archetypeId)?.recipeId
         : chosen?.recipeId
           // the "two balanced columns" card is the trained two-column sefer design
-          ?? (nextLayoutType === 'two_column' ? twoColumnRecipeFor(undefined) : undefined);
+          ?? (nextLayoutType === 'two_column' ? twoColumnRecipeFor(undefined) : nextLayoutType === 'single_column' && !chosen?.customLayout ? 'single-column' : undefined);
       if (chosenRecipeId && newSnapshot.designSettings) {
         const switched = DesignSettingsEngine.updateLayoutSettings(
           newSnapshot.designSettings,

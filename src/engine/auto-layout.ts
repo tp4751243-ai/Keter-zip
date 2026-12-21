@@ -1324,6 +1324,32 @@ const RECIPE_FOR_TYPE: Partial<Record<SeferType, string>> = {
  * `twoColumnSeferVersion`. Such a book gets its own type's design again
  * when it is opened (title page and per-paragraph / per-word edits kept).
  */
+/**
+ * v0.10.70 — a one-column book that still has the plain system design
+ * (never trained, never edited: version 1, set by the system) gets the
+ * trained one-column sefer design when it is opened: paragraph gap, last
+ * line centred, the split head with the rule, the reference's margins
+ * and the table of contents. The book keeps its page size, its title page
+ * and its text. A design the user has touched is left as it is.
+ */
+export function upgradePlainOneColumnSefer(
+  layoutType: BookLayoutType | string | undefined,
+  settings: ProfessionalDesignSettings
+): ProfessionalDesignSettings | null {
+  if (layoutType !== 'single_column') return null;
+  if ((settings.version ?? 1) > 1 || settings.lastModifiedBy !== 'system') return null;
+  const pe = settings.pageElements;
+  if (pe?.chapterInHead !== undefined || pe?.splitTitleHeader !== undefined || pe?.headRule !== undefined || settings.bookToc !== undefined) return null;
+  const g0 = settings.pageLayout?.geometry;
+  let next = applyRecipeToSettingsById('single-column', settings);
+  if (g0 && (g0.pageWidth !== next.pageLayout.geometry.pageWidth || g0.pageHeight !== next.pageLayout.geometry.pageHeight)) {
+    // the book's own page size, with the reference's margins on it
+    next = DesignSettingsEngine.updateLayoutSettings(next, { geometry: { pageWidth: g0.pageWidth, pageHeight: g0.pageHeight } }, 'ai');
+    next = applyFeatureStrings(next, [profileFor('single-column').find(x => x.startsWith('margin-ratios'))!]).settings;
+  }
+  return next.layout.layoutType === 'single_column' ? next : null;
+}
+
 export function healLeakedTwoColumnDesign(
   layoutType: BookLayoutType | string | undefined,
   settings: ProfessionalDesignSettings
@@ -1357,7 +1383,7 @@ export function upgradeLegacyTwoColumnSefer(
   layoutType: BookLayoutType | string | undefined,
   settings: ProfessionalDesignSettings
 ): ProfessionalDesignSettings | null {
-  if (layoutType !== 'two_column') return healLeakedTwoColumnDesign(layoutType, settings);
+  if (layoutType !== 'two_column') return healLeakedTwoColumnDesign(layoutType, settings) ?? upgradePlainOneColumnSefer(layoutType, settings);
   if (settings.roleStyles?.main_source?.paragraph?.openingWordsFontFamily) {
     // already trained: bring an earlier version up to date (v2: a blank
     // line between paragraphs), keeping everything else as it is

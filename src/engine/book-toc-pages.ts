@@ -44,10 +44,27 @@ export interface BookTocInput {
 }
 
 /** The TOC entries of the laid-out body (the first page each heading is on). */
-export function bookTocEntries(body: PageTypesetResult[], ds: ProfessionalDesignSettings, title: string): TocEntry[] {
+export function bookTocEntries(body: PageTypesetResult[], ds: ProfessionalDesignSettings, title: string, units?: ContentUnit[]): TocEntry[] {
   const toc = getBookToc(ds);
+  const maxLevel = toc?.maxLevel ?? 2;
   const doc = { pages: body, designSettings: ds, title } as unknown as BookTypesetDocument;
-  return buildTocFromBook(doc, body.filter(p => !p.isFrontMatter && !p.bookTocPage), 0, { maxLevel: toc?.maxLevel ?? 2 });
+  let entries = buildTocFromBook(doc, body.filter(p => !p.isFrontMatter && !p.bookTocPage), 0, { maxLevel: 4 });
+  // the book's own name set as a heading is not an entry
+  const plain = (t: string) => t.replace(/[\u0591-\u05C7]/g, '').replace(/\s+/g, ' ').trim();
+  entries = entries.filter(e => plain(e.title) !== plain(title));
+  // headings of several depths (Word's Heading 1 / 2 / 3): one level each
+  if (units?.length) {
+    const byId = new Map(units.map(u => [u.id, u]));
+    const depths = units.filter(u => u.role === 'heading' && typeof u.hierarchyLevel === 'number').map(u => u.hierarchyLevel!);
+    const minDepth = depths.length ? Math.min(...depths) : 0;
+    entries = entries.map(e => {
+      const u = e.unitId ? byId.get(e.unitId) : undefined;
+      return u?.role === 'heading' && typeof u.hierarchyLevel === 'number' ? { ...e, level: e.level + (u.hierarchyLevel - minDepth) } : e;
+    });
+  }
+  // the top level present is level 1 (bold): a sefer by parshiyot has no perakim
+  const top = entries.length ? Math.min(...entries.map(e => e.level)) : 1;
+  return entries.map(e => ({ ...e, level: e.level - (top - 1) })).filter(e => e.level <= maxLevel);
 }
 
 const strip = (t: string) => t.replace(/\s+/g, ' ').trim();
@@ -87,6 +104,10 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
   const colGap = Math.max(14, Math.round(size * 1.4));
   const colW = (contentW - colGap * (cols - 1)) / cols;
   let order = 0;
+  // the engine caches a paragraph's lines: every TOC line is a copy (two
+  // entries with the same number or the same row of dots must not share one)
+  const lay = (eng: TypesetterEngine, u: ContentUnit, width: number): TypesetLine[] =>
+    eng.typesetContentUnit(u, width, lead, false).map(l => ({ ...l, words: l.words.map(w => ({ ...w })) }));
   const unit = (id: string, text: string): ContentUnit => ({ id, role: 'main_source', rawText: text, styleName: 'keter-toc', order: order++, hierarchyLevel: 3 } as ContentUnit);
   const set = (l: TypesetLine, y: number, xLeft: number, xRight: number, align: TypesetLine['alignment'], isBold: boolean): TypesetLine => {
     const ascent = Math.min(l.ascent ?? size * 0.8, size * 0.95);
@@ -118,7 +139,7 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
   const dotPitch = Math.max(2, (probe?.width ?? size * 5) / 20);
 
   // the title of the TOC (the book's perek heading style), on the first page
-  const titleLines = headEngine.typesetContentUnit({ id: 'book-toc-title', role: 'chapter', rawText: toc.title || BOOK_TOC_TITLE, order: order++, hierarchyLevel: 1 } as ContentUnit, contentW, undefined, false);
+  const titleLines = headEngine.typesetContentUnit({ id: 'book-toc-title', role: 'chapter', rawText: toc.title || BOOK_TOC_TITLE, order: order++, hierarchyLevel: 1 } as ContentUnit, contentW, undefined, false).map(l => ({ ...l, words: l.words.map(w => ({ ...w })) }));
   const chapterStyle = ds0.roleStyles?.chapter;
   const titleSize = chapterStyle?.character?.fontSizePt ?? bodySize * 1.2;
   const titleLead = chapterStyle?.paragraph?.leadingPt && chapterStyle.paragraph.leadingPt > 0 ? chapterStyle.paragraph.leadingPt : titleSize * 1.3;
@@ -149,12 +170,12 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
     const eng = isBold ? bold : reg;
     const indent = (level - 1) * size * 1.2;
     const num = e.folioLabel || (e.pageNumber !== undefined ? String(e.pageNumber) : '');
-    const numLine = num ? eng.typesetContentUnit(unit(`toc-n-${e.id}`, num), 1000, lead, false)[0] : undefined;
+    const numLine = num ? lay(eng, unit(`toc-n-${e.id}`, num), 1000)[0] : undefined;
     const numW = numLine ? numLine.width : 0;
     const numBox = Math.max(numW, size * 1.4);
     // the title may run up to the number (the dots shrink to fit, or drop)
     const avail = Math.max(size * 4, colW - indent - numBox - size * 0.8);
-    const lines = eng.typesetContentUnit(unit(`toc-t-${e.id}`, strip(e.title)), avail, lead, false);
+    const lines = lay(eng, unit(`toc-t-${e.id}`, strip(e.title)), avail);
     if (!lines.length) continue;
     const before = isBold && !firstInCol ? lead * 0.35 : 0;
     // a perek is never left at the foot of a column without its first entry
@@ -185,7 +206,7 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
         const leaderLeft = colLeft + numBox + size * 0.35;
         const n = Math.floor((leaderRight - leaderLeft) / dotPitch);
         if (n >= 2) {
-          const dots = reg.typesetContentUnit(unit(`toc-l-${e.id}`, Array(n).fill('.').join(' ')), leaderRight - leaderLeft + dotPitch, lead, false)[0];
+          const dots = lay(reg, unit(`toc-l-${e.id}`, Array(n).fill('.').join(' ')), leaderRight - leaderLeft + dotPitch)[0];
           if (dots) out.push(set(dots, lineY, leaderLeft, leaderRight, 'left', false));
         }
         out.push(set(numLine, lineY, colLeft, colLeft + numBox, 'left', isBold));

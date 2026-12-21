@@ -34,7 +34,7 @@ import { Path2D as NapiPath2D } from '@napi-rs/canvas';
 (globalThis as any).document = { createElement: () => { const c = createCanvas(1, 1) as any; c.setAttribute = () => {}; c.style = {}; return c; } };
 
 import type { ContentUnit, PageTypesetResult, TypesetLine } from '../../src/types/typesetter';
-import { applyRecipeToSettingsById } from '../../src/engine/auto-layout';
+import { applyRecipeToSettingsById, upgradeLegacyTwoColumnSefer } from '../../src/engine/auto-layout';
 import { DesignSettingsEngine } from '../../src/engine/design-settings-engine';
 import { PaginationEngine } from '../../src/engine/pagination-engine';
 import { PdfExporter } from '../../src/engine/pdf-exporter';
@@ -331,6 +331,40 @@ for (const p of tocPages) {
 }
 check('… nothing on the index pages overlaps or leaves the text block', tocOver === 0, `${tocOver}`);
 check('… the index page has the book\'s head and rule', tocPages.every(p => (p.vilnaHeader?.items.length ?? 0) >= 2 && !!pageDecorations(p).headRule));
+
+// two entries with the same page number and the same row of dots each keep their own
+const twin = buildBookTocPages([
+  { id: 'toc-a', title: 'נח', level: 2, folioLabel: 'ב' },
+  { id: 'toc-b', title: 'לך', level: 2, folioLabel: 'ב' },
+  { id: 'toc-c', title: 'נח', level: 2, folioLabel: 'ב' },
+] as any, { title: 'עטרת צבי', designSettings: settings, layoutType: 'single_column', blankPage: () => buildBackOfTitlePage(g, 'single_column', settings, 'עטרת צבי'), firstSideIndex: 0 })[0].sourceLines;
+const rowsOf = (pre: string) => new Set(twin.filter(l => l.unitId.startsWith(pre)).map(l => Math.round(l.yTop!)));
+check('… entries with the same number each get their number and dots on their own row', rowsOf('toc-n-').size === 3 && rowsOf('toc-l-').size === 3, `${rowsOf('toc-n-').size} numbers, ${rowsOf('toc-l-').size} leaders`);
+// a sefer by parshiyot: the book name as a heading is no entry; Heading 1 (the chumash) bold, Heading 2 (the parsha) under it
+const pUnits: ContentUnit[] = [];
+let pn = 0;
+const pAdd = (role: ContentUnit['role'], rawText: string, h: number) => pUnits.push({ id: `p${pn}`, role, rawText, styleName: role, order: pn++, hierarchyLevel: h, language: 'he' } as ContentUnit);
+pAdd('chapter', 'קדושת לוי', 1);
+pAdd('heading', 'קדושת לוי', 2);
+for (const [book, parshiyot] of [['בראשית', ['בראשית', 'נח', 'לך לך']], ['שמות', ['שמות', 'וארא']]] as const) {
+  pAdd('heading', book, 2);
+  for (const ps of parshiyot) { pAdd('heading', ps, 3); for (let k = 0; k < 3; k++) pAdd('main_source', text(k, 3), 3); }
+}
+const pDoc = PaginationEngine.paginateDocument({ title: 'קדושת לוי', layoutType: 'single_column', units: pUnits, geometry: g, designSettings: settings });
+const pEntries = bookTocEntries(pDoc.pages as PageTypesetResult[], settings, 'קדושת לוי', pUnits);
+check('a sefer by parshiyot: the chumashim are level 1, the parshiyot under them, the book name no entry',
+  pEntries.length === 7 && pEntries.filter(e => e.level === 1).map(e => e.title).join(',') === 'בראשית,שמות' && pEntries.filter(e => e.level === 2).length === 5,
+  pEntries.map(e => `${e.level}:${e.title}`).join(' '));
+const pBody = (pDoc.pages as PageTypesetResult[]).filter(p => !p.isTitlePage);
+check('… and the head names the parsha of the page', pBody.slice(1).every(p => /נח|לך|בראשית|שמות|וארא/.test(headText(p))), pBody.map(headText).slice(0, 4).join(' / '));
+
+// a one-column book saved with the plain system design gets the defaults when opened, on its own page size
+const plainBig = DesignSettingsEngine.updateLayoutSettings(DesignSettingsEngine.createDefaultSettings({ layoutType: 'single_column' }), { geometry: { pageWidth: 680.3, pageHeight: 963.8 } }, 'user');
+const plainSys = { ...plainBig, version: 1, lastModifiedBy: 'system' as const };
+const up = upgradeLegacyTwoColumnSefer([], 'single_column', plainSys);
+check('an untouched one-column book opens with the one-column defaults', !!up && up.pageElements.splitTitleHeader === true && up.pageElements.headRule === 'diamond' && !!up.bookToc?.enabled && up.roleStyles.main_source.paragraph.lastLineAlignment === 'center');
+check('… on its own page size, with the reference margins', !!up && up.pageLayout.geometry.pageWidth === 680.3 && Math.abs(up.pageLayout.geometry.marginTop / 963.8 - 0.118) < 0.002, up ? `${up.pageLayout.geometry.pageWidth} × ${up.pageLayout.geometry.pageHeight}, top ${up.pageLayout.geometry.marginTop}` : 'none');
+check('… and a design the user changed is left alone', upgradeLegacyTwoColumnSefer([], 'single_column', { ...plainSys, version: 3, lastModifiedBy: 'user' }) === null);
 
 const out = process.argv[2];
 if (out) {

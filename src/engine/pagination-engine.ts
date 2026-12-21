@@ -1087,6 +1087,10 @@ export class PaginationEngine {
     // v0.10.67 — a one-column book with the perek in its head (the user's
     // one-column reference): the perek the page's text belongs to.
     const chapterInHead = layoutType === 'single_column' && designSettings?.pageElements?.chapterInHead === true && !talmudFolio;
+    // v0.10.70 — the head's topic: the perakim; in a book whose sections
+    // are headings (a sefer by parshiyot, with at most one perek heading —
+    // usually the book's own name), the headings
+    const headTopicRole: 'chapter' | 'heading' = units.filter(u => u.role === 'chapter').length >= 2 || !units.some(u => u.role === 'heading') ? 'chapter' : 'heading';
     let carriedChapter: string | undefined;
 
     // the masechta's first amud (opening frame) — from the whole book, not a worker's share
@@ -1147,12 +1151,12 @@ export class PaginationEngine {
 
         if (chapterInHead && pg.runningChapter === undefined) {
           const chapters = pg.sourceLines
-            .filter(l => l.role === 'chapter' && l.unitId)
+            .filter(l => l.role === headTopicRole && l.unitId)
             .sort((a, b) => a.yBaseline - b.yBaseline)
             .map(l => (unitById.get(l.unitId)?.rawText ?? '').replace(/\s+/g, ' ').trim())
             .filter(t => t && t.length <= 48);
           const firstBody = pg.sourceLines.filter(l => !['chapter', 'heading', 'subheading', 'subtitle', 'main_title'].includes(l.role)).sort((a, b) => a.yBaseline - b.yBaseline)[0];
-          const firstChapterLine = pg.sourceLines.filter(l => l.role === 'chapter').sort((a, b) => a.yBaseline - b.yBaseline)[0];
+          const firstChapterLine = pg.sourceLines.filter(l => l.role === headTopicRole).sort((a, b) => a.yBaseline - b.yBaseline)[0];
           // a page that opens with a new perek names it; otherwise the perek carried over
           const opensWithChapter = firstChapterLine && (!firstBody || firstChapterLine.yBaseline < firstBody.yBaseline);
           const name = (opensWithChapter ? chapters[0] : carriedChapter) ?? chapters[0];
