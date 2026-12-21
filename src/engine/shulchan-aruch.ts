@@ -55,6 +55,7 @@ import { TypesetterEngine } from './typesetter-core';
 import { detectCommentator } from './auto-layout';
 import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
 import { requiredPitch } from './ink-clearance';
+import { evenLineCount } from './column-balance';
 
 /** Proportions measured from the reference pages (line pitch ratios). */
 export const SA_FIT = {
@@ -416,11 +417,15 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     // pushes the page): count only what fits beside the main text.
     const bandLines = new Map<string, TypesetLine[]>();
     const bandPitch = new Map<string, number>();
-    const linesOf = (b: Band, width: number) => {
+    const linesOf = (b: Band, width: number, split = false) => {
       const us: ContentUnit[] = [];
       for (let k = from; k < to; k++) us.push(...(b.bySeif.get(k) ?? []));
       const fresh = us.length ? setLines(us.flatMap(u => shape(u, b.sizePt, b.fontFamily)), width, b.sizePt, b.fontFamily, us[0].role, us[0].id) : [];
-      const lines = [...(carry.get(b.key) ?? []), ...fresh];
+      const raw = [...(carry.get(b.key) ?? []), ...fresh];
+      // v0.10.77 — a band split in two columns ends level (even line count)
+      const lines = split && raw.length
+        ? evenLineCount(raw, width, (ws, w) => setLines(ws, w, b.sizePt, b.fontFamily, us[0]?.role ?? raw[0].role, us[0]?.id ?? raw[0].unitId))
+        : raw;
       if (lines.length) {
         bandLines.set(b.key, lines);
         bandPitch.set(b.key, Math.max(lh(b.sizePt), requiredPitch(lines)));
@@ -434,7 +439,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       const b = activePairs[i + 1];
       if (!b) {
         // A lone small commentary: a normal two-column band.
-        const ls = bandLines.get(a.key)!;
+        const ls = linesOf(a, halfW, true);
         height += SA_FIT.bandGapPt + lh(titleSize(a)) + Math.ceil(ls.length / 2) * bandPitch.get(a.key)!;
       } else {
         const ha = bandLines.get(a.key)!.length * bandPitch.get(a.key)!;
@@ -443,7 +448,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       }
     }
     for (const b of [...majorBands, ...footerBands]) {
-      const ls = linesOf(b, halfW);
+      const ls = linesOf(b, halfW, true);
       if (!ls.length) continue;
       height += SA_FIT.bandGapPt + lh(titleSize(b)) + Math.ceil(ls.length / 2) * bandPitch.get(b.key)!;
     }

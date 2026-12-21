@@ -42,6 +42,7 @@ import type { ProfessionalDesignSettings } from '../types/design-settings';
 import type { TypesettingRulesConfig } from './typesetting-rules-engine';
 import { TypesetterEngine } from './typesetter-core';
 import { DesignSettingsEngine } from './design-settings-engine';
+import { paragraphInLines, wordsOfLines } from './column-balance';
 
 const SPANNING_ROLES = new Set(['main_title', 'subtitle', 'chapter', 'heading']);
 const isHeadLine = (l: TypesetLine) => l.role === 'heading' || l.role === 'chapter' || l.role === 'subtitle' || l.role === 'main_title';
@@ -313,6 +314,8 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   /** globally: does item line `gi` start its paragraph? (a paragraph that
    *  goes on from the previous page does NOT start again — its footnote
    *  was placed there already) */
+  const evenTried = new Set<string>();
+  const unitById = new Map(input.units.map(u => [u.id, u] as const));
   const startsUnit = (it: Item, gi: number) => gi === 0 || it.lines[gi - 1].unitId !== it.lines[gi].unitId;
   const fnDone = new Set<string>();
   const newPageRun = (bodyLeft: boolean) => {
@@ -474,6 +477,11 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         return Math.max(0, Math.min(Math.round(sa / lead) * lead, hs[i] - base));
       };
       const startUnit = (i: number) => startsUnit(item, lineIdx + i);
+      const trailing = (i: number) => {
+        const l = rest[i];
+        const base = l.leadingPt && l.leadingPt > 0 ? l.leadingPt : l.height;
+        return Math.max(0, hs[i] - above(l, i) - base);
+      };
       // Footnotes of every paragraph that STARTS in the run so far.
       // (running sums: the column planner asks this for every line)
       const fnSums: number[] = [0];
@@ -510,12 +518,16 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           (k > 0 && k < rest.length && startUnit(k - 1) && !startUnit(k)) || // orphan at col foot
           (k < rest.length && k > 0 && !startUnit(k) && (k + 1 === rest.length || startUnit(k + 1))); // widow at col head
         let k = best.k;
+        // a heading never ends a column; a lone first / last line moves
+        // only when the columns still end level (v0.10.77)
+        const headAtFoot = (k0: number) => k0 > 0 && k0 < rest.length && isHeadLine(rest[k0 - 1]);
         if (bad(k)) {
           for (const d of [1, -1, 2, -2]) {
             const kk = k + d;
             if (kk <= 0 || kk >= rest.length || bad(kk)) continue;
             const a = hs.slice(0, kk).reduce((x, y2) => x + y2, 0);
             const h = Math.max(a, total - a);
+            if (!headAtFoot(k) && h > best.h + 0.5) continue;
             if (h <= roomFor(rest.length) + 0.01) { k = kk; break; }
           }
         }
@@ -523,6 +535,62 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         if (Math.max(right, total - right) <= roomFor(rest.length) + 0.01) {
           split = k;
           colHeight = Math.max(right, total - right);
+        }
+      }
+
+      // v0.10.77 — a run that ends on this page splits into two equal
+      // columns: when its lines cannot be halved, one paragraph of it is
+      // set a line longer (a little narrower) or shorter (a touch wider)
+      if (split >= 0) {
+        const rH = hs.slice(0, split).reduce((a, b) => a + b, 0);
+        const runKey = `${itemIdx}|${lineIdx}|${item.lines.length}`;
+        if (Math.abs(rH - (total - rH)) > 0.5 && !evenTried.has(runKey)) {
+          evenTried.add(runKey);
+          const evenSplit = (h: number[]) => {
+            const t = h.reduce((a, b) => a + b, 0);
+            let acc = 0;
+            for (let k = 1; k < h.length; k++) {
+              acc += h[k - 1];
+              if (Math.abs(acc - (t - acc)) < 0.5) return t / 2 <= roomFor(rest.length) + 0.01;
+            }
+            return false;
+          };
+          // paragraphs wholly in the run, from its end back
+          const groups: Array<[number, number]> = [];
+          for (let i = rest.length - 1; i >= 0 && groups.length < 8; ) {
+            let j = i;
+            while (j > 0 && rest[j - 1].unitId === rest[i].unitId) j--;
+            if (!isHeadLine(rest[j])) groups.push([j, i + 1]);
+            i = j - 1;
+          }
+          let done = false;
+          for (const want of [-1, 1]) {
+            for (const [g0, g1] of groups) {
+              const n = g1 - g0;
+              if (want < 0 && n < 2) continue;
+              const mid = g0 + Math.floor(n / 2);
+              const h2 = want > 0 ? [...hs.slice(0, mid), hs[mid], ...hs.slice(mid)] : [...hs.slice(0, mid), ...hs.slice(mid + 1)];
+              if (!evenSplit(h2)) continue;
+              const u = unitById.get(rest[g0].unitId);
+              if (!u) continue;
+              // a whole paragraph is set again as itself; one carried over
+              // from the page before, only its part on this page
+              const whole = startUnit(g0);
+              const tailWords = whole ? [] : wordsOfLines(rest.slice(g0, g1));
+              const setAt = (w: number) => whole
+                ? engine.typesetContentUnit(u, w, undefined, true)
+                : engine.typesetShapedWords(tailWords, w, u.role, u.id, undefined, true);
+              const re = paragraphInLines(n, n + want, colW, setAt);
+              if (!re) continue;
+              // the carried part must not take a first-line indent
+              if (!whole && (re[0].firstLineIndentPt ?? 0) !== (rest[g0].firstLineIndentPt ?? 0)) continue;
+              item.lines.splice(lineIdx + g0, n, ...re);
+              done = true;
+              break;
+            }
+            if (done) break;
+          }
+          if (done) continue;
         }
       }
 
@@ -546,13 +614,14 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           }
           return k;
         };
+        const cols = (nudge: boolean) => {
         let kR = fill(0, nk => roomFor(nk));
         // a heading never ends a column: it moves with its text
         while (kR > 1 && kR < rest.length && isHeadLine(rest[kR - 1])) kR--;
         // orphan at the right column foot → move it over
-        if (kR > 1 && kR < rest.length && startUnit(kR - 1) && !startUnit(kR)) kR--;
+        if (nudge && kR > 1 && kR < rest.length && startUnit(kR - 1) && !startUnit(kR)) kR--;
         // widow at the left column head → pull one more line back
-        if (kR > 2 && kR < rest.length && !startUnit(kR) && (kR + 1 === rest.length || startUnit(kR + 1))) kR--;
+        if (nudge && kR > 2 && kR < rest.length && !startUnit(kR) && (kR + 1 === rest.length || startUnit(kR + 1))) kR--;
         const rightSpanH = (upTo: number) => {
           let sum = 0;
           for (let ri = 0; ri < upTo; ri++) sum += hs[ri];
@@ -577,8 +646,20 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           }
         }
         while (kL > kR + 1 && kL < rest.length && isHeadLine(rest[kL - 1])) kL--;
-        if (kL > kR + 1 && kL < rest.length && startUnit(kL - 1) && !startUnit(kL)) kL--;
-        if (kL > kR + 2 && kL < rest.length && !startUnit(kL) && (kL + 1 === rest.length || startUnit(kL + 1))) kL--;
+        if (nudge && kL > kR + 1 && kL < rest.length && startUnit(kL - 1) && !startUnit(kL)) kL--;
+        if (nudge && kL > kR + 2 && kL < rest.length && !startUnit(kL) && (kL + 1 === rest.length || startUnit(kL + 1))) kL--;
+        return { kR, kL };
+        };
+        // v0.10.77 — both columns of a full page end level ("the 2 columns
+        // should finish same height"): when keeping a paragraph's first or
+        // last line company leaves one column a line short, the page is
+        // filled without that nudge
+        const sumH = (a0: number, b0: number) => { let h = 0; for (let i = a0; i < b0; i++) h += hs[i]; return b0 > a0 ? h - trailing(b0 - 1) : h; };
+        let { kR, kL } = cols(true);
+        if (kL < rest.length && Math.abs(sumH(0, kR) - sumH(kR, kL)) > 0.5) {
+          const plain = cols(false);
+          if (Math.abs(sumH(0, plain.kR) - sumH(plain.kR, plain.kL)) < Math.abs(sumH(0, kR) - sumH(kR, kL)) - 0.5) ({ kR, kL } = plain);
+        }
         if (kR === 0 && y > 0) {
           pageFull = true;
           break;
@@ -588,6 +669,28 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         pageFull = true;
       }
 
+      // v0.10.77 — what is still between the two column feet (a paragraph
+      // space the other column does not have) is spread over the shorter
+      // column's line gaps, a fraction of a point each, so both end level
+      let padR = 0;
+      let padL = 0;
+      {
+        let hR = 0;
+        let hL = 0;
+        for (let i = 0; i < takeTotal; i++) (i < takeRight ? (hR += hs[i]) : (hL += hs[i]));
+        // the foot of a column is where its last line ends, not the space
+        // after a paragraph that closes it
+        if (takeRight > 0) hR -= trailing(takeRight - 1);
+        if (takeTotal > takeRight) hL -= trailing(takeTotal - 1);
+        const nR = takeRight;
+        const nL = takeTotal - takeRight;
+        const diff = hR - hL;
+        if (nR > 0 && nL > 0 && Math.abs(diff) > 0.5) {
+          const [n, setPad] = diff > 0 ? [nL, (v: number) => (padL = v)] : [nR, (v: number) => (padR = v)];
+          const per = Math.abs(diff) / Math.max(1, n - 1);
+          if (n >= 4 && per <= 2) setPad(per);
+        }
+      }
       let yr = y;
       let yl = y;
       for (let i = 0; i < takeTotal; i++) {
@@ -596,10 +699,10 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         if (pageChapter === undefined) pageChapter = chapterOfUnit.get(l.unitId);
         if (i < takeRight) {
           placed.push(place(l, contentW - colW, contentW, yr + above(l, i)));
-          yr += hs[i];
+          yr += hs[i] + (i < takeRight - 1 ? padR : 0);
         } else {
           placed.push(place(l, 0, colW, yl + above(l, i)));
-          yl += hs[i];
+          yl += hs[i] + (i < takeTotal - 1 ? padL : 0);
         }
       }
       y = split >= 0 ? y + colHeight + spanGap : Math.max(yr, yl);

@@ -101,6 +101,26 @@ const lines = (p: PageTypesetResult): TypesetLine[] => [...p.sourceLines, ...(p.
 const g = settings.pageLayout.geometry;
 const contentW = g.pageWidth - g.marginInside - g.marginOutside;
 
+// v0.10.77 — "anywhere there are two columns on a page they finish at the
+// same height": each stretch of column text between spanning lines ends level
+{
+  const mid = contentW / 2;
+  let runs = 0;
+  let uneven = 0;
+  for (const p of body) {
+    const ls = [...lines(p)].sort((a, b) => a.yBaseline - b.yBaseline);
+    let r = -1, l = -1;
+    const flush = () => { if (r >= 0 && l >= 0) { runs++; if (Math.abs(r - l) > 2) { uneven++; } } r = l = -1; };
+    for (const x of ls) {
+      if ((x.xLeft ?? 0) < mid - 1 && (x.xRight ?? contentW) > mid + 1) { flush(); continue; }
+      const bot = x.yBaseline + x.descent;
+      if ((x.xLeft ?? 0) >= mid - 1) r = Math.max(r, bot); else l = Math.max(l, bot);
+    }
+    flush();
+  }
+  check('the two columns end at the same height', runs > 0 && uneven <= Math.max(1, Math.floor(runs * 0.05)), `${uneven}/${runs} uneven`);
+}
+
 // (the front matter is one full-width column — checked below)
 const frontIds = new Set<string>();
 {

@@ -52,6 +52,7 @@ import type { TypesettingRulesConfig } from './typesetting-rules-engine';
 import { TypesetterEngine } from './typesetter-core';
 import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
 import { requiredPitch } from './ink-clearance';
+import { evenLineCount } from './column-balance';
 
 /** Proportions of the page (ratios to the Mishnah's type size). */
 export const MISHNAH_FIT = {
@@ -469,6 +470,19 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
     return out;
   };
   const wordsIn = (ls: TypesetLine[]) => ls.reduce((a, l) => a + l.words.filter(w => !w.isSpace).length, 0);
+  // v0.10.77 — the two columns of a band end level ("the 2 columns should
+  // finish same height"): an odd number of lines is set again a little
+  // narrower until it takes one line more, and each line is then spread
+  // back to the full column
+  const evenCache = new Map<string, TypesetLine[]>();
+  const evenLines = (b: Band, lines: TypesetLine[], width: number, cacheKey: string): TypesetLine[] => {
+    if (lines.length < 3 || lines.length % 2 === 0) return lines;
+    const hit = evenCache.get(cacheKey);
+    if (hit) return hit;
+    const out = evenLineCount(lines, width, (ws, w) => bandLinesOf(b, ws, w));
+    evenCache.set(cacheKey, out);
+    return out;
+  };
   const headBlockH = (k: number) => {
     const hs = before.get(k);
     if (!hs) return 0;
@@ -530,7 +544,10 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
       let fromL: { main: typeof main; side: TypesetLine[]; under: TypesetLine[] } | null = null;
       if (lOn && to > from && mainCarry.length === 0) {
         const m = mainBlock(lMishnahW);
-        const rows = Math.floor((m.h - bandHead(wideBand) + MISHNAH_FIT.bandGapPt) / widePitch);
+        // v0.10.77 — the side column runs down to the Mishnah's foot (one
+        // part line more rather than one short), so the lines under the
+        // Mishnah go on at the next row with no wider gap where they widen
+        const rows = Math.ceil((m.h - bandHead(wideBand) + MISHNAH_FIT.bandGapPt) / widePitch - 0.25);
         const narrow = bandLinesOf(wideBand, wideWords, lSideW, wideKey);
         // only when Bartenura fills the column beside the Mishnah (and the
         // words come back one for one — then the rest can be set under it)
@@ -547,8 +564,8 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
         sideLines = fromL.side;
         underLines = fromL.under;
         const sideH = bandHead(wideBand) - MISHNAH_FIT.bandGapPt + sideLines.length * widePitch;
-        height = topHeadH + Math.max(main.h, sideH) + (underLines.length ? 3 + underLines.length * widePitch : 0);
-        minHeight = topHeadH + Math.max(main.h, sideH) + (underLines.length ? 3 + Math.min(3, underLines.length) * widePitch : 0);
+        height = topHeadH + Math.max(main.h, sideH) + underLines.length * widePitch;
+        minHeight = topHeadH + Math.max(main.h, sideH) + Math.min(3, underLines.length) * widePitch;
       } else {
         underLines = fullLines;
         height = topHeadH + main.h + bandHead(wideBand) + fullLines.length * widePitch;
@@ -559,8 +576,9 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
     const bandPitch = new Map<string, number>();
     for (const b of bands) {
       if (b === wideBand) continue;
-      const lines = [...(carry.get(b.key) ?? []), ...bandLinesOf(b, freshBandWords(b, from, to), bandWidth(b), `${b.key}|${from}|${to}`)];
-      if (!lines.length) continue;
+      const raw = [...(carry.get(b.key) ?? []), ...bandLinesOf(b, freshBandWords(b, from, to), bandWidth(b), `${b.key}|${from}|${to}`)];
+      if (!raw.length) continue;
+      const lines = evenLines(b, raw, bandWidth(b), `${pages.length}|${b.key}|${from}|${to}`);
       const pitch = Math.max(b.leadingPt, requiredPitch(lines));
       bandLines.set(b.key, lines);
       bandPitch.set(b.key, pitch);
@@ -682,7 +700,10 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
           ys += pitch;
         }
         used = wordsIn(best.sideLines);
-        y = Math.max(y, ys) + (under.length ? 3 : 0);
+        // the side column's next row; only if the Mishnah still runs lower
+        // does the full measure wait for it, by whole rows
+        while (ys < y - 0.25 * pitch) ys += pitch;
+        y = ys;
       } else if (y + bandHead(b) + pitch <= contentH + 0.5) {
         y = titleAndByline(full, y + MISHNAH_FIT.bandGapPt);
       } else {

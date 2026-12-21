@@ -167,6 +167,24 @@ offL.pageElements = { ...offL.pageElements, mishnahLShape: false };
 const docOff = PaginationEngine.paginateDocument({ title: 'משנה טהרות', layoutType: offL.layoutType, units, geometry: offL.pageLayout.geometry, designSettings: offL });
 check('the L can be turned off (Mishnah full width)', docOff.pages.every(p => p.sourceLines.filter(l => l.role === 'main_source').every(l => (l.xRight ?? 0) - (l.xLeft ?? 0) > cw * 0.95)));
 check('Tosafot Yom Tov in two columns', tyt.length > 0 && tyt.every(l => (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.55) && new Set(tyt.map(l => Math.round(l.xLeft ?? 0))).size === 2);
+// v0.10.77 — the L keeps one line grid: where Bartenura widens under the
+// Mishnah it goes on at the next row (no larger gap)
+const lGrid = lPages.every(p => {
+  const b = p.rashiLines.filter(l => l.role === 'primary_comment').sort((x, y) => x.yTop - y.yTop);
+  return b.every((l, i) => i === 0 || Math.abs((l.yTop - b[i - 1].yTop) - (b[1].yTop - b[0].yTop)) < 0.6);
+});
+check('the L: Bartenura keeps one line pitch where it widens', lGrid);
+// v0.10.77 — both columns of a two-column band end at the same height
+let unevenBands = 0;
+for (const p of pages) {
+  const byRole = new Map<string, TypesetLine[]>();
+  for (const l of p.tosafotLines) byRole.set(l.role, [...(byRole.get(l.role) ?? []), l]);
+  for (const ls of byRole.values()) {
+    const right = ls.filter(l => (l.xLeft ?? 0) > cw / 3).length;
+    if (right !== ls.length - right) unevenBands++;
+  }
+}
+check('two-column bands end level (equal lines in both columns)', unevenBands === 0, `${unevenBands} uneven`);
 check('each mishnah\u2019s comments open with its letter', bart.some(l => textOf(l).startsWith('(א)')) && bart.some(l => textOf(l).startsWith('(ב)')));
 
 // 5. geometry: inside the text block, no two lines on top of each other

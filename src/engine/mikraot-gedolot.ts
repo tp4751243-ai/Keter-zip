@@ -42,6 +42,7 @@ import { detectCommentator } from './auto-layout';
 import { hebrewNumeralBare } from './hebrew-numerals';
 import { fontLacksTeamim, TEAMIM_FALLBACK_FONT, wordHasTeamim } from './font-analyzer';
 import { requiredPitch } from './ink-clearance';
+import { evenLineCount } from './column-balance';
 import { chapterNumbers, chumashPositions, leadingPasukNumber, linkChumashCommentaries } from './chumash-linker';
 
 /** Fitted proportions (from the user's Chumash photos: line pitch ratios). */
@@ -384,8 +385,11 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
       const us: ContentUnit[] = [];
       for (let k = from; k < to; k++) us.push(...(b.byPasuk.get(k) ?? []));
       const fresh = us.length ? setLines(us.flatMap(u => shape(u, b.sizePt, b.fontFamily)), colW, b.sizePt, b.fontFamily, us[0].role, us[0].id) : [];
-      const lines = [...(withCarry ? carry.get(b.key) ?? [] : []), ...fresh];
-      if (!lines.length) continue;
+      const raw = [...(withCarry ? carry.get(b.key) ?? [] : []), ...fresh];
+      if (!raw.length) continue;
+      // v0.10.77 — the two columns end level (an even number of lines)
+      const role = us[0]?.role ?? raw[0].role ?? 'primary_comment';
+      const lines = evenLineCount(raw, colW, (ws, w) => setLines(ws, w, b.sizePt, b.fontFamily, role, raw[0].unitId ?? b.key));
       bandLines.set(b.key, lines);
       const bp = Math.max(lh(b.sizePt), requiredPitch(lines));
       bandPitch.set(b.key, bp);
