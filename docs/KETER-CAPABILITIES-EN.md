@@ -1,10 +1,10 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 892 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 891 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
-1. Sefer types (the start screen) (10)
+1. Sefer types (the start screen) (9)
 2. Sefer-type rule families (7)
 3. Trained designs (presets / recipes) (27)
 4. Page engines (7)
@@ -65,10 +65,9 @@ The ten book types offered when a book is started or its layout is changed.
 | Chumash — Mikraot Gedolot | `start:chumash` | Verse and Targum on top, Rashi and commentaries below |
 | Mishnayot | `start:mishnayos` | Mishnah on top, Bartenura below it |
 | Shulchan Aruch | `start:halacha` | The Mechaber in the centre, Rema and commentaries around |
-| Classic sefer | `start:classic` | Running text in one column, footnotes at the bottom |
+| One-column sefer (running text) | `start:classic` | Mussar, halacha, derush and responsa — footnotes at the bottom |
 | Upper source + commentaries | `start:source_top_commentary_bottom` | Rambam / Mishnah Berurah with a divider line |
 | Two balanced columns | `start:two_column` | Chassidut and Mussar sefarim in two columns |
-| Running text · Single column | `start:single_column` | Musar, halakha, derush and responsa books |
 | Siddur | `start:siddur` | Prayer in a single column |
 | Custom layout | `start:custom_layout` | Text boxes you draw |
 

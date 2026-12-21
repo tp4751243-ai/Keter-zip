@@ -369,7 +369,7 @@ check('… and a design the user changed is left alone', upgradeLegacyTwoColumnS
 
 // both one-column cards on the start screen give the same trained design
 const classic = applyArchetypeToSettings('classic', DesignSettingsEngine.createDefaultSettings({ layoutType: 'single_column' }));
-check('"Classic sefer" and "Running text · Single column" give the same one-column design', classic.layout.layoutType === 'single_column' && classic.pageElements.splitTitleHeader === true && classic.pageElements.headRule === 'diamond' && !!classic.bookToc?.enabled && classic.roleStyles.main_source.paragraph.lastLineAlignment === 'center');
+check('the one-column card gives the trained one-column design', classic.layout.layoutType === 'single_column' && classic.pageElements.splitTitleHeader === true && classic.pageElements.headRule === 'diamond' && !!classic.bookToc?.enabled && classic.roleStyles.main_source.paragraph.lastLineAlignment === 'center');
 
 const out = process.argv[2];
 if (out) {

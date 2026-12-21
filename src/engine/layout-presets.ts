@@ -290,10 +290,11 @@ export const START_BOOK_OPTIONS: ReadonlyArray<StartBookOption> = Object.freeze(
   { id: 'chumash', archetypeId: 'chumash', baseLayout: 'mikraot_gedolot', recipeId: 'mikraot-gedolot', labelHe: 'חומש — מקראות גדולות', labelEn: 'Chumash — Mikraot Gedolot', subLabelHe: 'פסוק ותרגום בראש, רש״י ומפרשים מתחת', subLabelEn: 'Verse and Targum on top, Rashi and commentaries below' },
   { id: 'mishnayos', archetypeId: 'mishnayos', baseLayout: 'single_column', recipeId: 'mishnah-classic', labelHe: 'משניות', labelEn: 'Mishnayot', subLabelHe: 'משנה בראש, ברטנורא מתחתיה', subLabelEn: 'Mishnah on top, Bartenura below it' },
   { id: 'halacha', archetypeId: 'halacha', baseLayout: 'two_column', recipeId: 'shulchan-aruch', labelHe: 'שולחן ערוך', labelEn: 'Shulchan Aruch', subLabelHe: 'המחבר במרכז, רמ״א והמפרשים מסביב', subLabelEn: 'The Mechaber in the centre, Rema and commentaries around' },
-  { id: 'classic', archetypeId: 'classic', baseLayout: 'single_column', labelHe: 'ספר קלאסי', labelEn: 'Classic sefer', subLabelHe: 'טקסט רץ בטור אחד, הערות שוליים בתחתית', subLabelEn: 'Running text in one column, footnotes at the bottom' },
+  // v0.10.74 — ONE one-column card (the "Classic sefer" and "Running text ·
+  // Single column" cards gave the same book: the trained one-column design)
+  { id: 'classic', archetypeId: 'classic', baseLayout: 'single_column', labelHe: 'ספר בטור אחד (טקסט רץ)', labelEn: 'One-column sefer (running text)', subLabelHe: 'מוסר, הלכה, דרוש ושו״ת — הערות שוליים בתחתית', subLabelEn: 'Mussar, halacha, derush and responsa — footnotes at the bottom' },
   { id: 'source_top_commentary_bottom', baseLayout: 'source_top_commentary_bottom', labelHe: 'מקור עליון + מפרשים', labelEn: 'Upper source + commentaries', subLabelHe: 'רמב״ם / משנה ברורה עם קו מפריד', subLabelEn: 'Rambam / Mishnah Berurah with a divider line' },
   { id: 'two_column', baseLayout: 'two_column', labelHe: 'שני טורים מאוזנים', labelEn: 'Two balanced columns', subLabelHe: 'ספרי חסידות ומוסר בשני טורים', subLabelEn: 'Chassidut and Mussar sefarim in two columns' },
-  { id: 'single_column', baseLayout: 'single_column', labelHe: 'טקסט רץ · טור יחיד', labelEn: 'Running text · Single column', subLabelHe: 'ספרי מוסר, הלכה, דרוש ושו״ת', subLabelEn: 'Musar, halakha, derush and responsa books' },
   { id: 'siddur', baseLayout: 'single_column', recipeId: 'siddur', labelHe: 'סידור', labelEn: 'Siddur', subLabelHe: 'תפילה בטור יחיד', subLabelEn: 'Prayer in a single column' },
   { id: 'custom_layout', baseLayout: 'custom_layout', labelHe: 'פריסה מותאמת אישית', labelEn: 'Custom layout', subLabelHe: 'תיבות טקסט שאתם מציירים', subLabelEn: 'Text boxes you draw' },
 ]);
@@ -329,6 +330,6 @@ export function startOptionForSetup(setup: {
     case 'mikraot_gedolot': return byId('chumash');
     case 'two_column': return byId('two_column');
     case 'source_top_commentary_bottom': return byId('source_top_commentary_bottom');
-    default: return byId('single_column');
+    default: return byId('classic');
   }
 }

@@ -260,8 +260,10 @@ check('nothing overlaps', coll === 0, `${coll}`);
 {
   const { START_BOOK_OPTIONS, startOptionForSetup } = await import('../../src/engine/layout-presets');
   const ids = START_BOOK_OPTIONS.map(o => o.id);
-  check('the start screen offers exactly the ten book types, no doubles',
-    ids.length === 10 && new Set(ids).size === 10 && new Set(START_BOOK_OPTIONS.map(o => o.labelHe)).size === 10, ids.join(','));
+  // v0.10.74 — nine: the two one-column cards are one
+  check('the start screen offers exactly the nine book types, no doubles',
+    ids.length === 9 && new Set(ids).size === 9 && new Set(START_BOOK_OPTIONS.map(o => o.labelHe)).size === 9 && START_BOOK_OPTIONS.filter(o => o.baseLayout === 'single_column' && !o.recipeId).length === 1, ids.join(','));
+  check('a plain one-column book maps to the one one-column card', startOptionForSetup({ baseLayout: 'single_column' }).id === 'classic');
   check('a chosen setup maps back to its card',
     startOptionForSetup({ baseLayout: 'single_column', recipeId: 'mishnah-classic', archetypeId: 'mishnayos' }).id === 'mishnayos'
     && startOptionForSetup({ baseLayout: 'single_column', recipeId: 'siddur' }).id === 'siddur'
