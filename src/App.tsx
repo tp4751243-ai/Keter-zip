@@ -2127,17 +2127,20 @@ export default function App() {
         // file is a halachic / Mishnah text with its own design.
         const twoColRecipe = pendingExplicitLayout === 'two_column' ? twoColumnRecipeFor(decision?.recipeId) : null;
         const useTwoCol = !!twoColRecipe && (twoColRecipe === 'chassidic-drush' || twoColRecipe === 'mussar');
+        // v0.10.73 — a one-column book always gets the trained one-column
+        // design (the same as the "Classic sefer" card), whatever genre the
+        // file was classified as
+        const oneColumn = pendingExplicitLayout === 'single_column' && !chosen?.autoLayout;
         let nextSettings = useTwoCol
           ? applyRecipeToSettingsById(twoColRecipe!, baseSettings)
-          : decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout
-            ? applyRecipeToSettingsById(decision.recipeId, baseSettings)
-            // v0.10.70 — a one-column book always gets the trained one-column design
-            : pendingExplicitLayout === 'single_column' && !chosen?.autoLayout
-              ? applyRecipeToSettingsById('single-column', baseSettings)
+          : oneColumn
+            ? applyRecipeToSettingsById('single-column', baseSettings)
+            : decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout
+              ? applyRecipeToSettingsById(decision.recipeId, baseSettings)
               : baseSettings;
         if (tp) nextSettings = titlePageSettingsFromClassification(nextSettings, tp);
         commitDesignSettings(withTrim(nextSettings), t('הוחלה תבנית עימוד אוטומטית'));
-        if (decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout) {
+        if (decision && decision.layoutType === pendingExplicitLayout && !chosen?.autoLayout && !oneColumn) {
           laidOutAs = decision;
         }
       } else if (decision) {
