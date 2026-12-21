@@ -56,6 +56,7 @@ import { detectCommentator } from './auto-layout';
 import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
 import { requiredPitch } from './ink-clearance';
 import { centerShortLastLine, evenLineCount } from './column-balance';
+import { fillByRebalancing } from './line-fill';
 
 /** Proportions measured from the reference pages (line pitch ratios). */
 export const SA_FIT = {
@@ -78,7 +79,7 @@ const COMMENT_ROLES = new Set([
   'primary_comment', 'secondary_comment', 'tertiary_comment', 'dibbur_hamatchil',
   'side_note', 'footnote', 'cross_reference', 'regular_paragraph',
 ]);
-const HEADING_ROLES = new Set(['chapter', 'heading', 'main_title', 'subtitle']);
+const HEADING_ROLES = new Set(['chapter', 'heading', 'main_title', 'subtitle', 'siman']);
 
 const NIKUD = /[\u0591-\u05C7]/g;
 const SIMAN_RE = /(?:^|\s)סימן\s+([א-ת"״׳']{1,6})(?:\s|$|[.:,])/;
@@ -133,6 +134,38 @@ export function looksLikeShulchanAruch(units: ContentUnit[]): boolean {
   return main > 0 && comm >= 2;
 }
 
+const SA_COMMENTARY_TITLE = /טורי זהב|מגן אברהם|שפתי כהן|באר הגולה|משנה ברורה|באר היטב|ביאור הגר|באור הגר|שערי תשובה|פתחי תשובה|חלקת מחוקק|בית שמואל|מאירת עינים/;
+
+/**
+ * v0.10.79 — a book to lay out as a Shulchan Aruch page. A halacha book
+ * with commentaries, or — whatever book type it was saved with (the user's
+ * Orach Chaim came in as a Gemara and froze in the Gemara engine) — a main
+ * text divided into simanim, with no daf headings, beside at least one of
+ * the Shulchan Aruch's own commentaries.
+ */
+export function isShulchanAruchBook(units: ContentUnit[], seferType?: string): boolean {
+  if (!looksLikeShulchanAruch(units)) return false;
+  if (seferType === 'halacha') return true;
+  const mainFile = units.find(u => u.role === 'main_source')?.importFileIndex;
+  let simanim = 0;
+  let commentaryTitle = false;
+  const seenFile = new Set<number | undefined>();
+  for (const u of units) {
+    const t = u.rawText?.replace(NIKUD, '').trim() ?? '';
+    if (!t) continue;
+    const inMain = u.importFileIndex === mainFile;
+    if (inMain && (u.role === 'siman' || HEADING_ROLES.has(u.role))) {
+      if (/^\s*דף\s/.test(t)) return false;
+      if (simanOfHeading(t) !== null) simanim++;
+    }
+    if (!inMain && !seenFile.has(u.importFileIndex)) {
+      seenFile.add(u.importFileIndex);
+      if (SA_COMMENTARY_TITLE.test(t.replace(/"/g, ''))) commentaryTitle = true;
+    }
+  }
+  return simanim >= 3 && commentaryTitle;
+}
+
 function emptyKnee(w: number, h: number): DynamicKneeContour {
   return {
     pageContentWidth: w,
@@ -185,8 +218,14 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
   const seifLabel: string[] = [];
   const seifSiman: number[] = [];
   /** siman title + topic printed before se'if k. */
-  const simanBefore = new Map<number, { title: string; subtitle?: string; siman: number }>();
-  const commentaries: Array<{ unit: ContentUnit; order: number; siman: number; seif?: number }> = [];
+  const simanBefore = new Map<number, { title: string; subtitle?: string; subtitleId?: string; siman: number }>();
+  const commentaries: Array<{ unit: ContentUnit; order: number; siman: number; seif?: number; seifHead?: number }> = [];
+  /** v0.10.79 — the book's title and author line (before the first siman) */
+  const front: { title?: string; titleId?: string; byline: ContentUnit[] } = { byline: [] };
+  /** structure lines that print as part of something else (titles, "סעיף X" heads) */
+  const absorbed: string[] = [];
+  /** per commentary file: the se'if its "סעיף X" heading names */
+  const seifHeadByFile = new Map<number | string, number>();
   const fileTitle = new Map<number, string>();
   for (const u of units) {
     if (u.importFileIndex === undefined || u.importFileIndex === mainFile || fileTitle.has(u.importFileIndex)) continue;
@@ -198,8 +237,13 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
 
   let curSiman = 0;
   let seifInSiman = 0;
-  let pendingTitle: { title: string; subtitle?: string; siman: number } | null = null;
+  let pendingTitle: { title: string; subtitle?: string; subtitleId?: string; siman: number } | null = null;
   const simanByFile = new Map<number | string, number>();
+  // with the commentaries in their own files, everything in the main file
+  // is the Shulchan Aruch (a se'if mis-tagged as a comment stays a se'if)
+  // the author line before the first siman (only in a book with simanim)
+  const mainHasSimanim = units.some(x => x.importFileIndex === mainFile && HEADING_ROLES.has(x.role) && simanOfHeading(x.rawText?.trim() ?? '') !== null);
+  const commentaryFiles = mainFile !== undefined && units.some(x => x.importFileIndex !== undefined && x.importFileIndex !== mainFile);
   units.forEach((u, i) => {
     const text = u.rawText?.trim();
     if (!text) return;
@@ -207,8 +251,29 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     const isMainFile = u.importFileIndex === undefined || u.importFileIndex === mainFile;
     if (HEADING_ROLES.has(u.role)) {
       const s = simanOfHeading(text);
-      if (s !== null) simanByFile.set(fileKey, s);
-      if (!isMainFile) return;
+      if (s !== null) {
+        simanByFile.set(fileKey, s);
+        seifHeadByFile.delete(fileKey);
+      }
+      if (!isMainFile) {
+        // a commentary's "סעיף ג" heading anchors what follows to that se'if
+        const sh = /^\s*סעיף\s+([א-ת"״׳']{1,4})\s*$/.exec(text.replace(NIKUD, ''));
+        if (sh) {
+          const n = parseHebrewNumeral(sh[1]);
+          if (n) seifHeadByFile.set(fileKey, n);
+        }
+        absorbed.push(u.id);
+        return;
+      }
+      if (s === null && curSiman === 0 && seifim.length === 0) {
+        // the book's own title, before the first siman
+        if (!front.title) {
+          front.title = text.replace(NIKUD, '').trim();
+          front.titleId = u.id;
+        } else absorbed.push(u.id);
+        return;
+      }
+      absorbed.push(u.id);
       if (s !== null) {
         curSiman = s;
         seifInSiman = 0;
@@ -220,21 +285,36 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       }
       return;
     }
-    if (u.role === 'main_source') {
+    if (u.role === 'main_source' || (commentaryFiles && u.importFileIndex === mainFile && COMMENT_ROLES.has(u.role))) {
       const lead = leadingSeifNumber(text);
+      // v0.10.79 — the author line before the first siman is not a se'if
+      if (mainHasSimanim && curSiman === 0 && seifim.length === 0 && !lead && !pendingTitle && simanByFile.size === 0 && front.byline.length < 3) {
+        front.byline.push(u);
+        absorbed.push(u.id);
+        return;
+      }
+      // the siman's topic ("דין השכמת הבוקר. ובו ט סעיפים") is its subtitle
+      if (pendingTitle && !pendingTitle.subtitle && !lead && text.split(/\s+/).length <= 20 &&
+          (/סעי[פף]/.test(text) || /^(דין|דיני|הלכות|מנהג|סדר)\s/.test(text.replace(NIKUD, '')))) {
+        pendingTitle.subtitle = text;
+        pendingTitle.subtitleId = u.id;
+        absorbed.push(u.id);
+        return;
+      }
       seifInSiman = lead ? lead.n : seifInSiman + 1;
       if (pendingTitle) {
         simanBefore.set(seifim.length, pendingTitle);
         pendingTitle = null;
       }
-      seifim.push(lead ? { ...u, rawText: lead.rest, textRuns: undefined } : u);
+      const asMain: ContentUnit = u.role === 'main_source' ? u : { ...u, role: 'main_source' };
+      seifim.push(lead ? { ...asMain, rawText: lead.rest, textRuns: undefined } : asMain);
       seifLabel.push(hebrewNumeralBare(seifInSiman));
       seifSiman.push(curSiman);
       return;
     }
     if (COMMENT_ROLES.has(u.role)) {
       const lead = leadingSeifNumber(text);
-      commentaries.push({ unit: u, order: i, siman: simanByFile.get(fileKey) ?? 0, seif: lead?.n });
+      commentaries.push({ unit: u, order: i, siman: simanByFile.get(fileKey) ?? 0, seif: lead?.n, seifHead: seifHeadByFile.get(fileKey) });
     }
   });
   if (seifim.length === 0) {
@@ -262,10 +342,64 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
   const groupKey = (c: { unit: ContentUnit; siman: number }) => `${c.unit.importFileIndex ?? 'doc'}|${c.siman}`;
   for (const c of commentaries) commentsOfGroup.set(groupKey(c), (commentsOfGroup.get(groupKey(c)) ?? 0) + 1);
   const seenOfGroup = new Map<string, number>();
-  const anchorOf = (c: { unit: ContentUnit; siman: number; seif?: number }): number => {
-    const src = linkSource.get(c.unit.id) ?? c.unit.linkedSourceId;
-    if (src && seifIdx.has(src)) return seifIdx.get(src)!;
+  // v0.10.79 — a comment opens with the words of the Shulchan Aruch it
+  // explains (its dibbur hamatchil): it goes with the first se'if of its
+  // siman, from the previous comment's on, that has those words
+  const normWords = (t: string) => t.replace(NIKUD, '').replace(/["״׳'`]/g, '').replace(/[^\u05D0-\u05EA\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const seifWords = new Map<number, string>();
+  const seifText = (i: number) => {
+    let t = seifWords.get(i);
+    if (t === undefined) {
+      t = ` ${normWords(seifim[i].rawText).join(' ')} `;
+      seifWords.set(i, t);
+    }
+    return t;
+  };
+  const DROP = new Set(['כו', 'וכו', 'וגו', 'גו', 'וכו׳', 'כו׳']);
+  const dibburOf = (text: string): string[] => {
+    const body = text.replace(/^\s*\([א-ת"״׳']{1,4}\)\s*/, '').replace(/^\s*סעי(?:ף|')\s+[א-ת"״׳']{1,4}\s+/, '');
+    const head = /^([^.:–—]{2,80}?)(?:[.:–—]|\s-\s)/.exec(body)?.[1] ?? '';
+    return normWords(head).filter(w => !DROP.has(w));
+  };
+  const lastAnchor = new Map<string, number>();
+  const matchDibbur = (c: { unit: ContentUnit; siman: number }): number | null => {
+    const list = seifimOfSiman.get(c.siman);
+    if (!list?.length) return null;
+    const words = dibburOf(c.unit.rawText);
+    if (!words.length) return null;
+    const gk = groupKey(c);
+    const startPos = Math.max(0, list.indexOf(lastAnchor.get(gk) ?? list[0]));
+    for (const m of [Math.min(3, words.length), 2, 1]) {
+      if (m > words.length || (m === 1 && words[0].length < 4)) continue;
+      const needle = ` ${words.slice(0, m).join(' ')} `;
+      for (let j = startPos; j < list.length; j++) {
+        if (seifText(list[j]).includes(needle)) {
+          lastAnchor.set(gk, list[j]);
+          return list[j];
+        }
+      }
+    }
+    return null;
+  };
+  const anchorOf = (c: { unit: ContentUnit; siman: number; seif?: number; seifHead?: number }, byWords = true): number => {
     const separateFile = c.unit.importFileIndex !== undefined && c.unit.importFileIndex !== mainFile;
+    if (separateFile && c.seifHead && seifimOfSiman.has(c.siman)) {
+      const list = seifimOfSiman.get(c.siman)!;
+      const k = list[Math.min(list.length - 1, c.seifHead - 1)];
+      lastAnchor.set(groupKey(c), k);
+      return k;
+    }
+    if (separateFile && hasSimanim && byWords) {
+      const m = matchDibbur(c);
+      if (m !== null) return m;
+      // no words to go by: stay with the comment before it
+      const prev = lastAnchor.get(groupKey(c));
+      if (prev !== undefined && dibburOf(c.unit.rawText).length) return prev;
+    }
+    // a link into another siman is an import slip (the user's Be'er
+    // HaGolah had hundreds of notes linked to the book's last se'if)
+    const src = linkSource.get(c.unit.id) ?? c.unit.linkedSourceId;
+    if (src && seifIdx.has(src) && !(separateFile && hasSimanim && seifimOfSiman.has(c.siman) && seifSiman[seifIdx.get(src)!] !== c.siman)) return seifIdx.get(src)!;
     if (separateFile && hasSimanim && seifimOfSiman.has(c.siman)) {
       const list = seifimOfSiman.get(c.siman)!;
       const k = groupKey(c);
@@ -302,7 +436,8 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       bandByKey.set(key, band);
       bands.push(band);
     }
-    const k = anchorOf(c);
+    // Be'er HaGolah's source notes have no words of the text to go by
+    const k = anchorOf(c, band.kind !== 'margin');
     band.bySeif.set(k, [...(band.bySeif.get(k) ?? []), unit]);
   }
   bands.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.firstSeen - b.firstSeen);
@@ -342,9 +477,9 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     }
     return w;
   };
-  const setLines = (words: ShapedWord[], width: number, size: number, family: string, role: ContentUnit['role'], unitId: string, runOn = true) =>
+  const setLines = (words: ShapedWord[], width: number, size: number, family: string, role: ContentUnit['role'], unitId: string, runOn = true, countOnly = false) =>
     engine(size, family)
-      .typesetShapedWords(words, width, role, unitId, lh(size), runOn)
+      .typesetShapedWords(words, width, role, unitId, lh(size), runOn, undefined, countOnly)
       .map(l => ({ ...l, unitBoundaryAfter: false, fontSizePt: size, fontFamily: family, role }));
   const textLine = (text: string, size: number, family: string, width: number, id: string): TypesetLine | undefined =>
     setLines(engine(size, family).shapeContentUnit({ id, role: 'heading', rawText: text, styleName: '', order: 0, hierarchyLevel: 0 } as ContentUnit), width, size, family, 'heading', id)[0];
@@ -353,6 +488,464 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
   const mainW = marginBand ? contentW - margW - gap : contentW;
   const halfW = (contentW - gap) / 2;
   const titleSize = (b: Band) => r1(b.sizePt + 1.5);
+
+  // ── v0.10.79 — the CLASSIC page ────────────────────────────────────
+  // From the user's reference print (Shulchan Aruch, Jerusalem 5710): the
+  // Mechaber + Rema in the middle of the page; the two great commentaries
+  // (Taz and Magen Avraham — or Shach and Taz) on either side of it, each
+  // narrow beside the text and then half the page wide under it; Be'er
+  // HaGolah in a narrow column on the outer edge; the GRA and any other
+  // commentary in titled two-column bands at the foot.
+  const SIDE_ORDER = [/שפתי כהן|^ש״?ך$/, /טורי זהב|^ט״?ז$/, /מגן אברהם/, /חלקת מחוקק/, /בית שמואל/, /סמ״?ע|מאירת עינים/];
+  const sideRank = (t: string) => {
+    const i = SIDE_ORDER.findIndex(r => r.test(t.replace(/"/g, '״')));
+    return i < 0 ? 99 : i;
+  };
+  const sideBands = pairBands.filter(b => sideRank(b.title) < 99).sort((a, b) => sideRank(a.title) - sideRank(b.title)).slice(0, 2);
+  const classic = (designSettings?.pageElements as { shulchanAruchLayout?: string } | undefined)?.shulchanAruchLayout !== 'modern' &&
+    majorBands.length === 0 && sideBands.length > 0;
+  if (classic) return paginateClassic();
+
+  function paginateClassic(): BookTypesetDocument {
+    const footBands = [...pairBands.filter(b => !sideBands.includes(b)), ...majorBands, ...footerBands];
+    const cMargW = marginBand ? Math.round(contentW * 0.13) : 0;
+    const cMainW = marginBand ? contentW - cMargW - gap : contentW;
+    const hW = (cMainW - gap) / 2;
+    const footHalf = (contentW - gap) / 2;
+    const SHARES = [0.44, 0.5, 0.56, 0.62];
+    const remaSize = mainSize;
+    const titleOf = (b: Band) => r1(b.sizePt + 1.5);
+
+    // the Mechaber in the main font, the Rema ("הגה" … ":") in the Rashi script
+    const mainWordsCache = new Map<number, ShapedWord[]>();
+    const mainWords = (k: number): ShapedWord[] => {
+      let ws = mainWordsCache.get(k);
+      if (ws) return ws;
+      const u = seifim[k];
+      const lab = engine(mainSize, mainFont)
+        .shapeContentUnit({ id: `seif-label-${k}`, role: 'main_source', rawText: seifLabel[k], styleName: '', order: 0, hierarchyLevel: 0 } as ContentUnit)
+        .map(w => ({ ...w, isBold: true, fontWeight: 800, unitId: u.id }));
+      const parts: Array<{ t: string[]; rema: boolean }> = [];
+      let rema = false;
+      for (const tok of u.rawText.split(/\s+/).filter(Boolean)) {
+        const bare = tok.replace(NIKUD, '').replace(/[^\u05D0-\u05EA]/g, '');
+        if (!rema && bare === 'הגה') rema = true;
+        if (!parts.length || parts[parts.length - 1].rema !== rema) parts.push({ t: [], rema });
+        parts[parts.length - 1].t.push(tok);
+        if (rema && /:\s*$/.test(tok)) rema = false;
+      }
+      ws = [...lab];
+      for (const part of parts) {
+        const fam = part.rema ? rashiFont : mainFont;
+        const size = part.rema ? remaSize : mainSize;
+        const shaped = engine(size, fam).shapeContentUnit({ ...u, rawText: part.t.join(' '), textRuns: undefined, dibburHamatchil: undefined } as ContentUnit);
+        for (const w of shaped) {
+          const isHaga = part.rema && w.text.replace(NIKUD, '').replace(/[^\u05D0-\u05EA]/g, '') === 'הגה';
+          ws.push({ ...w, unitId: u.id, isParagraphEnd: false, ...(part.rema ? { fontFamily: rashiFont } : {}), ...(isHaga ? { isBold: true, fontWeight: 800 } : {}) } as ShapedWord);
+        }
+      }
+      if (ws.length) ws[ws.length - 1] = { ...ws[ws.length - 1], isParagraphEnd: true };
+      mainWordsCache.set(k, ws);
+      return ws;
+    };
+    const mainAtCache = new Map<string, TypesetLine[]>();
+    const mainAt = (k: number, width: number): TypesetLine[] => {
+      const ck = `${k}|${width}`;
+      let ls = mainAtCache.get(ck);
+      if (!ls) {
+        ls = setLines(mainWords(k), width, mainSize, mainFont, 'main_source', seifim[k].id);
+        // the last line of a se'if runs to the end of the line too
+        if (ls.length > 1) fillByRebalancing(ls, ls.length - 1);
+        mainAtCache.set(ck, ls);
+      }
+      return ls;
+    };
+
+    // commentary words: the comments on se'ifim from..to, run on
+    const commentWordsCache = new Map<string, ShapedWord[]>();
+    const freshWords = (b: Band, from: number, to: number): ShapedWord[] => {
+      const out: ShapedWord[] = [];
+      for (let k = from; k < to; k++) {
+        const ck = `${b.key}|${k}`;
+        let ws = commentWordsCache.get(ck);
+        if (!ws) {
+          ws = [];
+          for (const u of b.bySeif.get(k) ?? []) ws.push(...shape(u, b.sizePt, b.fontFamily).map(w => ({ ...w, isParagraphEnd: false })));
+          commentWordsCache.set(ck, ws);
+        }
+        out.push(...ws);
+      }
+      return out;
+    };
+    const wordsInLines = (ls: TypesetLine[]) => ls.reduce((a, l) => a + l.words.filter(w => !w.isSpace).length, 0);
+    const endPara = (ws: ShapedWord[]) => (ws.length ? [...ws.slice(0, -1), { ...ws[ws.length - 1], isParagraphEnd: true }] : ws);
+    let pageNo = 0;
+    // while a page is planned the commentaries are only broken into lines
+    // (no justification pass); the chosen plan is then set in full
+    let probe = true;
+    const linesCache = new Map<string, TypesetLine[]>();
+    const linesOfWords = (b: Band, ws: ShapedWord[], width: number, key: string): TypesetLine[] => {
+      if (!ws.length) return [];
+      const ck = `${pageNo}|${probe ? 'p' : 'f'}|${key}|${width}`;
+      let ls = linesCache.get(ck);
+      if (!ls) {
+        ls = setLines(endPara(ws), width, b.sizePt, b.fontFamily, ws[0].role ?? 'primary_comment', ws.find(w => w.unitId)?.unitId ?? b.key, true, probe);
+        linesCache.set(ck, ls);
+      }
+      return ls;
+    };
+
+    // only as many lines as the page could hold: a long commentary is set
+    // a page's worth at a time (the rest is set again on the next page)
+    const linesUpTo = (b: Band, ws: ShapedWord[], width: number, key: string, maxLines: number): TypesetLine[] => {
+      const budget = width * (maxLines + 4) * 1.2;
+      let acc = 0;
+      let n = 0;
+      while (n < ws.length && acc < budget) acc += ws[n++].width + b.sizePt * 0.25;
+      if (n < ws.length) {
+        const ls = linesOfWords(b, ws.slice(0, n), width, `${key}|cap${n}`);
+        if (ls.length > maxLines) return ls.slice(0, maxLines);
+      }
+      return linesOfWords(b, ws, width, key);
+    };
+    const pageRows = (pitch: number) => Math.ceil(contentH / pitch) + 1;
+
+    const sideCarry = new Map<string, ShapedWord[]>();
+    const footCarry = new Map<string, TypesetLine[]>();
+    let marginCarry: TypesetLine[] = [];
+    let mainCarry: TypesetLine[] = [];
+
+    const simanH = (k: number) => {
+      const t = simanBefore.get(k);
+      return t ? lh(simanSize) + (t.subtitle ? lh(subSize) : 0) + 4 : 0;
+    };
+    const frontH = () => (front.title ? lh(simanSize * 1.25) + 2 : 0) + front.byline.length * lh(subSize) + (front.title || front.byline.length ? 8 : 0);
+
+    interface SidePlan { band: Band; words: ShapedWord[]; pitch: number; th: number; narrow: TypesetLine[]; below: TypesetLine[]; belowW: number; split: number; wideAt: number }
+    interface Plan {
+      from: number; to: number; share: number;
+      topH: number; cW: number; sW: number; present: [boolean, boolean];
+      mainH: number; mainPitch: number;
+      sides: Array<SidePlan | null>;
+      belowTop: number; bodyBottom: number;
+      foot: Array<{ band: Band; lines: TypesetLine[]; pitch: number }>;
+      footH: number; height: number; minHeight: number; blank: number;
+    }
+    const measure = (from: number, to: number, share: number): Plan => {
+      const topH = from === 0 && pages.length === 0 ? frontH() : 0;
+      const words = sideBands.map(b => [...(sideCarry.get(b.key) ?? []), ...freshWords(b, from, to)]);
+      const present: [boolean, boolean] = [words[0]?.length > 0, (words[1]?.length ?? 0) > 0];
+      const hasMain = to > from || mainCarry.length > 0;
+      let cW = cMainW;
+      let sW = (cMainW - Math.round(cMainW * share) - 2 * gap) / 2;
+      if (present[0] && present[1]) cW = Math.round(cMainW * share);
+      else if (present[0] || present[1]) cW = cMainW - sW - gap;
+      if (!hasMain) sW = 0;
+      // the Mechaber's column
+      let mainH = 0;
+      const ml: TypesetLine[] = [...mainCarry];
+      for (let k = from; k < to; k++) {
+        mainH += simanH(k);
+        ml.push(...mainAt(k, cW));
+      }
+      const mainPitch = Math.max(lh(mainSize), ml.length ? requiredPitch(ml) : 0);
+      mainH += ml.length * mainPitch;
+      // the two commentaries: beside the text, then under it
+      const sides: Array<SidePlan | null> = sideBands.map((b, i) => {
+        if (!words[i]?.length) return null;
+        const pitch = lh(b.sizePt);
+        const th = lh(titleOf(b));
+        let narrow: TypesetLine[] = [];
+        if (hasMain && sW > 40) {
+          const rows = Math.max(0, Math.ceil((mainH - th) / pitch - 0.25));
+          narrow = linesUpTo(b, words[i], sW, `${b.key}|${from}|${to}|${sW}`, rows).slice(0, rows);
+        }
+        return { band: b, words: words[i], pitch, th, narrow, below: [], belowW: 0, split: Infinity, wideAt: 0 };
+      });
+      const rest = sides.map(sp => (sp ? sp.words.slice(wordsInLines(sp.narrow)) : []));
+      const going = rest.filter(r => r.length).length;
+      sides.forEach((sp, i) => {
+        if (!sp || !rest[i].length) return;
+        sp.belowW = going === 2 ? hW : cMainW;
+        sp.below = linesUpTo(sp.band, rest[i], sp.belowW, `${sp.band.key}|${from}|${to}|${sW}|below|${sp.belowW}`, pageRows(sp.pitch));
+      });
+      if (going === 2) {
+        // once the shorter commentary ends under the text, the other one
+        // takes the whole width (no empty half under a finished one)
+        const [a, b] = sides as [SidePlan, SidePlan];
+        const [short, long, li] = a.below.length <= b.below.length ? [a, b, 1] : [b, a, 0];
+        const n = short.below.length;
+        if (long.below.length > n + 1) {
+          const head = long.below.slice(0, n);
+          const left = rest[li].slice(wordsInLines(head));
+          const wide = linesUpTo(long.band, left, cMainW, `${long.band.key}|${from}|${to}|${sW}|wide|${n}`, pageRows(long.pitch));
+          long.below = [...head, ...wide];
+          long.split = n;
+          long.wideAt = n * short.pitch;
+        }
+      }
+      let belowTop = topH + (hasMain ? mainH : 0);
+      for (const sp of sides) if (sp && hasMain) belowTop = Math.max(belowTop, topH + sp.th + sp.narrow.length * sp.pitch);
+      if (!hasMain) belowTop = topH + Math.max(0, ...sides.map(sp => (sp ? sp.th : 0)));
+      let bodyBottom = topH + mainH;
+      let blank = 0;
+      for (const sp of sides) {
+        if (!sp) continue;
+        const belowH = sp.split < sp.below.length ? Math.max(sp.split * sp.pitch, sp.wideAt) + (sp.below.length - sp.split) * sp.pitch : sp.below.length * sp.pitch;
+        bodyBottom = Math.max(bodyBottom, sp.below.length ? belowTop + belowH : topH + sp.th + sp.narrow.length * sp.pitch);
+        if (hasMain && !sp.below.length) blank += Math.max(0, mainH - sp.th - sp.narrow.length * sp.pitch);
+      }
+      // the foot bands
+      const foot: Plan['foot'] = [];
+      let footH = 0;
+      let footMin = 0;
+      for (const b of footBands) {
+        const carried = footCarry.get(b.key) ?? [];
+        const cap = 2 * pageRows(lh(b.sizePt));
+        const raw = [...carried, ...linesOfWords(b, freshWords(b, from, to), footHalf, `${b.key}|${from}|${to}|foot`)];
+        if (!raw.length) continue;
+        // more than a page of it: it goes on over the page anyway
+        const lines = raw.length > cap || probe ? raw : evenLineCount(raw, footHalf, (ws, w) => setLines(ws, w, b.sizePt, b.fontFamily, raw[0].role ?? 'secondary_comment', raw[0].unitId ?? b.key));
+        const pitch = Math.max(lh(b.sizePt), requiredPitch(lines));
+        foot.push({ band: b, lines, pitch });
+        const head = SA_FIT.bandGapPt + lh(titleOf(b));
+        footH += head + Math.ceil(lines.length / 2) * pitch;
+        footMin += head + Math.min(3, Math.ceil(lines.length / 2)) * pitch;
+      }
+      const height = bodyBottom + footH;
+      let minBody = Math.max(topH + mainH, belowTop);
+      for (const sp of sides) if (sp?.below.length) minBody = Math.max(minBody, belowTop + Math.min(3, sp.below.length) * sp.pitch);
+      return { from, to, share, topH, cW, sW, present, mainH, mainPitch, sides, belowTop, bodyBottom, foot, footH, height, minHeight: minBody + footMin, blank };
+    };
+
+    const cpages: PageTypesetResult[] = [];
+    const pages = cpages;
+    let cursor = 0;
+    let guard = 0;
+    const carryLeft = () => [...sideCarry.values()].some(w => w.length) || [...footCarry.values()].some(l => l.length) || marginCarry.length > 0 || mainCarry.length > 0;
+    while ((cursor < seifim.length || carryLeft()) && guard++ < 20000) {
+      pageNo = cpages.length;
+      linesCache.clear();
+      const base = SHARES[0];
+      let best: Plan;
+      const carryOnly = measure(cursor, cursor, base);
+      if (cursor >= seifim.length || (carryOnly.height > contentH * 0.85 && mainCarry.length === 0)) {
+        best = carryOnly;
+      } else {
+        best = measure(cursor, cursor + 1, base);
+        let to = cursor + 1;
+        while (to < seifim.length) {
+          const next = measure(cursor, to + 1, base);
+          if (next.height <= contentH || (best.height < contentH * 0.75 && next.minHeight <= contentH)) {
+            best = next;
+            to++;
+            if (next.height > contentH) break;
+          } else break;
+        }
+        // the widest middle column that still fits, with the least blank
+        // space beside it
+        if (best.present[0] || best.present[1]) {
+          for (const sh of SHARES.slice(1)) {
+            const m = measure(cursor, best.to, sh);
+            const fits = m.height <= Math.max(contentH, best.height) + 0.5;
+            if (fits && m.blank < best.blank - 4) best = m;
+          }
+        }
+      }
+      probe = false;
+      best = measure(best.from, best.to, best.share);
+      probe = true;
+
+      // ── place ──
+      const recto = cpages.length % 2 === 0;
+      const margX: [number, number] = recto ? [0, cMargW] : [contentW - cMargW, contentW];
+      const mx: [number, number] = !marginBand ? [0, contentW] : recto ? [contentW - cMainW, contentW] : [0, cMainW];
+      const sourceLines: TypesetLine[] = [];
+      const extra: TypesetLine[] = [];
+      const place = (l: TypesetLine, x: [number, number], y: number, size: number, pitch?: number) => {
+        const asc = size * 0.8;
+        y += pitch !== undefined ? Math.max(0, (pitch - lh(size)) / 2) : 0;
+        const out: TypesetLine = { ...l, words: l.words.map(w => ({ ...w })) };
+        out.xLeft = x[0];
+        out.xRight = x[1];
+        out.targetWidth = Math.min(l.targetWidth || x[1] - x[0], x[1] - x[0]);
+        out.yBaseline = y + asc;
+        out.yTop = y;
+        out.yBottom = y + size * 1.04;
+        out.ascent = asc;
+        out.descent = size * 0.24;
+        return centerShortLastLine(out);
+      };
+      const centered = (l: TypesetLine | undefined, x: [number, number], y: number, size: number, weight = 700, into = extra) => {
+        if (!l) return;
+        into.push({ ...place(l, x, y, size), alignment: 'center', paragraphAlignment: 'center', isJustified: false, fontWeight: weight });
+      };
+      // the foot bands keep at least their first rows
+      let footReserve = 0;
+      for (const f of best.foot) footReserve += SA_FIT.bandGapPt + lh(titleOf(f.band)) + Math.min(3, Math.ceil(f.lines.length / 2)) * f.pitch;
+      const bodyLimit = best.height <= contentH ? contentH : Math.max(contentH * 0.5, contentH - footReserve);
+
+      let y = 0;
+      if (best.topH > 0) {
+        centered(textLine(front.title ?? input.title, r1(simanSize * 1.25), mainFont, cMainW, 'sa-book-title'), mx, y, r1(simanSize * 1.25), 800);
+        y += front.title ? lh(simanSize * 1.25) + 2 : 0;
+        for (const u of front.byline) {
+          centered(textLine(u.rawText, subSize, mainFont, cMainW, `sa-byline-${u.id}`), mx, y, subSize, 400);
+          y += lh(subSize);
+        }
+        y += 8;
+      }
+      const top = y;
+      const leftOn = best.present[1] && best.sW > 0;
+      const rightOn = best.present[0] && best.sW > 0;
+      const cx: [number, number] = [leftOn ? mx[0] + best.sW + gap : mx[0], rightOn ? mx[1] - best.sW - gap : mx[1]];
+      // the Mechaber + Rema
+      let ym = top;
+      let runningSiman = seifSiman[Math.min(cursor, seifim.length - 1)] ?? 0;
+      const newMainCarry: TypesetLine[] = [];
+      const putMain = (l: TypesetLine) => {
+        if (ym + best.mainPitch > bodyLimit + 0.5 && sourceLines.length > 0) {
+          newMainCarry.push(l);
+          return;
+        }
+        sourceLines.push(place(l, cx, ym, mainSize, best.mainPitch));
+        ym += best.mainPitch;
+      };
+      for (const l of mainCarry) putMain(l);
+      for (let k = best.from; k < best.to; k++) {
+        const t = simanBefore.get(k);
+        if (t && !newMainCarry.length) {
+          centered(textLine(t.title, simanSize, mainFont, cx[1] - cx[0], `siman-${k}`), cx, ym, simanSize, 800, sourceLines);
+          ym += lh(simanSize);
+          if (t.subtitle) {
+            centered(textLine(t.subtitle, subSize, mainFont, cx[1] - cx[0], `siman-sub-${k}`), cx, ym, subSize, 400, sourceLines);
+            ym += lh(subSize);
+          }
+          ym += 4;
+          if (k === best.from) runningSiman = t.siman;
+        }
+        for (const l of mainAt(k, best.cW)) {
+          if (newMainCarry.length) newMainCarry.push(l);
+          else putMain(l);
+        }
+      }
+      mainCarry = newMainCarry;
+
+      // the two commentaries
+      sideCarry.clear();
+      const sideX = (i: number): [number, number] => (i === 0 ? [mx[1] - best.sW, mx[1]] : [mx[0], mx[0] + best.sW]);
+      const belowX = (sp: SidePlan, i: number, j = 0): [number, number] => (sp.belowW >= cMainW - 1 || j >= sp.split ? mx : i === 0 ? [mx[1] - hW, mx[1]] : [mx[0], mx[0] + hW]);
+      let bodyBottom = ym;
+      best.sides.forEach((sp, i) => {
+        if (!sp) return;
+        const tx = sp.narrow.length ? sideX(i) : belowX(sp, i);
+        let ys = top;
+        centered(textLine(sp.band.title, titleOf(sp.band), mainFont, tx[1] - tx[0], `side-title-${sp.band.key}`), tx, ys, titleOf(sp.band));
+        ys += sp.th;
+        let used = 0;
+        for (const l of sp.narrow) {
+          extra.push(place(l, sideX(i), ys, sp.band.sizePt, sp.pitch));
+          ys += sp.pitch;
+        }
+        used = wordsInLines(sp.narrow);
+        let yb = Math.max(best.belowTop, ys);
+        if (!sp.narrow.length) yb = Math.max(top + sp.th, best.belowTop);
+        let taken = 0;
+        const yb0 = yb;
+        for (const [j, l] of sp.below.entries()) {
+          if (j === sp.split) yb = Math.max(yb, yb0 + sp.wideAt);
+          if (yb + sp.pitch > bodyLimit + 0.5) break;
+          extra.push(place(l, belowX(sp, i, j), yb, sp.band.sizePt, sp.pitch));
+          yb += sp.pitch;
+          taken++;
+        }
+        used += wordsInLines(sp.below.slice(0, taken));
+        bodyBottom = Math.max(bodyBottom, sp.below.length ? yb : ys);
+        if (used < sp.words.length) sideCarry.set(sp.band.key, sp.words.slice(used));
+      });
+
+      // the foot bands, full page width, two level columns
+      footCarry.clear();
+      let yf = bodyBottom;
+      const footTop = yf;
+      for (const f of best.foot) {
+        const tl = lh(titleOf(f.band));
+        if (yf + SA_FIT.bandGapPt + tl + f.pitch > contentH + 0.5) {
+          footCarry.set(f.band.key, f.lines);
+          continue;
+        }
+        yf += SA_FIT.bandGapPt;
+        centered(textLine(f.band.title, titleOf(f.band), mainFont, contentW, `band-title-${f.band.key}`), [0, contentW], yf, titleOf(f.band));
+        yf += tl;
+        const rowsFit = Math.max(0, Math.floor((contentH - yf + 0.5) / f.pitch));
+        const rows = Math.min(rowsFit, Math.ceil(f.lines.length / 2));
+        const take = Math.min(f.lines.length, rows * 2);
+        const right = f.lines.slice(0, Math.min(rows, take));
+        const left = f.lines.slice(right.length, take);
+        right.forEach((l, j) => extra.push(place(l, [contentW - footHalf, contentW], yf + j * f.pitch, f.band.sizePt, f.pitch)));
+        left.forEach((l, j) => extra.push(place(l, [0, footHalf], yf + j * f.pitch, f.band.sizePt, f.pitch)));
+        yf += rows * f.pitch;
+        if (take < f.lines.length) footCarry.set(f.band.key, f.lines.slice(take));
+      }
+
+      // Be'er HaGolah on the outer edge, beside the text block
+      if (marginBand) {
+        const ms = marginBand.sizePt;
+        const mp = lh(ms);
+        const fresh = best.to > best.from ? linesOfWords(marginBand, freshWords(marginBand, best.from, best.to), cMargW, `marg|${best.from}|${best.to}`) : [];
+        const lines = [...marginCarry, ...fresh];
+        marginCarry = [];
+        if (lines.length) {
+          let ym2 = top;
+          centered(textLine(marginBand.title, titleOf(marginBand), mainFont, cMargW, 'marg-title'), margX, ym2, titleOf(marginBand));
+          ym2 += lh(titleOf(marginBand));
+          const limit = Math.max(footTop, ym2 + 3 * mp);
+          let i = 0;
+          for (; i < lines.length && ym2 + mp <= limit + 0.5; i++) {
+            extra.push(place(lines[i], margX, ym2, ms, mp));
+            ym2 += mp;
+          }
+          if (i < lines.length) marginCarry = lines.slice(i);
+        }
+      }
+
+      sourceLines.forEach((l, i) => (l.lineIndex = i));
+      extra.forEach((l, i) => (l.lineIndex = sourceLines.length + i));
+      const absorbedUnitIds: string[] = cpages.length === 0 ? [...absorbed, ...(front.titleId ? [front.titleId] : [])] : [];
+      for (let k = best.from; k < best.to; k++) {
+        const t = simanBefore.get(k);
+        if (t?.subtitleId) absorbedUnitIds.push(t.subtitleId);
+      }
+      cpages.push({
+        pageIndex: cpages.length,
+        pageNumber: cpages.length + 1,
+        pageNumberHebrew: '',
+        headerTitle: input.title,
+        layoutType: 'two_column',
+        geometry: { ...geometry },
+        sourceLines,
+        rashiLines: [],
+        tosafotLines: [],
+        footnoteLines: [],
+        marginLines: extra,
+        knee: emptyKnee(contentW, contentH),
+        designSettings,
+        runningChapter: runningSiman > 0 ? `סימן ${hebrewNumeralBare(runningSiman)}` : undefined,
+        halachaPage: true,
+        absorbedUnitIds,
+      } as PageTypesetResult);
+      cursor = best.to;
+    }
+    return {
+      title: input.title,
+      layoutType: 'two_column',
+      pages: cpages,
+      totalPages: cpages.length,
+      geometry,
+      designSettings,
+      links: input.links,
+    } as BookTypesetDocument;
+  }
 
   /** Main text: each se'if its own paragraph, opening with its letter in bold. */
   const mainLinesFor = (k: number): TypesetLine[] => {

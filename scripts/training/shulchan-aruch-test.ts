@@ -27,7 +27,7 @@ import type { ContentUnit, PageTypesetResult, TypesetLine } from '../../src/type
 import { applyRecipeToSettingsById } from '../../src/engine/auto-layout';
 import { DesignSettingsEngine } from '../../src/engine/design-settings-engine';
 import { PaginationEngine } from '../../src/engine/pagination-engine';
-import { halachaBandKind, looksLikeShulchanAruch, simanOfHeading } from '../../src/engine/shulchan-aruch';
+import { halachaBandKind, isShulchanAruchBook, looksLikeShulchanAruch, simanOfHeading } from '../../src/engine/shulchan-aruch';
 import { hebrewNumeralBare } from '../../src/engine/hebrew-numerals';
 
 let fails = 0;
@@ -200,6 +200,114 @@ if (out) {
     fs.writeFileSync(path.join(out, `sa-${i + 1}.png`), c.toBuffer('image/png'));
   });
   console.log('wrote', out);
+}
+
+// ── v0.10.79 — the CLASSIC page (the user's Orach Chaim with Taz, Magen
+// Avraham, Be'er HaGolah and the Gra, saved as a Gemara book): the
+// Mechaber in the middle, Taz and Magen Avraham beside it and then under
+// it, Be'er HaGolah on the outer edge, the Gra across the foot
+{
+  let m = 0;
+  const cu: ContentUnit[] = [];
+  const put = (file: number, role: ContentUnit['role'], rawText: string, extra: Partial<ContentUnit> = {}) => {
+    const u = { id: `c${m}`, role, rawText, styleName: role, order: m++, hierarchyLevel: 2, language: 'he', importFileIndex: file, ...extra } as ContentUnit;
+    cu.push(u);
+    return u;
+  };
+  const CS = 6;
+  const CSEIF = [9, 4, 6, 5, 8, 3];
+  put(0, 'heading', 'שולחן ערוך, אורח חיים', { hierarchyLevel: 1 });
+  put(0, 'main_source', 'רבנו יוסף קארו');
+  const seifIds: string[][] = [];
+  for (let s = 0; s < CS; s++) {
+    put(0, 'siman', `סימן ${hebrewNumeralBare(s + 1)}`);
+    put(0, 'main_source', s === 3 ? 'כוונת הברכות. ובו סעיף אחד:' : `דין הלכה ${hebrewNumeralBare(s + 1)}. ובו ${hebrewNumeralBare(CSEIF[s])} סעיפים:`);
+    seifIds.push([]);
+    for (let k = 0; k < CSEIF[s]; k++) {
+      // the last se'if of siman ב came in tagged as a comment
+      const role: ContentUnit['role'] = s === 1 && k === CSEIF[s] - 1 ? 'primary_comment' : 'main_source';
+      const extra = s === 0 && k === 6 ? ' והמדקדק בשמירת הגבולין יזהר' : '';
+      seifIds[s].push(put(0, role, `(${hebrewNumeralBare(k + 1)}) ${text(k + s, 3 + (k % 4))}${extra}.`).id);
+    }
+  }
+  const lastSeif = seifIds[CS - 1][CSEIF[CS - 1] - 1];
+  const comm = (file: number, title: string, role: ContentUnit['role'], per: number, len: number) => {
+    put(file, 'heading', title, { hierarchyLevel: 1 });
+    for (let s = 0; s < CS; s++) {
+      put(file, 'siman', `סימן ${hebrewNumeralBare(s + 1)}`);
+      for (let k = 0; k < per; k++) put(file, role, `(${hebrewNumeralBare(k + 1)}) ${FILL[(k + s) % 5].split(' ').slice(0, 2).join(' ')}. ${text(k + s + 2, len)}`);
+    }
+  };
+  comm(1, 'מגן אברהם', 'primary_comment', 5, 3);
+  comm(2, 'ביאור הגר״א', 'secondary_comment', 4, 2);
+  // Be'er HaGolah notes linked (by an import slip) to the book's last se'if
+  put(3, 'heading', 'באר הגולה', { hierarchyLevel: 1 });
+  const bhIds: Array<{ id: string; siman: number }> = [];
+  for (let s = 0; s < CS; s++) {
+    put(3, 'siman', `סימן ${hebrewNumeralBare(s + 1)}`);
+    for (let k = 0; k < 3; k++) bhIds.push({ id: put(3, 'tertiary_comment', `(${hebrewNumeralBare(k + 1)}) טור ורמב"ם פ"ג`, { linkedSourceId: lastSeif }).id, siman: s });
+  }
+  put(4, 'heading', 'טורי זהב', { hierarchyLevel: 1 });
+  let tazLate = '';
+  for (let s = 0; s < CS; s++) {
+    put(4, 'siman', `סימן ${hebrewNumeralBare(s + 1)}`);
+    for (let k = 0; k < 3; k++) put(4, 'tertiary_comment', `(${hebrewNumeralBare(k + 1)}) ${FILL[(k + s + 1) % 5].split(' ').slice(0, 2).join(' ')}. ${text(k + s, 3)}`);
+    if (s === 0) tazLate = put(4, 'tertiary_comment', '(ד) והמדקדק בשמירת הגבולין. כלומר שיזהר בכל דבר.').id;
+  }
+
+  check('a Shulchan Aruch saved as a Gemara book is recognised', isShulchanAruchBook(cu, 'talmud'));
+  const gemara = [{ ...cu[0], rawText: 'מסכת ברכות' }, ...cu.slice(1).map(u => (u.role === 'siman' && u.importFileIndex === 0 ? { ...u, role: 'heading' as const, rawText: u.rawText.replace('סימן', 'דף') } : u))];
+  check('… but a Gemara is not', !isShulchanAruchBook(gemara, 'talmud'));
+
+  let cs = DesignSettingsEngine.createDefaultSettings({ layoutType: 'rav_text' });
+  cs = { ...cs, pageLayout: { ...cs.pageLayout, seferType: 'talmud' } };
+  const t0 = Date.now();
+  const cdoc = PaginationEngine.paginateDocument({ title: 'שולחן ערוך', layoutType: 'rav_text', units: cu, geometry: cs.pageLayout.geometry, designSettings: cs });
+  const cp = (cdoc.pages as PageTypesetResult[]).filter(p => p.halachaPage);
+  check('the Gemara-saved Shulchan Aruch lays out on the halacha engine, quickly', cp.length > 0 && cp.length === cdoc.pages.length && Date.now() - t0 < 20000, `${cp.length} pages, ${Date.now() - t0} ms`);
+  check('no Gemara opening frame or daf folio on its pages', cp.every(p => !p.openingWordBox) && cp.map(p => (p as { folioDisplay?: string }).folioDisplay).join(',').startsWith('א,ב'), cp.map(p => (p as { folioDisplay?: string }).folioDisplay).join(','));
+  const cg = cs.pageLayout.geometry;
+  const cW = cg.pageWidth - cg.marginInside - cg.marginOutside;
+  const cH = cg.pageHeight - cg.marginTop - cg.marginBottom;
+  const titled = (p: PageTypesetResult, t: string) => allLines(p).find(l => l.role === 'heading' && textOf(l) === t);
+  const p1 = cp[0];
+  const taz = titled(p1, 'טורי זהב');
+  const ma = titled(p1, 'מגן אברהם');
+  const bh = titled(p1, 'באר הגולה');
+  const mainLines = (p1.sourceLines ?? []).filter(l => l.role === 'main_source');
+  const mainL = Math.min(...mainLines.map(l => l.xLeft));
+  const mainR = Math.max(...mainLines.map(l => l.xRight));
+  check('Taz on the right of the Mechaber, Magen Avraham on the left, titled on one row', !!taz && !!ma && taz.xLeft >= mainR - 0.5 && ma.xRight <= mainL + 0.5 && Math.abs(taz.yTop - ma.yTop) < 0.5, taz && ma ? `${taz.xLeft}/${mainR} ${ma.xRight}/${mainL}` : 'missing');
+  check('Be\'er HaGolah on the outer edge of the first (recto) page', !!bh && bh.xLeft === 0 && (!ma || bh.xRight < ma.xLeft));
+  const topic = cu.find(u => u.rawText.startsWith('כוונת הברכות'))!;
+  check('a siman\'s topic line ("ובו סעיף אחד") is its subtitle, not a se\'if', cp.every(p => !(p.sourceLines ?? []).some(l => l.role === 'main_source' && l.unitId === topic.id)) && cp.some(p => allLines(p).some(l => textOf(l).startsWith('כוונת הברכות'))));
+  check('the book title and byline open page 1, not as se\'ifim', mainLines.every(l => !textOf(l).includes('קארו')) && allLines(p1).some(l => textOf(l).includes('קארו')));
+  const gra = allLines(p1).find(l => l.role === 'heading' && textOf(l).includes('הגר'));
+  check('the Gra runs across the foot', !!gra && gra.yTop > Math.max(...mainLines.map(l => l.yBottom)) && gra.xRight - gra.xLeft > cW * 0.9);
+  // every se'if once, in order — the one tagged as a comment too
+  const want = seifIds.flat();
+  const got: string[] = [];
+  for (const p of cp) for (const l of p.sourceLines ?? []) if (l.role === 'main_source' && l.unitId && want.includes(l.unitId) && got[got.length - 1] !== l.unitId) got.push(l.unitId);
+  check('every se\'if prints once, in order (one tagged as a comment too)', JSON.stringify(got) === JSON.stringify(want), `${got.length}/${want.length}`);
+  let bad = 0;
+  for (const p of cp) {
+    const ls = allLines(p);
+    for (const l of ls) if (l.xLeft < -0.5 || l.xRight > cW + 0.5 || l.yTop < -0.5 || l.yBottom > cH + 2) bad++;
+    for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
+      const xo = Math.min(ls[i].xRight, ls[j].xRight) - Math.max(ls[i].xLeft, ls[j].xLeft);
+      const yo = Math.min(ls[i].yBottom, ls[j].yBottom) - Math.max(ls[i].yTop, ls[j].yTop);
+      if (xo > 1 && yo > 1.5) bad++;
+    }
+  }
+  check('classic pages: nothing overlaps or leaves the text block', bad === 0, `${bad}`);
+  const pageOf = (id: string) => cp.findIndex(p => allLines(p).some(l => l.unitId === id || l.words.some(w => w.unitId === id)));
+  const commentIds = cu.filter(u => u.importFileIndex !== 0 && u.role !== 'heading' && u.role !== 'siman').map(u => u.id);
+  const lostC = commentIds.filter(id => pageOf(id) < 0);
+  check('classic pages: no comment is lost', lostC.length === 0, `${lostC.length} ${lostC.slice(0, 3).map(id => cu.find(u => u.id === id)?.rawText.slice(0, 20)).join(' | ')}`);
+  const seifPage = (s: number, k: number) => pageOf(seifIds[s][k]);
+  check('a comment goes with the se\'if its opening words quote', pageOf(tazLate) >= seifPage(0, 6) - 0 && pageOf(tazLate) <= seifPage(0, 6) + 1, `${pageOf(tazLate)} vs ${seifPage(0, 6)}`);
+  const strayBh = bhIds.filter(b => pageOf(b.id) > seifPage(b.siman, CSEIF[b.siman] - 1) + 1);
+  check('a link into another siman does not drag a note to the end of the book', strayBh.length === 0, `${strayBh.length} stray`);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAIL`);

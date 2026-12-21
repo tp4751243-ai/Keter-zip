@@ -100,7 +100,7 @@ import {
   type QueuedMarginal,
 } from './vilna-marginalia';
 import { paginateMikraotGedolot, chumashHeaderParts } from './mikraot-gedolot';
-import { looksLikeShulchanAruch, paginateShulchanAruch } from './shulchan-aruch';
+import { isShulchanAruchBook, paginateShulchanAruch } from './shulchan-aruch';
 import { paginateMishnah, usesMishnahPage } from './mishnah-page';
 import { paginateProseColumns } from './prose-columns';
 import { derivePerakim, headBaselineAboveRule, headRuleGapPt, layoutCatchword, layoutHeaderParts, layoutSplitTitleHeader, layoutVilnaHeader, resolveMasechetName, type PerekInfo } from './vilna-header';
@@ -584,7 +584,7 @@ export class PaginationEngine {
         // commentaries) gets the real halacha page: siman title, Mechaber
         // + Rema, Be'er HaGolah in the margin, small commentaries side by
         // side, Mishnah Berurah band, Sha'ar HaTziyun at the foot.
-        if (designSettings?.pageLayout?.seferType === 'halacha' && looksLikeShulchanAruch(units)) {
+        if (isShulchanAruchBook(units, designSettings?.pageLayout?.seferType)) {
           doc = this.withPageLocks(input, units, us =>
             paginateShulchanAruch({
               title,
@@ -696,6 +696,14 @@ export class PaginationEngine {
         break;
       case 'rav_text':
       default: {
+        // v0.10.79 — a Shulchan Aruch saved as a Gemara (rav_text) gets
+        // its own page; the Gemara engine is not made for it (it froze)
+        if (isShulchanAruchBook(units, designSettings?.pageLayout?.seferType)) {
+          doc = this.withPageLocks(input, units, us =>
+            paginateShulchanAruch({ title, units: us, links: effectiveRavLinks, geometry, designSettings, rulesConfig })
+          );
+          break;
+        }
         const amudim = talmudFolioEarly ? splitTalmudIntoAmudim(units) : null;
         if (amudim) {
           const pages: PageTypesetResult[] = [];
@@ -1083,7 +1091,9 @@ export class PaginationEngine {
     const runningHeaderCfg = designSettings?.pageElements?.runningHeader;
     // Layout training T5 — Talmud-only features check the sefer type
     // themselves, so no setting left over from another type can leak.
-    const talmudFolio = isTalmudFolio(designSettings, layoutType);
+    // a Shulchan Aruch saved as a Gemara book: its pages come from the
+    // halacha engine, so no daf folios, opening frame or Vilna head
+    const talmudFolio = isTalmudFolio(designSettings, layoutType) && !doc.pages.some(p => p.halachaPage);
     const vilnaHeaderOn = talmudFolio && runningHeaderCfg?.useStructuredVilnaHeader === true;
     // perek names come from the ORIGINAL text — the opening word has been
     // moved into the frame in `units` ("קורין את" instead of "מאימתי קורין").

@@ -214,6 +214,19 @@ export class TypesetterEngine {
 
   public setDesignSettings(designSettings?: ProfessionalDesignSettings) {
     this.designSettings = designSettings;
+    this.countStyleMemo.clear();
+  }
+
+  /** v0.10.79 — one style lookup per (role, unit) for the engine's life
+   *  (the Shulchan Aruch planner sets a page's commentaries many times). */
+  private styleMemoized(role: ContentRole, unitId: string): ReturnType<typeof DesignSettingsEngine.resolveStyle> {
+    const k = `${role}|${unitId}`;
+    let r = this.countStyleMemo.get(k);
+    if (!r) {
+      r = DesignSettingsEngine.resolveStyle(this.designSettings!, { role, unitId });
+      this.countStyleMemo.set(k, r);
+    }
+    return r;
   }
 
   public getDesignSettings(): ProfessionalDesignSettings | undefined {
@@ -837,7 +850,7 @@ export class TypesetterEngine {
       let st = styleCache.get(key);
       if (!st) {
         if (this.designSettings) {
-          const res = DesignSettingsEngine.resolveStyle(this.designSettings, { role, unitId });
+          const res = this.styleMemoized(role, unitId);
           const i0 = computeParagraphLineIndents(res.paragraph, 0);
           const i1 = computeParagraphLineIndents(res.paragraph, 1);
           const sub = (ind: typeof i0) => Math.max(40, targetWidth - ind.firstLineIndentPt - ind.hangingIndentPt - ind.rightIndentPt - ind.leftIndentPt);
@@ -852,11 +865,13 @@ export class TypesetterEngine {
       return st;
     };
     // A window (chalon) indent depends on the line count: keep first fit there.
-    if (words.some(w => styleFor(w).chalon)) return null;
+    // one lookup per word (the breaker asks for these in its inner loop)
+    const stOf = words.map(styleFor);
+    if (stOf.some(st => st.chalon)) return null;
     const widths = words.map(w => w.width);
-    const spaceOf = (i: number) => styleFor(words[i]).space;
+    const spaceOf = (i: number) => stOf[i].space;
     const availOf = (a: number) => {
-      const st = styleFor(words[a]);
+      const st = stOf[a];
       const firstOfUnit = a === 0 || words[a - 1].unitId !== words[a].unitId || forced.has(a - 1);
       return firstOfUnit ? st.firstW : st.restW;
     };
@@ -905,7 +920,7 @@ export class TypesetterEngine {
       const k = `${role}|${unitId}`;
       let r = styleMemo.get(k);
       if (!r) {
-        r = DesignSettingsEngine.resolveStyle(this.designSettings!, { role: role as ContentRole, unitId });
+        r = this.styleMemoized(role as ContentRole, unitId);
         styleMemo.set(k, r);
       }
       return r;
