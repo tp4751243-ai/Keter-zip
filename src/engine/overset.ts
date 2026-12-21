@@ -35,6 +35,7 @@ export function findOversetUnits(units: ContentUnit[], pages: PageTypesetResult[
     }
     const extra = page as unknown as { openingWordBox?: { unitId?: string }; titlePageUnitIds?: string[] };
     if (extra.openingWordBox?.unitId) seen.add(extra.openingWordBox.unitId);
+    for (const id of page.absorbedUnitIds ?? []) seen.add(id);
     for (const h of page.chumashHeadings ?? []) shown.add(norm(h));
     if (page.headerTitle) shown.add(norm(page.headerTitle));
   }

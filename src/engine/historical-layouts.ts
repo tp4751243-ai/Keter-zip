@@ -1381,8 +1381,8 @@ export const MISHNAH_CLASSIC_RECIPE: LayoutRecipe = {
     name: 'Mishnah with Bartenura',
     nameHe: 'משנה עם ברטנורא',
     description:
-      'Mishnah with Bartenura and Tosafot Yom Tov: the Mishnah text in larger type at the top / centre of the page, Bartenura directly below it in smaller type, Tosafot Yom Tov (Ikar in compact printings) and the Rambam\u2019s Mishnah commentary in the lower band, and a notes band at the foot. Structure is seder / masechet / perek / mishnah, with chapter headings. A bare \'mishnah\' hint alone is weak for classification (see RESEARCH-NOTE.md) — it needs a commentary marker.',
-    descriptionHe: 'משנה באות גדולה בראש הדף ובמרכזו, ברטנורא מתחתיה באות קטנה, ותוספות יום טוב כמפרש נוסף.',
+      'Mishnah with Bartenura and Tosafot Yom Tov: the Mishnah text in larger type at the top of the page, Bartenura directly below it at full measure in smaller type, Tosafot Yom Tov and any further commentary (Yachin, the Rambam) in two-column bands below; each page carries the commentaries of its own mishnayot (anchored by the commentary files\u2019 perek / mishnah headings). Structure is seder / masechet / perek / mishnah. A bare \'mishnah\' hint alone is weak for classification (see RESEARCH-NOTE.md) — it needs a commentary marker.',
+    descriptionHe: 'משנה באות גדולה בראש הדף, ברטנורא מתחתיה ברוחב מלא, ותוספות יום טוב (ויכין או מפרש נוסף) בשני טורים בתחתית — בכל דף המפרשים של המשניות שבו.',
     genre: ['mishnah', 'bartenura', 'ברטנורא', 'tosafot yom tov', 'תוספות יום טוב', 'tosafos yom tov', 'ikar tosefot', 'משנה'],
     origin: 'Traditional Mishnah editions (Bartenura + Tosafot Yom Tov)',
     sourceRef: 'RESEARCH-NOTE.md §5',
@@ -1392,7 +1392,7 @@ export const MISHNAH_CLASSIC_RECIPE: LayoutRecipe = {
       labelHe: 'כותרת — מסכת, פרק',
       labelEn: 'Header — tractate, chapter',
     }),
-    rect('main_text', 10, 6, 80, 30, {
+    rect('main_text', 0, 6, 100, 30, {
       id: 'mishnah-text',
       labelHe: 'משנה',
       labelEn: 'Mishnah',
@@ -1414,8 +1414,8 @@ export const MISHNAH_CLASSIC_RECIPE: LayoutRecipe = {
       lineHeight: 1.3,
     }),
     rect('commentary_3', 52, 73, 48, 15, {
-      labelHe: 'פירוש הרמב״ם',
-      labelEn: 'Rambam\u2019s Mishnah commentary',
+      labelHe: 'מפרש נוסף (יכין, פירוש הרמב״ם)',
+      labelEn: 'A further commentary (Yachin, the Rambam)',
       namedCommentary: 'Rambam\u2019s commentary on the Mishnah (1168)',
       fontSizePt: 10.5,
       lineHeight: 1.3,

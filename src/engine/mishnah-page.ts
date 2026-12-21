@@ -1,0 +1,655 @@
+/**
+ * v0.10.75 — the MISHNAH page (Mishnah with Bartenura, Tosafot Yom Tov …).
+ *
+ * The 'mishnah-classic' custom layout used to pour the book into fixed
+ * boxes: every commentary box took any commentary, so Bartenura ran from
+ * box to box and Tosafot Yom Tov only began when Bartenura ended (half the
+ * book later); the commentary on a page had nothing to do with the
+ * mishnayot above it; the commentary files' own structure lines (the file
+ * title, the author line, "פרק א", "משנה א") were set as text in the
+ * Mishnah box; and the header box swallowed the perek headings as body
+ * text (the user's Berakhot, 2026-12-21).
+ *
+ * The page now is built as the Mishnayot prints build it:
+ *
+ *  ┌──── head: MASECHET · פרק X ─────────────────────── folio (outer) ┐
+ *  │                         פרק א                                    │
+ *  │ (א) MISHNAH in the large type, full measure, mishnah by mishnah    │
+ *  ├────────────────────────── ברטנורא ───────────────────────────────┤
+ *  │ the first commentary, full measure, dibburim in bold, run on       │
+ *  ├──────────────────────── תוספות יום טוב ───────────────────────────┤
+ *  │ each further commentary: a titled band in two balanced columns     │
+ *  └───────────────────────────────────────────────────────────────────┘
+ *
+ * Rules:
+ *  - A page takes the LARGEST run of mishnayot whose commentaries fit on
+ *    it; a commentary is printed on the page of its mishnah. A commentary
+ *    too long for its page goes on at the top of its band on the next
+ *    page; when what goes on fills a page by itself, that page carries
+ *    commentary only (no mishnah runs ahead of its commentary).
+ *  - Each commentary is anchored by its own file's "פרק X" / "משנה Y"
+ *    headings (the importer's link is a guess and was wrong for 40% of
+ *    the user's Berakhot comments), else by its link, else spread evenly.
+ *  - A commentary file's title names its band ("ברטנורא על משנה ברכות" →
+ *    "ברטנורא"); its author line prints under that title once, on the
+ *    band's first page; its perek / mishnah headings are not text.
+ *  - Each mishnah's comments open with the mishnah's letter, in bold, so
+ *    a reader finds them at a glance.
+ *  - The running head names the perek of the page.
+ */
+import type {
+  BookTypesetDocument,
+  ContentUnit,
+  DynamicKneeContour,
+  PageGeometry,
+  PageTypesetResult,
+  RavTextLink,
+  ShapedWord,
+  TypesetLine,
+} from '../types/typesetter';
+import type { ProfessionalDesignSettings } from '../types/design-settings';
+import type { TypesettingRulesConfig } from './typesetting-rules-engine';
+import { TypesetterEngine } from './typesetter-core';
+import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
+import { requiredPitch } from './ink-clearance';
+
+/** Proportions of the page (ratios to the Mishnah's type size). */
+export const MISHNAH_FIT = {
+  /** first commentary (Bartenura) type, when the book sets none */
+  leadToMain: 0.73,
+  /** further commentaries (Tosafot Yom Tov …) */
+  bandToMain: 0.7,
+  footToMain: 0.6,
+  masechetTitleToMain: 1.6,
+  perekTitleToMain: 1.15,
+  bandTitleToBand: 1.1,
+  mainLineSpacing: 1.32,
+  commentaryLineSpacing: 1.3,
+  columnGapPt: 12,
+  bandGapPt: 7,
+};
+
+const NIKUD = /[\u0591-\u05C7]/g;
+const COMMENT_ROLES = new Set([
+  'primary_comment', 'secondary_comment', 'tertiary_comment', 'dibbur_hamatchil',
+  'footnote', 'side_note', 'regular_paragraph',
+]);
+const HEADING_ROLES = new Set(['chapter', 'heading', 'subheading', 'main_title', 'subtitle']);
+const ROLE_ORDER: Record<string, number> = { primary_comment: 0, dibbur_hamatchil: 0, secondary_comment: 1, tertiary_comment: 2, regular_paragraph: 3, side_note: 4, footnote: 5 };
+
+/** "פרק א" / "פרק ראשון" → 1; "משנה ג" → 3 (a structure heading), else null. */
+const ORDINALS: Record<string, number> = {
+  ראשון: 1, שני: 2, שלישי: 3, רביעי: 4, חמישי: 5, ששי: 6, שישי: 6, שביעי: 7, שמיני: 8, תשיעי: 9, עשירי: 10,
+};
+export function structureNumber(text: string, word: 'פרק' | 'משנה'): number | null {
+  const t = text.replace(NIKUD, '').replace(/\s+/g, ' ').trim();
+  const m = new RegExp(`^${word}\\s+([א-ת"״׳']{1,6})(?:\\s|$|[.:,])`).exec(t + ' ');
+  if (!m) return null;
+  const raw = m[1].replace(/["״׳']/g, '');
+  return ORDINALS[raw] ?? parseHebrewNumeral(m[1]);
+}
+
+/** "(א) text" → 1. */
+function leadingMishnahNumber(text: string): number | null {
+  const m = /^\s*\(([א-ת"״׳']{1,4})\)/.exec(text);
+  return m ? parseHebrewNumeral(m[1]) : null;
+}
+
+/** A Mishnah book with commentaries: Mishnah text with ≥ 2 comments. */
+export function looksLikeMishnahBook(units: ContentUnit[]): boolean {
+  let main = 0;
+  let comm = 0;
+  for (const u of units) {
+    if (!u.rawText?.trim()) continue;
+    if (u.role === 'main_source') main++;
+    else if (COMMENT_ROLES.has(u.role) && u.role !== 'footnote') comm++;
+  }
+  return main > 0 && comm >= 2;
+}
+
+function emptyKnee(w: number, h: number): DynamicKneeContour {
+  return {
+    pageContentWidth: w,
+    pageContentHeight: h,
+    topY: 0,
+    kneeJunctionY: h,
+    bottomY: h,
+    upperSourceWidth: w,
+    lowerSourceWidth: w,
+    innerXOffset: 0,
+    isLeftStepped: false,
+    rightCommentaryWidth: 0,
+    leftCommentaryWidth: 0,
+    gutterWidth: 0,
+  };
+}
+
+interface Band {
+  key: string;
+  title: string;
+  byline?: string;
+  /** full measure (the first commentary) or two columns */
+  wide: boolean;
+  role: ContentUnit['role'];
+  order: number;
+  fontFamily: string;
+  sizePt: number;
+  leadingPt: number;
+  byMishnah: Map<number, ContentUnit[]>;
+}
+
+export interface MishnahPageInput {
+  title: string;
+  units: ContentUnit[];
+  links?: RavTextLink[];
+  geometry: PageGeometry;
+  designSettings?: ProfessionalDesignSettings;
+  rulesConfig?: TypesettingRulesConfig;
+}
+
+export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
+  const { units, geometry, designSettings, rulesConfig } = input;
+  const contentW = geometry.pageWidth - geometry.marginInside - geometry.marginOutside;
+  const contentH = geometry.pageHeight - geometry.marginTop - geometry.marginBottom;
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+
+  // ── sizes and fonts (the book's own role styles first) ─────────────
+  const rs = designSettings?.roleStyles;
+  const styleOf = (role: string) => rs?.[role as keyof NonNullable<typeof rs>];
+  const mainSize = styleOf('main_source')?.character?.fontSizePt ?? 15;
+  const mainFont = styleOf('main_source')?.character?.fontFamily || 'Frank Ruhl Libre';
+  const leading = (role: string, size: number, ratio: number) => {
+    const l = styleOf(role)?.paragraph?.leadingPt;
+    return l && l >= size * 1.06 && l <= size * 2 ? l : Math.round(size * ratio * 100) / 100;
+  };
+  const mainLead = leading('main_source', mainSize, MISHNAH_FIT.mainLineSpacing);
+  const masechetSize = r1(mainSize * MISHNAH_FIT.masechetTitleToMain);
+  const perekSize = r1(mainSize * MISHNAH_FIT.perekTitleToMain);
+  const lh = (size: number) => Math.round(size * MISHNAH_FIT.commentaryLineSpacing * 100) / 100;
+
+  // ── the Mishnah: mishnayot, perakim, the masechet title ────────────
+  const mainFile = units.find(u => u.role === 'main_source')?.importFileIndex;
+  const isMainFile = (u: ContentUnit) => u.importFileIndex === undefined || u.importFileIndex === mainFile;
+  const mishnayot: ContentUnit[] = [];
+  const mishnahPerek: number[] = [];
+  const mishnahNumber: number[] = [];
+  /** heading lines printed before mishnah k: the masechet title / the perek */
+  const before = new Map<number, Array<{ text: string; kind: 'masechet' | 'perek' | 'heading'; unitId: string }>>();
+  const perekName = new Map<number, string>();
+  const indexOfKey = new Map<string, number>();
+  /** structure units the page shows without setting their text (overset) */
+  const absorbedBefore = new Map<number, string[]>();
+  {
+    let perek = 0;
+    let n = 0;
+    let pending: Array<{ text: string; kind: 'masechet' | 'perek' | 'heading'; unitId: string }> = [];
+    const seenTitles = new Set<string>();
+    for (const u of units) {
+      const text = u.rawText?.trim();
+      if (!text || !isMainFile(u)) continue;
+      if (HEADING_ROLES.has(u.role)) {
+        const p = structureNumber(text, 'פרק');
+        if (p !== null) {
+          perek = p;
+          n = 0;
+          perekName.set(p, text.replace(NIKUD, '').trim());
+          pending.push({ text: text.replace(NIKUD, '').trim(), kind: 'perek', unitId: u.id });
+        } else {
+          const plain = text.replace(NIKUD, '').trim();
+          // the masechet title comes as 'title' and again as 'heading1'
+          if (seenTitles.has(plain)) {
+            absorbedBefore.set(mishnayot.length, [...(absorbedBefore.get(mishnayot.length) ?? []), u.id]);
+            continue;
+          }
+          seenTitles.add(plain);
+          pending.push({ text: plain, kind: mishnayot.length === 0 && perek === 0 ? 'masechet' : 'heading', unitId: u.id });
+        }
+        continue;
+      }
+      if (u.role !== 'main_source') continue;
+      const lead = leadingMishnahNumber(text);
+      n = lead ?? n + 1;
+      if (pending.length) {
+        before.set(mishnayot.length, pending);
+        pending = [];
+      }
+      indexOfKey.set(`${perek}|${n}`, mishnayot.length);
+      mishnayot.push(u);
+      mishnahPerek.push(perek);
+      mishnahNumber.push(n);
+    }
+  }
+  if (mishnayot.length === 0) {
+    return { title: input.title, layoutType: 'custom_layout', pages: [], totalPages: 0, geometry, designSettings, links: input.links } as BookTypesetDocument;
+  }
+  const mishnahIdx = new Map(mishnayot.map((m, i) => [m.id, i]));
+
+  // ── the commentaries: one band per file, anchored to a mishnah ──────
+  const linkSource = new Map<string, string>();
+  for (const l of input.links ?? []) linkSource.set(l.commentaryUnitId, l.sourceUnitId);
+  interface Comment { unit: ContentUnit; fileKey: string; perek?: number; mishnah?: number; absorbed?: string[] }
+  const comments: Comment[] = [];
+  const fileTitle = new Map<string, string>();
+  const fileByline = new Map<string, string>();
+  const trailingAbsorbed: string[] = [];
+  const structured = new Set<string>();
+  {
+    const state = new Map<string, { perek?: number; mishnah?: number; absorbed?: string[] }>();
+    for (const u of units) {
+      const text = u.rawText?.trim();
+      if (!text || u.role === 'main_source') continue;
+      // a commentary in the Mishnah's own file (interleaved): its comments
+      // only — the Mishnah file's headings are the Mishnah's
+      if (isMainFile(u) && !COMMENT_ROLES.has(u.role)) continue;
+      const fk = u.importFileIndex !== undefined ? `file:${u.importFileIndex}` : `role:${u.role}`;
+      const st = state.get(fk) ?? {};
+      state.set(fk, st);
+      const p = structureNumber(text, 'פרק');
+      const m = structureNumber(text, 'משנה');
+      const short = text.split(/\s+/).length <= 4;
+      const absorb = () => (st.absorbed = [...(st.absorbed ?? []), u.id]);
+      if (short && p !== null && (HEADING_ROLES.has(u.role) || text.length <= 12)) {
+        st.perek = p;
+        st.mishnah = undefined;
+        structured.add(fk);
+        absorb();
+        continue;
+      }
+      if (short && m !== null && (HEADING_ROLES.has(u.role) || text.length <= 12)) {
+        st.mishnah = m;
+        structured.add(fk);
+        absorb();
+        continue;
+      }
+      if (HEADING_ROLES.has(u.role)) {
+        if (!fileTitle.has(fk)) fileTitle.set(fk, text.replace(NIKUD, '').replace(/\s+על\s+.*$/, '').replace(/"/g, '״').trim());
+        absorb();
+        continue;
+      }
+      if (!COMMENT_ROLES.has(u.role)) continue;
+      // the author line before the first perek: the band's byline
+      if (!isMainFile(u) && st.perek === undefined && st.mishnah === undefined && text.split(/\s+/).length <= 8 && !fileByline.has(fk) && !/[.:]\s*$/.test(text)) {
+        fileByline.set(fk, text);
+        absorb();
+        continue;
+      }
+      comments.push({ unit: u, fileKey: fk, perek: st.perek, mishnah: st.mishnah, absorbed: st.absorbed });
+      st.absorbed = undefined;
+    }
+    // structure lines after a file's last comment
+    for (const st of state.values()) if (st.absorbed?.length) trailingAbsorbed.push(...st.absorbed);
+  }
+  const absorbedOfComment = new Map(comments.filter(c => c.absorbed?.length).map(c => [c.unit.id, c.absorbed!]));
+  const docOrderMishnah = new Map<string, number>();
+  {
+    let last = 0;
+    for (const u of units) {
+      if (u.role === 'main_source' && mishnahIdx.has(u.id)) last = mishnahIdx.get(u.id)!;
+      else docOrderMishnah.set(u.id, last);
+    }
+  }
+  const perFile = new Map<string, number>();
+  for (const c of comments) perFile.set(c.fileKey, (perFile.get(c.fileKey) ?? 0) + 1);
+  const seenInFile = new Map<string, number>();
+  let lastAnchor = new Map<string, number>();
+  const anchorOf = (c: Comment): number => {
+    const j = seenInFile.get(c.fileKey) ?? 0;
+    seenInFile.set(c.fileKey, j + 1);
+    const prev = lastAnchor.get(c.fileKey) ?? 0;
+    let a: number | undefined;
+    if (c.perek !== undefined) {
+      a = indexOfKey.get(`${c.perek}|${c.mishnah ?? 1}`);
+      // a mishnah number the Mishnah lacks: the perek's last mishnah so far
+      if (a === undefined) {
+        for (let k = mishnayot.length - 1; k >= 0; k--) if (mishnahPerek[k] === c.perek && (c.mishnah === undefined || mishnahNumber[k] <= c.mishnah)) { a = k; break; }
+      }
+    }
+    if (a === undefined) {
+      const src = linkSource.get(c.unit.id) ?? c.unit.linkedSourceId;
+      if (src && mishnahIdx.has(src)) a = mishnahIdx.get(src)!;
+    }
+    if (a === undefined) {
+      const separate = c.unit.importFileIndex !== undefined && c.unit.importFileIndex !== mainFile;
+      a = separate && !structured.has(c.fileKey)
+        ? Math.min(mishnayot.length - 1, Math.floor((j * mishnayot.length) / (perFile.get(c.fileKey) ?? 1)))
+        : docOrderMishnah.get(c.unit.id) ?? 0;
+    }
+    // comments never go back in their own file
+    a = Math.max(a, structured.has(c.fileKey) ? 0 : prev);
+    lastAnchor.set(c.fileKey, a);
+    return a;
+  };
+  lastAnchor = new Map();
+
+  const bands: Band[] = [];
+  const bandByKey = new Map<string, Band>();
+  comments.forEach((c, i) => {
+    let band = bandByKey.get(c.fileKey);
+    if (!band) {
+      const role = c.unit.role === 'dibbur_hamatchil' ? 'primary_comment' : c.unit.role;
+      band = {
+        key: c.fileKey,
+        title: fileTitle.get(c.fileKey) ?? (role === 'footnote' ? 'הערות' : 'מפרשים'),
+        byline: fileByline.get(c.fileKey),
+        wide: false,
+        role,
+        order: i,
+        fontFamily: '',
+        sizePt: 0,
+        leadingPt: 0,
+        byMishnah: new Map(),
+      };
+      bandByKey.set(c.fileKey, band);
+      bands.push(band);
+    }
+    const k = anchorOf(c);
+    band.byMishnah.set(k, [...(band.byMishnah.get(k) ?? []), c.unit]);
+  });
+  bands.sort((a, b) => (ROLE_ORDER[a.role] ?? 3) - (ROLE_ORDER[b.role] ?? 3) || a.order - b.order);
+  bands.forEach((b, i) => {
+    b.wide = i === 0 && b.role !== 'footnote';
+    const roleStyle = styleOf(b.role);
+    const ratio = b.role === 'footnote' ? MISHNAH_FIT.footToMain : b.wide ? MISHNAH_FIT.leadToMain : MISHNAH_FIT.bandToMain;
+    b.sizePt = roleStyle?.character?.fontSizePt ?? r1(mainSize * ratio);
+    b.fontFamily = roleStyle?.character?.fontFamily || (b.wide ? 'Noto Rashi Hebrew' : 'Frank Ruhl Libre');
+    b.leadingPt = leading(b.role, b.sizePt, MISHNAH_FIT.commentaryLineSpacing);
+  });
+
+  // ── typesetting helpers ────────────────────────────────────────────
+  const engines = new Map<string, TypesetterEngine>();
+  const engine = (size: number, family: string): TypesetterEngine => {
+    const k = `${family}|${size}`;
+    let e = engines.get(k);
+    if (!e) {
+      e = new TypesetterEngine(size, rulesConfig, undefined);
+      e.getShaper().setFontFamily(family);
+      engines.set(k, e);
+    }
+    return e;
+  };
+  const shapeText = (id: string, text: string, size: number, family: string, role: ContentUnit['role'] = 'heading') =>
+    engine(size, family).shapeContentUnit({ id, role, rawText: text, styleName: '', order: 0, hierarchyLevel: 0 } as ContentUnit);
+  const shape = (u: ContentUnit, size: number, family: string): ShapedWord[] => {
+    let src = u;
+    // a dibbur hamatchil (up to the first period) is bold when the
+    // importer did not mark it (Tosafot Yom Tov comes as plain text)
+    if (u.role !== 'main_source' && !u.dibburHamatchil && !u.textRuns?.some(r => r.isBold)) {
+      const m = /^([^.:–—]{2,60}?)[.:–—]\s/.exec(u.rawText);
+      if (m) src = { ...src, dibburHamatchil: m[1] };
+    }
+    return engine(size, family).shapeContentUnit(src);
+  };
+  const setLines = (words: ShapedWord[], width: number, size: number, family: string, role: ContentUnit['role'], unitId: string, leadPt: number) =>
+    engine(size, family)
+      .typesetShapedWords(words, width, role, unitId, leadPt, true)
+      .map(l => ({ ...l, unitBoundaryAfter: false, fontSizePt: size, fontFamily: family, role }));
+  const textLine = (text: string, size: number, family: string, width: number, id: string): TypesetLine | undefined =>
+    setLines(shapeText(id, text, size, family), width, size, family, 'heading', id, lh(size))[0];
+
+  const gap = MISHNAH_FIT.columnGapPt;
+  const halfW = (contentW - gap) / 2;
+  const bandWidth = (b: Band) => (b.wide ? contentW : halfW);
+  const titleSize = (b: Band) => r1(b.sizePt * MISHNAH_FIT.bandTitleToBand);
+
+  const mainCache = new Map<number, TypesetLine[]>();
+  const mainLines = (k: number): TypesetLine[] => {
+    let l = mainCache.get(k);
+    if (!l) {
+      const ws = shape(mishnayot[k], mainSize, mainFont);
+      l = setLines(ws, contentW, mainSize, mainFont, 'main_source', mishnayot[k].id, mainLead);
+      mainCache.set(k, l);
+    }
+    return l;
+  };
+  /** A band's fresh lines for mishnayot [from, to): each mishnah's comments open with its letter. */
+  const bandCache = new Map<string, TypesetLine[]>();
+  const freshBandLines = (b: Band, from: number, to: number): TypesetLine[] => {
+    const ck = `${b.key}|${from}|${to}`;
+    const hit = bandCache.get(ck);
+    if (hit) return hit;
+    const words: ShapedWord[] = [];
+    let firstId = '';
+    for (let k = from; k < to; k++) {
+      const us = b.byMishnah.get(k);
+      if (!us?.length) continue;
+      if (!firstId) firstId = us[0].id;
+      const marker = `(${hebrewNumeralBare(mishnahNumber[k])})`;
+      words.push(...shapeText(`mishnah-mark-${b.key}-${k}`, marker, b.sizePt, b.fontFamily, us[0].role).map(w => ({ ...w, isBold: true, fontWeight: 800, unitId: us[0].id, isParagraphEnd: false })));
+      for (const u of us) words.push(...shape(u, b.sizePt, b.fontFamily).map(w => ({ ...w, isParagraphEnd: false })));
+      // a new mishnah's comments start a new paragraph
+      if (words.length) words[words.length - 1] = { ...words[words.length - 1], isParagraphEnd: true };
+    }
+    const out = words.length ? setLines(words, bandWidth(b), b.sizePt, b.fontFamily, b.role, firstId, b.leadingPt) : [];
+    bandCache.set(ck, out);
+    return out;
+  };
+  const headBlockH = (k: number) => {
+    const hs = before.get(k);
+    if (!hs) return 0;
+    let h = 0;
+    for (const x of hs) h += x.kind === 'masechet' ? lh(masechetSize) + 4 : lh(perekSize) + 2;
+    return h + 3;
+  };
+
+  // ── measuring a page ───────────────────────────────────────────────
+  const carry = new Map<string, TypesetLine[]>();
+  let mainCarry: TypesetLine[] = [];
+  const bylineShown = new Set<string>();
+  interface Measured {
+    mainH: number;
+    mainPitch: number;
+    bandLines: Map<string, TypesetLine[]>;
+    bandPitch: Map<string, number>;
+    height: number;
+    /** height with each band cut to 3 rows (a band may go on overleaf) */
+    minHeight: number;
+  }
+  const bandHead = (b: Band) => MISHNAH_FIT.bandGapPt + lh(titleSize(b)) + (b.byline && !bylineShown.has(b.key) ? lh(b.sizePt) : 0);
+  const measure = (from: number, to: number): Measured => {
+    const all: TypesetLine[] = [...mainCarry];
+    let headH = 0;
+    for (let k = from; k < to; k++) {
+      headH += headBlockH(k);
+      all.push(...mainLines(k));
+    }
+    const mainPitch = Math.max(mainLead, all.length ? requiredPitch(all) : 0);
+    const mainH = headH + all.length * mainPitch;
+    let height = mainH;
+    let minHeight = mainH;
+    const bandLines = new Map<string, TypesetLine[]>();
+    const bandPitch = new Map<string, number>();
+    for (const b of bands) {
+      const lines = [...(carry.get(b.key) ?? []), ...freshBandLines(b, from, to)];
+      if (!lines.length) continue;
+      const pitch = Math.max(b.leadingPt, requiredPitch(lines));
+      bandLines.set(b.key, lines);
+      bandPitch.set(b.key, pitch);
+      const rows = b.wide ? lines.length : Math.ceil(lines.length / 2);
+      height += bandHead(b) + rows * pitch;
+      minHeight += bandHead(b) + Math.min(rows, 3) * pitch;
+    }
+    return { mainH, mainPitch, bandLines, bandPitch, height, minHeight };
+  };
+
+  // ── paginate ───────────────────────────────────────────────────────
+  const pages: PageTypesetResult[] = [];
+  let cursor = 0;
+  let runningPerek = mishnahPerek[0];
+  const pendingCarry = () => mainCarry.length > 0 || [...carry.values()].some(l => l.length);
+  for (let p = 0; (cursor < mishnayot.length || pendingCarry()) && p < 5000; p++) {
+    let to = cursor;
+    let best = measure(cursor, cursor);
+    // what goes on from the last page fills this one: commentary only
+    const carryOnly = best.height > contentH * 0.85 && pendingCarry();
+    if (cursor < mishnayot.length && !carryOnly) {
+      to = cursor + 1;
+      best = measure(cursor, to);
+      while (to < mishnayot.length) {
+        const next = measure(cursor, to + 1);
+        // the whole run fits, or the page is still under three quarters
+        // full and the next mishnah with the start of its comments fits
+        const fits = next.height <= contentH || (best.height < contentH * 0.75 && next.minHeight <= contentH);
+        if (!fits) break;
+        best = next;
+        to++;
+        if (next.height > contentH) break;
+      }
+    }
+
+    const sourceLines: TypesetLine[] = [];
+    const rashiLines: TypesetLine[] = [];
+    const tosafotLines: TypesetLine[] = [];
+    const footnoteLines: TypesetLine[] = [];
+    const extra: TypesetLine[] = [];
+    const place = (l: TypesetLine, x: [number, number], y: number, size: number, pitch: number) => {
+      const asc = size * 0.8;
+      const out: TypesetLine = { ...l, words: l.words.map(w => ({ ...w })) };
+      out.xLeft = x[0];
+      out.xRight = x[1];
+      out.targetWidth = Math.min(l.targetWidth || x[1] - x[0], x[1] - x[0]);
+      out.yTop = y + Math.max(0, (pitch - size * 1.25) / 2);
+      out.yBaseline = out.yTop + asc;
+      out.yBottom = out.yTop + size * 1.04;
+      out.ascent = asc;
+      out.descent = size * 0.24;
+      out.height = pitch;
+      return out;
+    };
+    const centered = (into: TypesetLine[], l: TypesetLine | undefined, x: [number, number], y: number, size: number, weight: number, role: ContentUnit['role'], unitId?: string) => {
+      if (!l) return;
+      into.push({ ...place(l, x, y, size, lh(size)), alignment: 'center', paragraphAlignment: 'center', isJustified: false, extraSpacePerWord: 0, fontWeight: weight, role, ...(unitId ? { unitId, words: l.words.map(w => ({ ...w, unitId, role })) } : {}) });
+    };
+
+    // the Mishnah, with the masechet title / perek where they open
+    let y = 0;
+    const full: [number, number] = [0, contentW];
+    for (const l of mainCarry) {
+      sourceLines.push(place(l, full, y, mainSize, best.mainPitch));
+      y += best.mainPitch;
+    }
+    mainCarry = [];
+    // the head names the perek of the page's first mishnah; a page that
+    // carries commentary only, the perek of the mishnah it goes on with
+    runningPerek = to > cursor ? mishnahPerek[cursor] : mishnahPerek[Math.max(0, cursor - 1)];
+    for (let k = cursor; k < to; k++) {
+      for (const h of before.get(k) ?? []) {
+        const size = h.kind === 'masechet' ? masechetSize : perekSize;
+        centered(sourceLines, textLine(h.text, size, mainFont, contentW, `mishnah-head-${h.unitId}`), full, y, size, 800, h.kind === 'perek' ? 'chapter' : 'heading', h.unitId);
+        y += lh(size) + (h.kind === 'masechet' ? 4 : 2);
+      }
+      if (before.has(k)) y += 3;
+      const ls = mainLines(k);
+      for (let i = 0; i < ls.length; i++) {
+        if (y + best.mainPitch > contentH + 0.5 && sourceLines.length > 0) {
+          mainCarry = ls.slice(i);
+          break;
+        }
+        sourceLines.push(place(ls[i], full, y, mainSize, best.mainPitch));
+        y += best.mainPitch;
+      }
+    }
+
+    // the commentaries, band under band
+    carry.clear();
+    for (const b of bands) {
+      const lines = best.bandLines.get(b.key);
+      if (!lines?.length) continue;
+      const pitch = best.bandPitch.get(b.key) ?? b.leadingPt;
+      const head = bandHead(b);
+      const into = b.role === 'footnote' ? footnoteLines : b.wide || b.role === 'primary_comment' ? rashiLines : tosafotLines;
+      if (y + head + pitch > contentH + 0.5) {
+        carry.set(b.key, lines);
+        continue;
+      }
+      y += MISHNAH_FIT.bandGapPt;
+      centered(extra, textLine(b.title, titleSize(b), mainFont, contentW, `band-title-${b.key}`), full, y, titleSize(b), 700, 'heading');
+      y += lh(titleSize(b));
+      if (b.byline && !bylineShown.has(b.key)) {
+        centered(extra, textLine(b.byline, b.sizePt, b.fontFamily, contentW, `band-byline-${b.key}`), full, y, b.sizePt, 400, 'subtitle');
+        y += lh(b.sizePt);
+        bylineShown.add(b.key);
+      }
+      const rowsFit = Math.max(0, Math.floor((contentH - y + 0.5) / pitch));
+      if (b.wide) {
+        const take = Math.min(rowsFit, lines.length);
+        lines.slice(0, take).forEach((l, i) => into.push(place(l, full, y + i * pitch, b.sizePt, pitch)));
+        y += take * pitch;
+        if (take < lines.length) carry.set(b.key, lines.slice(take));
+      } else {
+        const rows = Math.min(rowsFit, Math.ceil(lines.length / 2));
+        const take = Math.min(lines.length, rows * 2);
+        const right = lines.slice(0, Math.min(rows, take));
+        const left = lines.slice(right.length, take);
+        right.forEach((l, i) => into.push(place(l, [contentW - halfW, contentW], y + i * pitch, b.sizePt, pitch)));
+        left.forEach((l, i) => into.push(place(l, [0, halfW], y + i * pitch, b.sizePt, pitch)));
+        y += rows * pitch;
+        if (take < lines.length) carry.set(b.key, lines.slice(take));
+      }
+    }
+
+    const all = [...sourceLines, ...rashiLines, ...tosafotLines, ...footnoteLines, ...extra];
+    all.forEach((l, i) => (l.lineIndex = i));
+    // the structure lines this page stands for (a commentary file's title,
+    // author line and perek / mishnah headings; a repeated masechet title)
+    const absorbedUnitIds: string[] = [];
+    for (let k = cursor; k < to; k++) absorbedUnitIds.push(...(absorbedBefore.get(k) ?? []));
+    for (const l of [...rashiLines, ...tosafotLines, ...footnoteLines]) {
+      for (const w of l.words) {
+        const a = w.unitId ? absorbedOfComment.get(w.unitId) : undefined;
+        if (a) {
+          absorbedUnitIds.push(...a);
+          absorbedOfComment.delete(w.unitId!);
+        }
+      }
+    }
+    if (all.length === 0) break; // nothing could be placed: never loop
+    pages.push({
+      pageIndex: p,
+      pageNumber: p + 1,
+      pageNumberHebrew: '',
+      headerTitle: input.title,
+      layoutType: 'custom_layout',
+      geometry: { ...geometry },
+      sourceLines,
+      rashiLines,
+      tosafotLines,
+      footnoteLines,
+      marginLines: extra,
+      knee: emptyKnee(contentW, contentH),
+      designSettings,
+      runningChapter: perekName.get(runningPerek) ?? (runningPerek > 0 ? `פרק ${hebrewNumeralBare(runningPerek)}` : undefined),
+      mishnahPage: true,
+      ...(absorbedUnitIds.length ? { absorbedUnitIds } : {}),
+    } as PageTypesetResult);
+    cursor = to;
+  }
+  if (pages.length) {
+    const last = pages[pages.length - 1];
+    const rest = [...trailingAbsorbed, ...[...absorbedOfComment.values()].flat()];
+    if (rest.length) last.absorbedUnitIds = [...(last.absorbedUnitIds ?? []), ...rest];
+  }
+  return {
+    title: input.title,
+    layoutType: 'custom_layout',
+    pages,
+    totalPages: pages.length,
+    geometry,
+    designSettings,
+    links: input.links,
+  } as BookTypesetDocument;
+}
+
+/**
+ * Whether a custom-layout book is laid out as a Mishnah page: the
+ * 'mishnah-classic' template (or a Mishnah book with no template), no
+ * per-page box overrides, and Mishnah text with its commentaries.
+ */
+export function usesMishnahPage(designSettings: ProfessionalDesignSettings | undefined, units: ContentUnit[]): boolean {
+  const pl = designSettings?.pageLayout;
+  const cl = pl?.customLayout;
+  if (!cl) return false;
+  if (cl.pageOverrides && Object.values(cl.pageOverrides).some(v => Array.isArray(v) && v.length > 0)) return false;
+  const template = cl.activeTemplateId;
+  const mishnahTemplate = template === 'mishnah-classic' || (!template && pl?.seferType === 'mishnah');
+  return mishnahTemplate && looksLikeMishnahBook(units);
+}

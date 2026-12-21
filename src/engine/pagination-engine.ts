@@ -101,6 +101,7 @@ import {
 } from './vilna-marginalia';
 import { paginateMikraotGedolot, chumashHeaderParts } from './mikraot-gedolot';
 import { looksLikeShulchanAruch, paginateShulchanAruch } from './shulchan-aruch';
+import { paginateMishnah, usesMishnahPage } from './mishnah-page';
 import { paginateProseColumns } from './prose-columns';
 import { derivePerakim, headBaselineAboveRule, headRuleGapPt, layoutCatchword, layoutHeaderParts, layoutSplitTitleHeader, layoutVilnaHeader, resolveMasechetName, type PerekInfo } from './vilna-header';
 
@@ -643,6 +644,15 @@ export class PaginationEngine {
         // next folio. Per-page overrides from
         // `designSettings.pageLayout.customLayout.pageOverrides` apply
         // to their own page only.
+        // v0.10.75 — the Mishnah template: a real Mishnah page (each
+        // page's commentaries are those of its mishnayot), not boxes that
+        // pour every commentary one after the other.
+        if (usesMishnahPage(designSettings, units)) {
+          doc = this.withPageLocks(input, units, us =>
+            paginateMishnah({ title, units: us, links: effectiveRavLinks, geometry, designSettings, rulesConfig })
+          );
+          break;
+        }
         doc = this.paginateCustomLayout(
           title,
           units,

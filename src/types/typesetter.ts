@@ -912,6 +912,10 @@ export interface PageTypesetResult {
   runningChapter?: string;
   /** v0.10.67 — laid out by the Shulchan Aruch page engine (shulchan-aruch.ts). */
   halachaPage?: boolean;
+  /** v0.10.75 — a Mishnah page (Mishnah, then its commentaries in bands). */
+  mishnahPage?: boolean;
+  /** v0.10.75 — structure units the page stands for without setting their text (a commentary file's own title and perek / mishnah headings); overset counts them as shown. */
+  absorbedUnitIds?: string[];
   /** Layout training T12 — a Mikraot Gedolot introduction page (commentary הקדמה, no pesukim). */
   chumashIntro?: boolean;
   /** Talmud: the amud this page sets ("ב.", "ב:"), from the import's דף headings — one amud per page. */

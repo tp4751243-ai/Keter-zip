@@ -97,6 +97,8 @@ jobs:
         run: npx tsx scripts/training/shulchan-aruch-test.ts
       - name: One-column sefer rules (Ateret Tzvi reference)
         run: npx tsx scripts/training/one-column-sefer-test.ts
+      - name: Mishnah page test
+        run: npx tsx scripts/training/mishnah-page-test.ts
       - name: Every template on one sample book (no lost words, no overlap, full pages)
         run: npx tsx scripts/training/template-survey-test.ts
       - name: Mikraot Gedolot page rules (Devarim 1–2)
