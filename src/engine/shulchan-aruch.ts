@@ -57,6 +57,7 @@ import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
 import { requiredPitch } from './ink-clearance';
 import { centerShortLastLine, evenLineCount } from './column-balance';
 import { fillByRebalancing } from './line-fill';
+import { reportLayoutProgress } from './layout-progress';
 
 /** Proportions measured from the reference pages (line pitch ratios). */
 export const SA_FIT = {
@@ -511,7 +512,9 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     const cMargW = marginBand ? Math.round(contentW * 0.13) : 0;
     const cMainW = marginBand ? contentW - cMargW - gap : contentW;
     const hW = (cMainW - gap) / 2;
-    const footHalf = (contentW - gap) / 2;
+    // v0.10.81 — the foot bands (Biur HaGra …) span the main block only,
+    // as wide as the text above them; Be'er HaGolah keeps its column
+    const footHalf = (cMainW - gap) / 2;
     const SHARES = [0.44, 0.5, 0.56, 0.62];
     const remaSize = mainSize;
     const titleOf = (b: Band) => r1(b.sizePt + 1.5);
@@ -640,6 +643,12 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       let sW = (cMainW - Math.round(cMainW * share) - 2 * gap) / 2;
       if (present[0] && present[1]) cW = Math.round(cMainW * share);
       else if (present[0] || present[1]) cW = cMainW - sW - gap;
+      // a se'if that went on over the page keeps its column width
+      const carryW = mainCarry.length ? mainCarry[0].targetWidth : 0;
+      if (carryW > 0 && (present[0] || present[1])) {
+        cW = carryW;
+        sW = present[0] && present[1] ? (cMainW - carryW - 2 * gap) / 2 : cMainW - carryW - gap;
+      }
       if (!hasMain) sW = 0;
       // the Mechaber's column
       let mainH = 0;
@@ -726,6 +735,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     while ((cursor < seifim.length || carryLeft()) && guard++ < 20000) {
       pageNo = cpages.length;
       linesCache.clear();
+      reportLayoutProgress(cursor / Math.max(1, seifim.length));
       const base = SHARES[0];
       let best: Plan;
       const carryOnly = measure(cursor, cursor, base);
@@ -736,7 +746,10 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
         let to = cursor + 1;
         while (to < seifim.length) {
           const next = measure(cursor, to + 1, base);
-          if (next.height <= contentH || (best.height < contentH * 0.75 && next.minHeight <= contentH)) {
+          // v0.10.81 — a page under three quarters full takes the next
+          // se'if even when it is too long for the page: its text goes on
+          // over the page (a page was left half empty before a long se'if)
+          if (next.height <= contentH || best.height < contentH * 0.75) {
             best = next;
             to++;
             if (next.height > contentH) break;
@@ -744,12 +757,18 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
         }
         // the widest middle column that still fits, with the least blank
         // space beside it
-        if (best.present[0] || best.present[1]) {
+        if ((best.present[0] || best.present[1]) && !mainCarry.length) {
           for (const sh of SHARES.slice(1)) {
             const m = measure(cursor, best.to, sh);
             const fits = m.height <= Math.max(contentH, best.height) + 0.5;
             if (fits && m.blank < best.blank - 4) best = m;
           }
+        }
+        // a wider middle column can leave the page short again: take more
+        while (best.height < contentH * 0.75 && best.to < seifim.length) {
+          const next = measure(cursor, best.to + 1, best.share);
+          best = next;
+          if (next.height > contentH) break;
         }
       }
       probe = false;
@@ -864,10 +883,9 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
         if (used < sp.words.length) sideCarry.set(sp.band.key, sp.words.slice(used));
       });
 
-      // the foot bands, full page width, two level columns
+      // the foot bands, as wide as the main block, two level columns
       footCarry.clear();
       let yf = bodyBottom;
-      const footTop = yf;
       for (const f of best.foot) {
         const tl = lh(titleOf(f.band));
         if (yf + SA_FIT.bandGapPt + tl + f.pitch > contentH + 0.5) {
@@ -875,15 +893,15 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
           continue;
         }
         yf += SA_FIT.bandGapPt;
-        centered(textLine(f.band.title, titleOf(f.band), mainFont, contentW, `band-title-${f.band.key}`), [0, contentW], yf, titleOf(f.band));
+        centered(textLine(f.band.title, titleOf(f.band), mainFont, cMainW, `band-title-${f.band.key}`), mx, yf, titleOf(f.band));
         yf += tl;
         const rowsFit = Math.max(0, Math.floor((contentH - yf + 0.5) / f.pitch));
         const rows = Math.min(rowsFit, Math.ceil(f.lines.length / 2));
         const take = Math.min(f.lines.length, rows * 2);
         const right = f.lines.slice(0, Math.min(rows, take));
         const left = f.lines.slice(right.length, take);
-        right.forEach((l, j) => extra.push(place(l, [contentW - footHalf, contentW], yf + j * f.pitch, f.band.sizePt, f.pitch)));
-        left.forEach((l, j) => extra.push(place(l, [0, footHalf], yf + j * f.pitch, f.band.sizePt, f.pitch)));
+        right.forEach((l, j) => extra.push(place(l, [mx[1] - footHalf, mx[1]], yf + j * f.pitch, f.band.sizePt, f.pitch)));
+        left.forEach((l, j) => extra.push(place(l, [mx[0], mx[0] + footHalf], yf + j * f.pitch, f.band.sizePt, f.pitch)));
         yf += rows * f.pitch;
         if (take < f.lines.length) footCarry.set(f.band.key, f.lines.slice(take));
       }
@@ -899,7 +917,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
           let ym2 = top;
           centered(textLine(marginBand.title, titleOf(marginBand), mainFont, cMargW, 'marg-title'), margX, ym2, titleOf(marginBand));
           ym2 += lh(titleOf(marginBand));
-          const limit = Math.max(footTop, ym2 + 3 * mp);
+          const limit = contentH;
           let i = 0;
           for (; i < lines.length && ym2 + mp <= limit + 0.5; i++) {
             extra.push(place(lines[i], margX, ym2, ms, mp));
@@ -1053,6 +1071,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
   let cursor = 0;
   let p = 0;
   while ((cursor < seifim.length || [...carry.values()].some(l => l.length)) && p < 5000) {
+    reportLayoutProgress(cursor / Math.max(1, seifim.length));
     let best: Measured;
     let bestTo = cursor;
     if (cursor < seifim.length) {

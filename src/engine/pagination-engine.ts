@@ -797,6 +797,12 @@ export class PaginationEngine {
     doc.tosafotFontFamily = effectiveTosafotFontFamily;
     doc.designSettings = designSettings;
 
+    // v0.10.81 — the per-page rules only read the units that carry an
+    // ornament; the id check is book-wide (done once below). Handing every
+    // page the whole book cost pages × units (20 s on a Shulchan Aruch).
+    const idsSeen = new Set<string>();
+    const idsOk = units.every(u => !!u.id && !idsSeen.has(u.id) && (idsSeen.add(u.id), true));
+    const pageUnits = idsOk ? units.filter(u => Boolean(u.ornamentId)) : units;
     let totalScoreSum = 0;
     for (let pIdx = 0; pIdx < doc.pages.length; pIdx++) {
       const page = doc.pages[pIdx];
@@ -811,7 +817,7 @@ export class PaginationEngine {
         currentPage: page,
         previousPage: pIdx > 0 ? doc.pages[pIdx - 1] : undefined,
         nextPage: pIdx + 1 < doc.pages.length ? doc.pages[pIdx + 1] : undefined,
-        units,
+        units: pageUnits,
         links: doc.links ?? input.links ?? [],
         occupiedRegions: page.occupiedRegions,
         geometry: page.geometry,

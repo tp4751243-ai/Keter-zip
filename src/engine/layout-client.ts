@@ -120,12 +120,16 @@ function joinShares(docs: BookTypesetDocument[]): BookTypesetDocument {
 type WorkerTiming = Omit<LayoutTiming, 'totalMs' | 'workers'>;
 
 /** Send one message and wait for the worker's answer to it. */
-function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number): Promise<{ doc: BookTypesetDocument; timing?: WorkerTiming }> {
+function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, onFraction?: (fraction: number) => void): Promise<{ doc: BookTypesetDocument; timing?: WorkerTiming }> {
   const flow = !msg.amudSubset;
   return new Promise((resolve, reject) => {
     const onMsg = (e: MessageEvent) => {
       const m = e.data;
       if (m?.id !== id || m?.chunk !== msg.chunk) return;
+      if (m.type === 'progress') {
+        onFraction?.(m.fraction as number);
+        return;
+      }
       pw.w.removeEventListener('message', onMsg);
       pw.busy = false;
       if (m.type !== 'done') {
@@ -158,12 +162,14 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number): 
 /**
  * Lay the book out in the background. `onProgress` receives the pages laid
  * out so far (in order) while a Talmud book is still being laid out.
+ * `onFraction` receives how far a long flowing book has got (0–1).
  * Rejects with 'superseded' when a newer request arrives, or when no
  * worker can run.
  */
 export async function layoutInBackground(
   input: PaginationInput,
-  onProgress?: (partial: BookTypesetDocument) => void
+  onProgress?: (partial: BookTypesetDocument) => void,
+  onFraction?: (fraction: number) => void
 ): Promise<{ doc: BookTypesetDocument; ms: number; timing: LayoutTiming }> {
   const id = ++nextId;
   const t0 = performance.now();
@@ -185,7 +191,9 @@ export async function layoutInBackground(
   }
 
   if (!amudim) {
-    const { doc, timing } = await runOnWorker(workers[0], { type: 'layout', id, chunk: 0 }, id);
+    const { doc, timing } = await runOnWorker(workers[0], { type: 'layout', id, chunk: 0 }, id, f => {
+      if (id === nextId) onFraction?.(f);
+    });
     if (id !== nextId) throw new Error('superseded');
     const ms = Math.round(performance.now() - t0);
     return {

@@ -283,7 +283,10 @@ if (out) {
   check('a siman\'s topic line ("ובו סעיף אחד") is its subtitle, not a se\'if', cp.every(p => !(p.sourceLines ?? []).some(l => l.role === 'main_source' && l.unitId === topic.id)) && cp.some(p => allLines(p).some(l => textOf(l).startsWith('כוונת הברכות'))));
   check('the book title and byline open page 1, not as se\'ifim', mainLines.every(l => !textOf(l).includes('קארו')) && allLines(p1).some(l => textOf(l).includes('קארו')));
   const gra = allLines(p1).find(l => l.role === 'heading' && textOf(l).includes('הגר'));
-  check('the Gra runs across the foot', !!gra && gra.yTop > Math.max(...mainLines.map(l => l.yBottom)) && gra.xRight - gra.xLeft > cW * 0.9);
+  // v0.10.81 — the Gra spans the main block only (as wide as the Taz,
+  // Mechaber and Magen Avraham above it), never under Be'er HaGolah
+  const graBody = allLines(p1).filter(l => l.role !== 'heading' && l.yTop > (gra?.yTop ?? Infinity));
+  check('the Gra runs across the foot of the main block, not under Be\'er HaGolah', !!gra && !!bh && !!ma && !!taz && gra.yTop > Math.max(...mainLines.map(l => l.yBottom)) && graBody.length > 0 && graBody.every(l => l.xLeft >= bh.xRight - 0.5) && Math.min(...graBody.map(l => l.xLeft)) <= ma.xLeft + 2 && Math.max(...graBody.map(l => l.xRight)) >= taz.xRight - 2, gra && bh ? `${Math.min(...graBody.map(l => l.xLeft))}..${Math.max(...graBody.map(l => l.xRight))} margin ..${bh.xRight}` : 'missing');
   // every se'if once, in order — the one tagged as a comment too
   const want = seifIds.flat();
   const got: string[] = [];

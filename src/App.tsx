@@ -1304,6 +1304,8 @@ export default function App() {
   }, [syncBody]);
   const [asyncBody, setAsyncBody] = useState<BookTypesetDocument | null>(null);
   const [layoutPending, setLayoutPending] = useState(false);
+  // v0.10.81 — how far a long layout has got (null: not known)
+  const [layoutFraction, setLayoutFraction] = useState<number | null>(null);
   useEffect(() => {
     if (!useBackgroundLayout) {
       setLayoutPending(false);
@@ -1311,6 +1313,7 @@ export default function App() {
     }
     let cancelled = false;
     setLayoutPending(true);
+    setLayoutFraction(null);
     // a short pause lets fast edits settle into one layout
     const timer = setTimeout(() => {
       layoutInBackground(layoutInput, partial => {
@@ -1324,6 +1327,8 @@ export default function App() {
           const pages = [...partial.pages, ...rest.filter(p => p.amudKey)].map((p, i) => ({ ...p, pageIndex: i }));
           return { ...partial, pages, totalPages: pages.length };
         });
+      }, f => {
+        if (!cancelled) setLayoutFraction(f);
       })
         .then(({ doc, timing }) => {
           if (cancelled) return;
@@ -4443,6 +4448,7 @@ export default function App() {
         >
           <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
           {asyncBody ? t('מעדכן את העימוד…') : t('מעמד את הספר…')}
+          {layoutFraction !== null && <span dir="ltr" data-testid="layout-progress">{Math.round(layoutFraction * 100)}%</span>}
         </div>
       )}
       {/* Hidden input fallback for loading .keter / .keter.json project files */}

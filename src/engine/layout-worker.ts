@@ -36,6 +36,7 @@ import { HarfBuzzShaperEngine } from './harfbuzz-emulator';
 import { clearInkCache } from './ink-clearance';
 import { clearParagraphLineCache, hashString, paragraphLineCacheStats } from './typesetter-core';
 import { pageSignature } from './page-signature';
+import { setLayoutProgressSink } from './layout-progress';
 
 type InMessage =
   | { type: 'fonts'; fonts: Array<{ family: string; weight?: string; data: ArrayBuffer }> }
@@ -107,7 +108,14 @@ scope.onmessage = async (e: MessageEvent<InMessage>) => {
       const base = msg.input ?? (currentInput && currentInput.id === msg.id ? currentInput.input : null);
       if (!base) throw new Error('layout worker: no book for this request');
       paragraphLineCacheStats(true);
-      const doc = PaginationEngine.paginateDocument(msg.amudSubset ? { ...base, amudSubset: msg.amudSubset } : base);
+      // v0.10.81 — a long book tells the window how far it has got
+      setLayoutProgressSink(fraction => scope.postMessage({ type: 'progress', id: msg.id, chunk: msg.chunk, fraction }));
+      let doc;
+      try {
+        doc = PaginationEngine.paginateDocument(msg.amudSubset ? { ...base, amudSubset: msg.amudSubset } : base);
+      } finally {
+        setLayoutProgressSink(null);
+      }
       const layoutMs = Math.round(performance.now() - t0);
       const para = paragraphLineCacheStats();
       // v0.10.66 — a flowing book: send only the pages that changed since

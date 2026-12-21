@@ -143,15 +143,21 @@ export function fillByRebalancing(lines: TypesetLine[], lastIdx: number): void {
     worst[0][0] = 0;
     for (let j = 1; j <= k; j++) {
       for (let i = j; i <= m; i++) {
-        for (let h = j - 1; h < i; h++) {
+        // v0.10.81 — from the shortest line back: once the words are too
+        // many for the line, more of them never fit (linear, not quadratic)
+        const T = block[off + j - 1].targetWidth;
+        for (let h = i - 1; h >= j - 1; h--) {
+          const gaps = i - h - 1;
+          if (prefix[startWord + i] - prefix[startWord + h] + gaps * spaceW > T + Math.max(0.5, gaps * spaceW * 0.2)) break;
           if (dp[j - 1][h] === INF) continue;
           // a word marked "no break after" stays with the next one
           if (h > 0 && words[startWord + h - 1].noBreakAfter) continue;
           const s = stretch(off + j - 1, startWord + h, startWord + i);
           if (s === Infinity) continue;
-          const c = dp[j - 1][h] + Math.abs(s) ** 3;
-          const wst = Math.max(worst[j - 1][h], Math.abs(s));
-          if (c < dp[j][i]) { dp[j][i] = c; worst[j][i] = wst; from[j][i] = h; }
+          const as = s < 0 ? -s : s;
+          const c = dp[j - 1][h] + as * as * as;
+          const wst = Math.max(worst[j - 1][h], as);
+          if (c < dp[j][i] || (c === dp[j][i] && h < from[j][i])) { dp[j][i] = c; worst[j][i] = wst; from[j][i] = h; }
         }
       }
     }
