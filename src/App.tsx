@@ -2256,7 +2256,8 @@ export default function App() {
       // applySettledDefaultsOff step (header / folio / labels forced
       // OFF for wizard books only) is gone.
       const chosenRecipeId = chosen?.archetypeId
-        ? getArchetypeById(chosen.archetypeId)?.recipeId
+        // v0.10.72 — the classic one-column sefer: the trained one-column design
+        ? getArchetypeById(chosen.archetypeId)?.recipeId ?? (nextLayoutType === 'single_column' ? 'single-column' : undefined)
         : chosen?.recipeId
           // the "two balanced columns" card is the trained two-column sefer design
           ?? (nextLayoutType === 'two_column' ? twoColumnRecipeFor(undefined) : nextLayoutType === 'single_column' && !chosen?.customLayout ? 'single-column' : undefined);

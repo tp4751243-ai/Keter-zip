@@ -491,6 +491,9 @@ export function applyArchetypeToSettings(
 ): ProfessionalDesignSettings {
   const archetype = getArchetypeById(archetypeId);
   if (!archetype) return settings;
-  if (!archetype.recipeId) return settings;
+  // v0.10.72 — the classic one-column sefer has no historical recipe: it
+  // gets the trained one-column design (the same as the "Running text ·
+  // Single column" card), not the bare defaults
+  if (!archetype.recipeId) return archetype.baseLayout === 'single_column' ? applyRecipeToSettingsById('single-column', settings) : settings;
   return applyRecipeToSettingsById(archetype.recipeId, settings);
 }

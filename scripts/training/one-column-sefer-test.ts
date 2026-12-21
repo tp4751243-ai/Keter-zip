@@ -43,6 +43,7 @@ import { textBlockLeft } from '../../src/types/typesetter';
 import { buildTocFromBook } from '../../src/engine/toc-engine';
 import { applyFeatureStrings } from '../../src/engine/feature-strings';
 import { buildBackOfTitlePage } from '../../src/engine/toc-engine';
+import { applyArchetypeToSettings } from '../../src/engine/sefer-wizard';
 import { bookTocEntries, buildBookTocPages } from '../../src/engine/book-toc-pages';
 
 let fails = 0;
@@ -365,6 +366,10 @@ const up = upgradeLegacyTwoColumnSefer([], 'single_column', plainSys);
 check('an untouched one-column book opens with the one-column defaults', !!up && up.pageElements.splitTitleHeader === true && up.pageElements.headRule === 'diamond' && !!up.bookToc?.enabled && up.roleStyles.main_source.paragraph.lastLineAlignment === 'center');
 check('… on its own page size, with the reference margins', !!up && up.pageLayout.geometry.pageWidth === 680.3 && Math.abs(up.pageLayout.geometry.marginTop / 963.8 - 0.118) < 0.002, up ? `${up.pageLayout.geometry.pageWidth} × ${up.pageLayout.geometry.pageHeight}, top ${up.pageLayout.geometry.marginTop}` : 'none');
 check('… and a design the user changed is left alone', upgradeLegacyTwoColumnSefer([], 'single_column', { ...plainSys, version: 3, lastModifiedBy: 'user' }) === null);
+
+// both one-column cards on the start screen give the same trained design
+const classic = applyArchetypeToSettings('classic', DesignSettingsEngine.createDefaultSettings({ layoutType: 'single_column' }));
+check('"Classic sefer" and "Running text · Single column" give the same one-column design', classic.layout.layoutType === 'single_column' && classic.pageElements.splitTitleHeader === true && classic.pageElements.headRule === 'diamond' && !!classic.bookToc?.enabled && classic.roleStyles.main_source.paragraph.lastLineAlignment === 'center');
 
 const out = process.argv[2];
 if (out) {
