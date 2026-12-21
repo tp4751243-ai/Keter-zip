@@ -23,7 +23,7 @@ import type { BookTypesetDocument } from '../types/typesetter';
 import { splitTalmudIntoAmudim, type PaginationInput } from './pagination-engine';
 import { isTalmudFolio } from './sefer-type';
 import { KETER_EMBEDDED_FONTS, PdfNativeTextEngine } from './pdf-native-text-engine';
-import { registeredFontBinaries } from './font-library';
+import { registeredFontBinaries, registeredFontCount } from './font-library';
 import LayoutWorker from './layout-worker?worker&inline';
 
 type FontMsg = { family: string; weight?: string; data: ArrayBuffer };
@@ -96,7 +96,7 @@ function poolSize(): number {
 
 function ensurePool(size: number): PoolWorker[] {
   // a font the user added since the pool started: start fresh workers
-  const userFonts = registeredFontBinaries().length;
+  const userFonts = registeredFontCount();
   if (userFonts !== poolFontCount) {
     for (const p of pool) p.w.terminate();
     pool = [];

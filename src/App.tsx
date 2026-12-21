@@ -68,7 +68,7 @@ import { GeminiKeyModal } from './components/GeminiKeyModal';
 import { TypesettingRulesModal } from './components/TypesettingRulesModal';
 import { DesignTypesettingPanel, InspectorMainTab } from './components/DesignTypesettingPanel';
 import { BookSettingsBrowser } from './components/BookSettingsBrowser';
-import { getFontLibraryFamilies } from './engine/font-library';
+import { getFontLibraryFamilies, registeredFontCount } from './engine/font-library';
 import { PageNavigatorSidebar, LeftNavigatorTab } from './components/PageNavigatorSidebar';
 import { ControlPanel } from './components/ControlPanel';
 import { DockablePanels } from './components/DockablePanels';
@@ -1221,6 +1221,13 @@ export default function App() {
   }, []);
 
   // The layout input (cheap to build; the layout itself is the cost).
+  // v0.10.82 — a layout in the background worker measures with the font
+  // files the worker was sent, not the window's web fonts: a face that
+  // finishes loading in the window (the editor drawing its pages) changed
+  // nothing there but laid the whole book out a second time. Only a font
+  // the user adds re-lays it out (the worker pool restarts with it).
+  const inWorker = backgroundLayoutAvailable() && contentUnits.length > BACKGROUND_LAYOUT_MIN_UNITS && !backgroundLayoutFailed;
+  const layoutFontsKey = inWorker ? `worker-${registeredFontCount()}` : `window-${fontsVersion}`;
   const layoutInput: PaginationInput = useMemo(
     () => ({
       title: documentTitle,
@@ -1257,7 +1264,7 @@ export default function App() {
       // v0.10.66 — locked pages (flowing books)
       pageLocks: locksSupported(layoutType) && pageLocks.length ? pageLocks : undefined,
     }),
-    // fontsVersion: a font that finished loading changes the measurements
+    // layoutFontsKey: a font that finished loading changes the measurements
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
     documentTitle,
@@ -1275,7 +1282,7 @@ export default function App() {
     projectRules,
     localOverrides,
     designSettings,
-    fontsVersion,
+    layoutFontsKey,
     pageLocks,
   ]
   );
@@ -1284,8 +1291,7 @@ export default function App() {
   // the window never freezes (a whole tractate takes about a minute, and
   // every edit re-lays the book out). The pages on screen stay until the
   // new layout is ready. Small books lay out at once, as before.
-  const useBackgroundLayout =
-    backgroundLayoutAvailable() && contentUnits.length > BACKGROUND_LAYOUT_MIN_UNITS && !backgroundLayoutFailed;
+  const useBackgroundLayout = inWorker;
   // v0.10.66 — the last layout's time, shown in the status bar
   const [layoutTiming, setLayoutTiming] = useState<LayoutTiming | null>(null);
   const syncTimingRef = useRef<LayoutTiming | null>(null);
@@ -3630,11 +3636,14 @@ export default function App() {
     if (byUnit.size === 0) return;
     setSuggestions(prev => {
       const seen = new Set(prev.map(x => x.id));
+      // v0.10.82 — by id: a find per flagged paragraph took 6 s on a
+      // 38,000-paragraph Shulchan Aruch (the window froze after import)
+      const unitById = new Map(contentUnits.map(u => [u.id, u] as const));
       const next = [...prev];
       for (const [unitId, list] of byUnit) {
         const id = `proof-${unitId}`;
         if (seen.has(id)) continue;
-        const unit = contentUnits.find(u => u.id === unitId);
+        const unit = unitById.get(unitId);
         if (!unit) continue;
         next.push({
           id,

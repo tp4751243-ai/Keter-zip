@@ -262,6 +262,11 @@ const loadedFaces = new Map<string, FontFace>();
 const loadedFontData = new Map<string, { family: string; data: ArrayBuffer }>();
 
 /** User fonts registered in this session, as bytes (for the layout worker). */
+/** v0.10.82 — how many fonts the user added (no bytes copied). */
+export function registeredFontCount(): number {
+  return loadedFontData.size;
+}
+
 export function registeredFontBinaries(): Array<{ family: string; data: ArrayBuffer }> {
   return [...loadedFontData.values()].map(f => ({ family: f.family, data: f.data.slice(0) }));
 }
