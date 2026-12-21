@@ -102,7 +102,7 @@ The part below is generated from the code. Rewrite it with
 `npx tsx scripts/feature-catalog.ts`.
 
 <!-- generated:start -->
-### All feature strings (36)
+### All feature strings (39)
 
 #### Letters
 
@@ -152,7 +152,9 @@ The part below is generated from the code. Rewrite it with
 |---|---|---|---|
 | `head-band(on=true)` | רצועה אפורה מאחורי הכותרת העליונה | רצועה אפורה בהירה מאחורי הכותרת העליונה, עם קו דק מתחתיה. | `on` = true |
 | `running-head(on=true, font=…, chapter=…)` | כותרת עליונה | שורת כותרת בראש כל עמוד, ואפשר בגופן משלה. | `on` = true, `font`, `chapter` |
-| `split-title-head(scale=1.3)` | שם הספר מחולק מעל הטורים | חצי שם הספר מעל כל טור, הנושא (פרשה / יום טוב) באמצע, מספר הדף בפינה. | `scale` = 1.3 |
+| `split-title-head(scale=1.3, topic=1)` | שם הספר מחולק מעל הטורים | חצי שם הספר מעל כל טור, הנושא (פרשה / יום טוב) באמצע, מספר הדף בפינה. | `scale` = 1.3, `topic` = 1 |
+| `head-rule(style=diamond)` | קו מתחת לכותרת | קו דק לרוחב הטקסט מתחת לכותרת העליונה, עם מעוין קטן באמצע או בלי. | `style` = diamond (diamond / plain) |
+| `book-toc(position=start, columns=2, levels=2)` | תוכן העניינים בספר | עמודי תוכן העניינים נוספים לספר אוטומטית ומסודרים: שני טורים, נקודות מוליכות, ראשי פרקים מודגשים. | `position` = start (start / end), `columns` = 2, `levels` = 2 |
 | `catchword(on=true)` | מילת קישור (השומר) | המילה הראשונה של העמוד הבא בתחתית העמוד, כבדפוסים הישנים. | `on` = true |
 | `vilna-running-head` | כותרת וילנא | שם הפרק, מספר הפרק ושם המסכת בראש הדף, הדף בפינה החיצונית. | — |
 
@@ -177,6 +179,7 @@ The part below is generated from the code. Rewrite it with
 |---|---|---|---|
 | `page-size(width=…, height=…)` | גודל הדף | רוחב וגובה הדף במילימטרים. *(cannot be removed, only replaced)* | `width`, `height` |
 | `margins(top=…, bottom=…, inside=…, outside=…)` | שוליים | השוליים העליונים, התחתונים, הפנימיים והחיצוניים במילימטרים. *(cannot be removed, only replaced)* | `top`, `bottom`, `inside`, `outside` |
+| `margin-ratios(top=…, bottom=…, inside=…, outside=…)` | שוליים ביחס לעמוד | השוליים באחוזים מגובה העמוד (עליון, תחתון) ומרוחבו (פנימי, חיצוני) — יחסי הספר לדוגמה בכל גודל עמוד. *(cannot be removed, only replaced)* | `top`, `bottom`, `inside`, `outside` |
 
 #### Engine and sefer type
 
@@ -471,13 +474,18 @@ center-title
 folio(style=hebrew)
 opening-words(count=1, scale=1.12)
 chalon(pt=18, mode=opening-word)
-paragraph-space(before=0, after=3)
+paragraph-space(before=0, after=12.5)
+last-line(align=center)
 heading-style(role=main_title, bold=true, size=22, align=center, before=16, after=20)
 heading-plaque(role=main_title)
 heading-style(role=chapter, bold=true, size=17, align=center, before=30, after=6)
 heading-style(role=subtitle, bold=true, size=14, align=center, before=0, after=8)
 section-divider(ornament=orn-tp-pearl-curl, width=86)
 running-head(chapter=true)
+split-title-head(scale=1.15, topic=0.85)
+head-rule(style=diamond)
+margin-ratios(top=11.8, bottom=8.4, inside=12.7, outside=13.6)
+book-toc(position=start, columns=2, levels=2)
 ```
 
 **סידור — Siddur** (`siddur`)

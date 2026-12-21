@@ -354,6 +354,18 @@ export function layoutCatchword(
  *     ┌ קדושת            פרשת נח            לוי   ד ┐
  *       (right column)   (centre)   (left column)
  */
+/**
+ * v0.10.70 — where the head's baseline sits above the text block when a
+ * rule goes under the head (the user's one-column reference): the rule
+ * `ruleGapPt` above the first line, the head about one head size above the
+ * rule.
+ */
+export { headRuleGapPt } from './page-decorations';
+
+export function headBaselineAboveRule(ruleGapPt: number, headSizePt: number): number {
+  return ruleGapPt + headSizePt * 0.95;
+}
+
 export function layoutSplitTitleHeader(
   page: PageTypesetResult,
   title: string,
@@ -362,15 +374,20 @@ export function layoutSplitTitleHeader(
   pageSide: 'left' | 'right',
   fontFamily: string,
   fontSizePt: number,
-  columnGapPt: number
+  columnGapPt: number,
+  /** v0.10.70 — the topic's size ÷ the title's (the one-column reference: "a bit smaller") */
+  topicScale = 1,
+  /** v0.10.70 — the head's baseline above the text block, when a rule goes under it */
+  baselineAbovePt?: number
 ): VilnaHeaderGeom {
   const g = page.geometry;
   const left = textBlockLeft(g);
   const right = textBlockRight(g);
+  // a one-column book (gap 0): each half over its half of the text block
   const colW = (right - left - columnGapPt) / 2;
   const size = fontSizePt;
   // the print's gap between the head and the columns (about 0.7 of the head size)
-  const yBaseline = Math.max(size * 1.05, g.marginTop - Math.max(6, size * 0.7));
+  const yBaseline = Math.max(size * 1.05, g.marginTop - (baselineAbovePt ?? Math.max(6, size * 0.7)));
   const shaper = new HarfBuzzShaperEngine(size, fontFamily, 400);
   const space = size * 0.3;
   const items: VilnaHeaderItem[] = [];
@@ -415,17 +432,27 @@ export function layoutSplitTitleHeader(
     const room = Math.max(size * 2, Math.min(innerRight - centre, centre - innerLeft) * 2 - size * 1.2);
     let words = topicText.split(/\s+/).filter(Boolean);
     let w = widthOf(words.join(' '), false);
-    let scale = Math.max(0.6, Math.min(1, room / Math.max(1, w)));
+    const top = Math.max(0.6, Math.min(1, topicScale));
+    let scale = Math.max(0.6, Math.min(top, room / Math.max(1, w)));
     while (words.length > 1 && w * scale > room) {
       words = words.slice(0, -1);
       w = widthOf(words.join(' '), false);
-      scale = Math.max(0.6, Math.min(1, room / Math.max(1, w)));
+      scale = Math.max(0.6, Math.min(top, room / Math.max(1, w)));
     }
     place(words.join(' '), centre, false, scale);
   }
   if (folioText.trim()) {
     const w = measure(shaper, folioText, true);
     const xLeft = pageSide === 'left' ? left : right - w;
+    // a long title half never runs into the folio: it moves inward
+    const gap = Math.max(8, size * 0.6);
+    for (const it of items) {
+      const dx = pageSide === 'left' ? Math.max(0, xLeft + w + gap - it.xLeft) : -Math.max(0, it.xRight - (xLeft - gap));
+      if (!dx) continue;
+      it.xLeft += dx;
+      it.xRight += dx;
+      it.words = it.words.map(wd => ({ ...wd, xLeft: wd.xLeft + dx, xRight: wd.xRight + dx }));
+    }
     items.push({ kind: 'folio', words: [{ text: folioText, xLeft, xRight: xLeft + w }], xLeft, xRight: xLeft + w, yBaseline, fontSizePt: size, fontWeight: 700, fontFamily });
   }
   return { items, perekName: topic, masechet: title, folio: folioText };

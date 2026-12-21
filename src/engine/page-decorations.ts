@@ -50,6 +50,14 @@ export interface HeadBand {
   h: number;
 }
 
+/** v0.10.70 — the rule under the running head (content coordinates), with an optional small diamond in its middle. */
+export interface HeadRule {
+  x: number;
+  y: number;
+  w: number;
+  diamond: boolean;
+}
+
 export interface SectionDivider {
   ornamentId: string;
   x: number;
@@ -62,6 +70,7 @@ export interface PageDecorations {
   plaques: HeadingPlaque[];
   dividers: SectionDivider[];
   headBand?: HeadBand;
+  headRule?: HeadRule;
 }
 
 /** Plaque colours: a light grey fill with a soft shadow and a thin rim. */
@@ -74,6 +83,14 @@ export const TAB_RULE = '#3A3633';
 export const FRAME_COLOR = '#1E1B18';
 export const BAND_FILL = '#ECEAE7';
 export const BAND_RULE = '#8E8A85';
+export const HEAD_RULE_COLOR = '#2A2622';
+export const HEAD_RULE_WIDTH = 0.6;
+/** v0.10.70 — the rule's distance above the text block (0.6 of the body size, at least 6pt). */
+export function headRuleGapPt(bodySizePt: number): number {
+  return Math.max(6, Math.round(bodySizePt * 0.6 * 10) / 10);
+}
+/** half the diamond's width / height */
+export const HEAD_RULE_DIAMOND = { w: 3.4, h: 2.4 };
 
 const EMPTY: PageDecorations = Object.freeze({ plaques: [], dividers: [] }) as PageDecorations;
 
@@ -82,7 +99,7 @@ const isHeadingRole = (r: string | undefined) =>
 
 type DesignLike = {
   roleStyles?: Record<string, { paragraph?: { plaque?: string; plaqueFrameStyle?: string } } | undefined>;
-  pageElements?: { sectionDivider?: { ornamentId: string; widthPt?: number }; headBand?: boolean };
+  pageElements?: { sectionDivider?: { ornamentId: string; widthPt?: number }; headBand?: boolean; headRule?: string };
 };
 
 const isPlaqueKind = (v: unknown): v is HeadingPlaqueKind => v === 'rounded_shade' || v === 'tab' || v === 'frame';
@@ -192,8 +209,14 @@ export function pageDecorations(page: PageTypesetResult): PageDecorations {
     const end = Math.min(bottom + padY, -2);
     headBand = { x: -6, y, w: contentW + 12, h: Math.max(4, end - y) };
   }
-  if (plaques.length === 0 && dividers.length === 0 && !headBand) return EMPTY;
-  return { plaques, dividers, ...(headBand ? { headBand } : {}) };
+  let headRule: HeadRule | undefined;
+  const hr = ds.pageElements?.headRule;
+  if ((hr === 'plain' || hr === 'diamond') && page.vilnaHeader?.items?.length) {
+    const body = (ds as { roleStyles?: Record<string, { character?: { fontSizePt?: number } } | undefined> }).roleStyles?.main_source?.character?.fontSizePt ?? 14.5;
+    headRule = { x: 0, y: -headRuleGapPt(body), w: contentW, diamond: hr === 'diamond' };
+  }
+  if (plaques.length === 0 && dividers.length === 0 && !headBand && !headRule) return EMPTY;
+  return { plaques, dividers, ...(headBand ? { headBand } : {}), ...(headRule ? { headRule } : {}) };
 }
 
 /** A rounded-rect path on a 2D canvas. */
@@ -225,6 +248,28 @@ function tabPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
 
 /** The head band (call before the running head). */
 export function drawHeadBandOnCanvas(ctx: CanvasRenderingContext2D, d: PageDecorations, ox: number, oy: number): void {
+  const r = d.headRule;
+  if (r) {
+    ctx.save();
+    ctx.strokeStyle = HEAD_RULE_COLOR;
+    ctx.lineWidth = HEAD_RULE_WIDTH;
+    ctx.beginPath();
+    ctx.moveTo(ox + r.x, oy + r.y);
+    ctx.lineTo(ox + r.x + r.w, oy + r.y);
+    ctx.stroke();
+    if (r.diamond) {
+      const cx = ox + r.x + r.w / 2, cy = oy + r.y, { w, h } = HEAD_RULE_DIAMOND;
+      ctx.fillStyle = HEAD_RULE_COLOR;
+      ctx.beginPath();
+      ctx.moveTo(cx - w, cy);
+      ctx.lineTo(cx, cy - h);
+      ctx.lineTo(cx + w, cy);
+      ctx.lineTo(cx, cy + h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   const b = d.headBand;
   if (!b) return;
   ctx.save();
@@ -334,6 +379,21 @@ export function drawDividersOnPdf(doc: any, d: PageDecorations, ox: number, oy: 
 }
 
 export function drawHeadBandOnPdf(doc: any, d: PageDecorations, ox: number, oy: number, blackOnly = false): void {
+  const hr = d.headRule;
+  if (hr) {
+    const n = parseInt(HEAD_RULE_COLOR.slice(1), 16);
+    const c: [number, number, number] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    doc.setDrawColor(...c);
+    doc.setLineWidth(HEAD_RULE_WIDTH);
+    doc.line(ox + hr.x, oy + hr.y, ox + hr.x + hr.w, oy + hr.y);
+    if (hr.diamond) {
+      const cx = ox + hr.x + hr.w / 2, cy = oy + hr.y, { w, h } = HEAD_RULE_DIAMOND;
+      doc.setFillColor(...c);
+      // two triangles (jsPDF has no polygon fill in every build)
+      doc.triangle(cx - w, cy, cx, cy - h, cx + w, cy, 'F');
+      doc.triangle(cx - w, cy, cx, cy + h, cx + w, cy, 'F');
+    }
+  }
   const b = d.headBand;
   if (!b) return;
   const rgb = (hex: string): [number, number, number] => {
@@ -371,4 +431,13 @@ export function headBandSvgMarkup(b: HeadBand, scale: number): string {
   const S = (v: number) => Math.round(v * scale * 100) / 100;
   return `<rect x="${S(b.x)}" y="${S(b.y)}" width="${S(b.w)}" height="${S(b.h)}" rx="${S(Math.min(6, b.h / 2))}" fill="${BAND_FILL}"/>` +
     `<line x1="${S(b.x + 4)}" y1="${S(b.y + b.h + 2)}" x2="${S(b.x + b.w - 4)}" y2="${S(b.y + b.h + 2)}" stroke="${BAND_RULE}" stroke-width="${S(0.6)}"/>`;
+}
+
+/** v0.10.70 — SVG markup of the rule under the head (content coordinates × scale). */
+export function headRuleSvgMarkup(r: HeadRule, scale: number): string {
+  const S = (v: number) => Math.round(v * scale * 100) / 100;
+  const line = `<line x1="${S(r.x)}" y1="${S(r.y)}" x2="${S(r.x + r.w)}" y2="${S(r.y)}" stroke="${HEAD_RULE_COLOR}" stroke-width="${S(HEAD_RULE_WIDTH)}"/>`;
+  if (!r.diamond) return line;
+  const cx = r.x + r.w / 2, { w, h } = HEAD_RULE_DIAMOND;
+  return line + `<path d="M ${S(cx - w)} ${S(r.y)} L ${S(cx)} ${S(r.y - h)} L ${S(cx + w)} ${S(r.y)} L ${S(cx)} ${S(r.y + h)} Z" fill="${HEAD_RULE_COLOR}"/>`;
 }

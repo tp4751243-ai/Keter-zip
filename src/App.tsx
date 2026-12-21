@@ -152,6 +152,7 @@ import { backgroundLayoutAvailable, layoutInBackground, type LayoutTiming } from
 import { DocxImporter } from './engine/docx-importer';
 import { buildBackOfTitlePage, buildTitlePageResult } from './engine/toc-engine';
 import { buildCustomFrontPages, getFrontPages } from './engine/front-pages';
+import { bookTocEntries, buildBookTocPages, getBookToc } from './engine/book-toc-pages';
 import { buildAiIndex, buildAiIndexPages, getAiIndexes, pageLabel, withAiIndex, type AiIndexKind } from './engine/ai-index';
 import { askAi, hasActiveAiKey } from './engine/ai-providers';
 import { seferTypeForLayout, seferTypeForRecipe, type SeferType } from './engine/sefer-type';
@@ -1358,7 +1359,11 @@ export default function App() {
     const frontSpecs = getFrontPages(designSettings);
     // v0.10.61 (client item 44) — AI-built indexes, set after the body.
     const aiIndexes = getAiIndexes(designSettings).filter(i => i.entries.length > 0);
-    if (!titleOn && frontSpecs.length === 0 && aiIndexes.length === 0) return { ...body, bodyStart: 0 } as BookTypesetDocument & { bodyStart: number };
+    // v0.10.70 — the book's own table of contents, laid out as pages
+    const bookToc = designSettings ? getBookToc(designSettings) : null;
+    const tocEntries = bookToc && designSettings ? bookTocEntries(body.pages, designSettings, documentTitle) : [];
+    const tocOn = tocEntries.length > 0;
+    if (!titleOn && frontSpecs.length === 0 && aiIndexes.length === 0 && !tocOn) return { ...body, bodyStart: 0 } as BookTypesetDocument & { bodyStart: number };
     const front: PageTypesetResult[] = [];
     if (titleOn) {
       front.push(buildTitlePageResult(geometry, layoutType, designSettings, documentTitle));
@@ -1382,6 +1387,22 @@ export default function App() {
         )
       );
     }
+    const tocInput = (firstSideIndex: number, folioFor?: (i: number) => string) => ({
+      title: documentTitle,
+      designSettings: designSettings!,
+      rulesConfig,
+      layoutType,
+      blankPage: () => buildBackOfTitlePage(geometry, layoutType, designSettings, documentTitle),
+      firstSideIndex,
+      folioFor,
+    });
+    if (tocOn && bookToc?.position !== 'end') {
+      // after the title / front pages; an even number of pages, so the
+      // body keeps its recto / verso
+      const tocPages = buildBookTocPages(tocEntries, tocInput(0));
+      if (tocPages.length % 2 === 1) front.push(...tocPages, { ...buildBackOfTitlePage(geometry, layoutType, designSettings, documentTitle), isFrontMatter: true } as PageTypesetResult);
+      else front.push(...tocPages);
+    }
     const n = front.length;
     const pages: PageTypesetResult[] = [
       ...front.map((p, i) => ({ ...p, pageIndex: i, pageNumber: i + 1 })),
@@ -1394,6 +1415,11 @@ export default function App() {
         pageNumberHebrew: titleOn ? PdfExporter.toHebrewGematria(i + n + 1) : p.pageNumberHebrew,
       })),
     ];
+    if (tocOn && bookToc?.position === 'end') {
+      const start = pages.length;
+      const tocPages = buildBookTocPages(tocEntries, tocInput(body.pages.length, i => PdfExporter.toHebrewGematria(start + i + 1)));
+      tocPages.forEach((p, i) => pages.push({ ...p, pageIndex: start + i, pageNumber: start + i + 1 } as PageTypesetResult));
+    }
     if (aiIndexes.length) {
       const back = buildAiIndexPages(
         aiIndexes,

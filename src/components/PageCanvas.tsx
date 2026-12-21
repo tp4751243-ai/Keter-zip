@@ -1,5 +1,5 @@
 import { columnRuleSegments } from '../engine/prose-columns';
-import { pageDecorations, plaqueSvgMarkup, headBandSvgMarkup, DIVIDER_COLOR } from '../engine/page-decorations';
+import { pageDecorations, plaqueSvgMarkup, headBandSvgMarkup, headRuleSvgMarkup, DIVIDER_COLOR } from '../engine/page-decorations';
 import { OrnamentLibraryEngine } from '../engine/ornament-library';
 import { openingBoxCommands, openingBoxFontPt } from '../engine/ornament-frames';
 import { isTalmudFolio } from '../engine/sefer-type';
@@ -2904,6 +2904,18 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 width={1}
                 height={1}
                 dangerouslySetInnerHTML={{ __html: headBandSvgMarkup(pageDeco.headBand, scale) }}
+              />
+            )}
+            {/* v0.10.70 — the rule under the head (the one-column reference) */}
+            {pageDeco.headRule && !isTitlePage && (
+              <svg
+                aria-hidden="true"
+                data-testid="head-rule"
+                className="absolute pointer-events-none overflow-visible"
+                style={{ left: `${textBlockLeft(geometry) * scale}px`, top: `${geometry.marginTop * scale}px` }}
+                width={1}
+                height={1}
+                dangerouslySetInnerHTML={{ __html: headRuleSvgMarkup(pageDeco.headRule, scale) }}
               />
             )}
             {vilnaHeader && !isTitlePage && (

@@ -102,7 +102,7 @@ import {
 import { paginateMikraotGedolot, chumashHeaderParts } from './mikraot-gedolot';
 import { looksLikeShulchanAruch, paginateShulchanAruch } from './shulchan-aruch';
 import { paginateProseColumns } from './prose-columns';
-import { derivePerakim, layoutCatchword, layoutHeaderParts, layoutSplitTitleHeader, layoutVilnaHeader, resolveMasechetName, type PerekInfo } from './vilna-header';
+import { derivePerakim, headBaselineAboveRule, headRuleGapPt, layoutCatchword, layoutHeaderParts, layoutSplitTitleHeader, layoutVilnaHeader, resolveMasechetName, type PerekInfo } from './vilna-header';
 
 const PERIPHERAL_STREAM_LABELS: Record<PeripheralStreamKind, { he: string; en: string; patterns: RegExp[] }> = {
   ein_mishpat: { he: 'עין משפט', en: 'Ein Mishpat', patterns: [/עין\s*משפט/, /ein[_\s-]*mishpat/i] },
@@ -1160,6 +1160,7 @@ export class PaginationEngine {
           if (chapters.length) carriedChapter = chapters[chapters.length - 1];
         }
 
+        const headRuleOn = !!designSettings?.pageElements?.headRule && designSettings.pageElements.headRule !== 'none';
         if (vilnaHeaderOn) {
           // The perek of the page is the perek of its first Gemara line.
           const firstGemara = [...pg.sourceLines]
@@ -1184,6 +1185,10 @@ export class PaginationEngine {
           // Two-column Chassidic sefer (the user's Kedushat Levi prints):
           // "קדושת" over the first column, "לוי" over the second, the
           // topic (parsha / Yom Tov) in the centre, folio on the outer corner.
+          // v0.10.70 — a one-column book too (the user's one-column
+          // reference): each half of the name over its half of the text
+          // block, the perek / parsha a little smaller in the middle.
+          const splitSize = Math.round(effectiveSourceFontSize * (designSettings.pageElements.headerScale ?? 1.3) * 10) / 10;
           pg.vilnaHeader = layoutSplitTitleHeader(
             pg,
             title,
@@ -1191,8 +1196,10 @@ export class PaginationEngine {
             folioInfo.folioDisplay,
             spreadSide,
             vilnaHeaderFont,
-            Math.round(effectiveSourceFontSize * (designSettings.pageElements.headerScale ?? 1.3) * 10) / 10,
-            designSettings?.columns?.columnGapPt ?? 12
+            splitSize,
+            layoutType === 'two_column' ? designSettings?.columns?.columnGapPt ?? 12 : 0,
+            designSettings.pageElements.headTopicScale ?? 1,
+            headRuleOn ? headBaselineAboveRule(headRuleGapPt(effectiveSourceFontSize), splitSize) : undefined
           );
         } else if (pg.runningChapter !== undefined && !talmudFolio) {
           // Layout training T8 — prose head: book · perek centred, page
@@ -1206,8 +1213,11 @@ export class PaginationEngine {
             Math.round(effectiveSourceFontSize * 0.85 * 10) / 10,
             0,
             // room between the head and the first line (the prints leave a
-            // clear gap); the grey band behind the head needs more
-            designSettings?.pageElements?.headBand ? Math.round(effectiveSourceFontSize * 0.5 + 4) : Math.round(effectiveSourceFontSize * 0.3 + 1)
+            // clear gap); the grey band behind the head needs more, and a
+            // rule under the head (v0.10.70) sits in that gap
+            headRuleOn
+              ? Math.max(0, headBaselineAboveRule(headRuleGapPt(effectiveSourceFontSize), effectiveSourceFontSize * 0.85) - Math.max(5, effectiveSourceFontSize * 0.85 * 0.45))
+              : designSettings?.pageElements?.headBand ? Math.round(effectiveSourceFontSize * 0.5 + 4) : Math.round(effectiveSourceFontSize * 0.3 + 1)
           );
         } else if (layoutType === 'mikraot_gedolot' && !talmudFolio) {
           // Layout training T7 — Chumash head: sefer · perek centred,

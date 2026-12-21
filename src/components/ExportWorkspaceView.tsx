@@ -132,6 +132,8 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
   const [printSpreads, setPrintSpreads] = useState<boolean>(false);
   const [printWatermark, setPrintWatermark] = useState<string>('');
   const [printIncludeToc, setPrintIncludeToc] = useState<boolean>(() => (bookDoc.designSettings as { tocEnabled?: boolean } | undefined)?.tocEnabled === true);
+  // v0.10.70 — the book already has its own TOC pages: no second one at export
+  const hasBookToc = bookDoc.pages.some(p => p.bookTocPage);
   // v0.9.9 — on-screen TOC preview (Part A §5): the same engine the
   // export path uses (buildTocFromBook), recomputed from bookDoc, so
   // the page/folio refs update after every repagination — the view
@@ -204,7 +206,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
       spreads: printSpreads,
       watermark: printWatermark.trim() || null,
       includeCover: titlePageEnabled,
-      includeToc: printIncludeToc,
+      includeToc: printIncludeToc && !hasBookToc,
       tocMaxLevel,
       tocIncludeBookTitle,
       coverData:
@@ -819,11 +821,12 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
                 <label className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={printIncludeToc}
+                    checked={printIncludeToc || hasBookToc}
+                    disabled={hasBookToc}
                     onChange={e => setPrintIncludeToc(e.target.checked)}
                     className="w-4 h-4 accent-[var(--ui-accent)]"
                   />
-                  <span>{t("הוסף תוכן עניינים")}</span>
+                  <span>{hasBookToc ? t("תוכן העניינים כבר בספר") : t("הוסף תוכן עניינים")}</span>
                 </label>
               </div>
             </div>
@@ -894,7 +897,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
               the book-title toggle are the engine's existing options
               (BuildTocOptions.maxLevel / includeBookTitle); v0.10.59: the
               exported TOC uses the same two options. */}
-          {printIncludeToc && (
+          {printIncludeToc && !hasBookToc && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <label className="block text-xs font-semibold text-[var(--ui-text-primary)]">

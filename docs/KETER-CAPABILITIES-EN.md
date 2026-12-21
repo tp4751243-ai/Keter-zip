@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 883 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 892 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -9,13 +9,13 @@ The full list of what the software knows: 883 items in 50 sections. Written from
 3. Trained designs (presets / recipes) (27)
 4. Page engines (7)
 5. Paragraph types (content roles) (33)
-6. Feature strings (reusable on any book) (36)
+6. Feature strings (reusable on any book) (39)
 7. Page and margins (30)
 8. Letters (per paragraph type) (23)
 9. Paragraph (per paragraph type) (33)
 10. Text block spacing (7)
 11. Columns (6)
-12. Header types, running head, page numbers (41)
+12. Header types, running head, page numbers (47)
 13. Rav-text page (Gemara and commentaries) (60)
 14. Footnotes (15)
 15. Custom layout (drawn boxes) (11)
@@ -204,7 +204,9 @@ Every rule as a short string; trained sefer types are lists of these.
 | Ornament between sections | `feature:section-divider` | `section-divider(ornament=orn-tp-pearl-curl, width=86)` | ornament=orn-tp-pearl-curl, width=86 |
 | Grey band behind the running head | `feature:head-band` | `head-band(on=true)` | on=true |
 | Running head | `feature:running-head` | `running-head(on=true, font=…, chapter=…)` | on=true, font, chapter |
-| Split title head | `feature:split-title-head` | `split-title-head(scale=1.3)` | scale=1.3 |
+| Split title head | `feature:split-title-head` | `split-title-head(scale=1.3, topic=1)` | scale=1.3, topic=1 |
+| Rule under the head | `feature:head-rule` | `head-rule(style=diamond)` | style=diamond |
+| Table of contents in the book | `feature:book-toc` | `book-toc(position=start, columns=2, levels=2)` | position=start, columns=2, levels=2 |
 | Catchword | `feature:catchword` | `catchword(on=true)` | on=true |
 | Vilna running head | `feature:vilna-running-head` | `vilna-running-head` |  |
 | Page numbers | `feature:folio` | `folio(style=hebrew, position=…)` | style=hebrew, position |
@@ -214,6 +216,7 @@ Every rule as a short string; trained sefer types are lists of these.
 | Opening-word frame | `feature:opening-frame` | `opening-frame(scope=masechet_start, style=…)` | scope=masechet_start, style |
 | Page size | `feature:page-size` | `page-size(width=…, height=…)` | width, height |
 | Margins | `feature:margins` | `margins(top=…, bottom=…, inside=…, outside=…)` | top, bottom, inside, outside |
+| Margins as a share of the page | `feature:margin-ratios` | `margin-ratios(top=…, bottom=…, inside=…, outside=…)` | top, bottom, inside, outside |
 | Page engine | `feature:engine` | `engine(name=single_column)` | name=single_column |
 | Sefer type | `feature:sefer-type` | `sefer-type(type=prose)` | type=prose |
 
@@ -350,6 +353,12 @@ Every rule as a short string; trained sefer types are lists of these.
 | Header type: split title head (title over the columns, topic centred) | `pageElements.splitTitleHeader` | `split-title-head` |
 | Head size relative to the body | `pageElements.headerScale` | `split-title-head(scale=…)` |
 | Grey band behind the running head | `pageElements.headBand` | `head-band` |
+| Split head: the perek / parsha size relative to the book name | `pageElements.headTopicScale` | `split-title-head(topic=…)` |
+| Rule under the running head (plain, or with a small diamond in the middle) | `pageElements.headRule` | `head-rule` |
+| Table of contents laid out as pages of the book (added automatically) | `bookToc.enabled` | `book-toc` |
+| Table of contents in the book: at the start or at the end | `bookToc.position` | `book-toc(position=…)` |
+| Table of contents in the book: one or two columns | `bookToc.columns` | `book-toc(columns=…)` |
+| Table of contents in the book: heading levels listed | `bookToc.maxLevel` | `book-toc(levels=…)` |
 | The perek / section beside the book name in the head | `pageElements.chapterInHead` | `running-head(chapter=true)` |
 | Ornament between sections | `pageElements.sectionDivider.ornamentId` | `section-divider(ornament=…)` |
 | Width of the ornament between sections | `pageElements.sectionDivider.widthPt` | `section-divider(width=…)` |

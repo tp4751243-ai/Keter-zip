@@ -543,6 +543,16 @@ export interface ColumnDesignSettings {
   baselineLock?: boolean;
 }
 
+export interface BookTocSettings {
+  enabled: boolean;
+  /** where the pages go: after the title / front pages, or at the end of the book */
+  position?: 'start' | 'end';
+  columns?: 1 | 2;
+  /** heading levels listed (default 2) */
+  maxLevel?: number;
+  title?: string;
+}
+
 export interface PageElementsDesignSettings {
   showRunningHeader: boolean;
   showFolioNumber: boolean;
@@ -574,6 +584,14 @@ export interface PageElementsDesignSettings {
   twoColumnSeferVersion?: number;
   /** Running-head size ÷ body size for the split-title head (default 1.3). */
   headerScale?: number;
+  /** v0.10.70 — split head: the topic (perek / parsha) size ÷ the title size (default 1; the one-column reference 0.85). */
+  headTopicScale?: number;
+  /**
+   * v0.10.70 — a rule under the running head (the user's one-column
+   * reference: a thin line across the text block with a small diamond in
+   * the middle). Absent / 'none' = no rule.
+   */
+  headRule?: 'none' | 'plain' | 'diamond';
   runningHeaderFontSizePt: number;
   folioNumberPosition: HeaderFolioPosition;
   /** v0.3.0 (Module C) — running-header placement; defaults to the folio position when unset. */
@@ -1443,6 +1461,12 @@ export interface ProfessionalDesignSettings {
   frontPages?: Array<{ id: string; kind: 'blank' | 'text'; title?: string; text?: string }>;
   /** v0.10.61 (client item 44) — AI-built indexes, set at the end of the book. */
   aiIndexes?: Array<{ kind: 'sources' | 'subjects' | 'names'; title: string; entries: Array<{ term: string; pages: string[] }>; generatedAt: number }>;
+  /**
+   * v0.10.70 — the book's own table of contents (תוכן העניינים), laid out
+   * as pages of the book itself (editor, PDF, print): two columns, dotted
+   * leaders, level-1 entries bold (the user's reference). Absent = none.
+   */
+  bookToc?: BookTocSettings;
   /** v0.10.59 — "Table of contents" in Book Design: the export includes one. */
   tocEnabled?: boolean;
   tocMaxLevel?: number;

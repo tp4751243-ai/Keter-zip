@@ -42,6 +42,8 @@ import { pageDecorations } from '../../src/engine/page-decorations';
 import { textBlockLeft } from '../../src/types/typesetter';
 import { buildTocFromBook } from '../../src/engine/toc-engine';
 import { applyFeatureStrings } from '../../src/engine/feature-strings';
+import { buildBackOfTitlePage } from '../../src/engine/toc-engine';
+import { bookTocEntries, buildBookTocPages } from '../../src/engine/book-toc-pages';
 
 let fails = 0;
 const check = (name: string, ok: boolean, detail = '') => {
@@ -244,12 +246,99 @@ check('glosses never overlap each other', gPages.every(p => {
   const ml = (p.marginLines ?? []).filter(l => l.role === 'side_note').sort((a, b) => a.yTop! - b.yTop!);
   return ml.every((l, i) => i === 0 || l.yTop! >= ml[i - 1].yBottom! - 0.01);
 }));
+// ── v0.10.70 — the user's one-column defaults (the בחינת החכמה spread) ──
+const lead = para.leadingPt > 0 ? para.leadingPt : settings.roleStyles.main_source.character.fontSizePt * 1.32;
+check('1. a clear line between paragraphs (by default)', para.spaceAfterPt >= lead * 0.6, `${para.spaceAfterPt}pt after, leading ${lead}`);
+let gapOk = 0, gapN = 0;
+for (const p of pages) {
+  const ls = p.sourceLines.filter(l => l.role === 'main_source').sort((a, b) => a.yBaseline - b.yBaseline);
+  for (let i = 1; i < ls.length; i++) if (ls[i].unitId !== ls[i - 1].unitId) {
+    gapN++;
+    // white between the paragraphs: at least one more line than inside one
+    if (ls[i].yBaseline - ls[i - 1].yBaseline >= lead * 1.6) gapOk++;
+  }
+}
+check('… and on the page: each new paragraph starts a line further down', gapN > 0 && gapOk === gapN, `${gapOk}/${gapN}`);
+check('2. the last line of a paragraph is centred (by default)', para.lastLineAlignment === 'center', String(para.lastLineAlignment));
+let lastC = 0, lastN = 0;
+for (const p of pages) {
+  const plan = PdfExporter.buildPageRenderPlan(p);
+  const pl = plan.lines.filter(l => l.role === 'main_source');
+  pl.forEach((l, i) => {
+    const src = p.sourceLines.find(x => x.unitId === l.unitId && Math.abs(x.yBaseline + p.geometry.marginTop - l.yBaseline) < 1);
+    if (!src?.isLastLine || pl[i - 1]?.unitId !== l.unitId) return;
+    lastN++;
+    const ws = l.words;
+    const mid = (Math.min(...ws.map(w => w.xLeft)) + Math.max(...ws.map(w => w.xRight))) / 2;
+    const left = textBlockLeft(p.geometry);
+    if (Math.abs(mid - (left + contentW / 2)) < 3) lastC++;
+  });
+}
+check('… and on the page every short last line sits in the middle', lastN > 0 && lastC === lastN, `${lastC}/${lastN}`);
+check('3. the first word is bold (checked above, by default)', (para.openingWordsBold ?? 0) === 1);
+const head2 = pages[1].vilnaHeader!;
+const titles = head2.items.filter(i => i.kind === 'title');
+const cx = contentW / 2 + textBlockLeft(pages[1].geometry);
+const halfR = titles.find(i => i.words.some(w => w.text === 'עטרת'));
+const halfL = titles.find(i => i.words.some(w => w.text === 'צבי'));
+const topic = titles.find(i => i.words.some(w => w.text === 'פרק'));
+check('4. the head: the sefer name on the two sides, the perek in the middle', !!halfR && !!halfL && !!topic && halfR.xLeft > cx + 20 && halfL.xRight < cx - 20 && topic.xLeft < cx && topic.xRight > cx,
+  titles.map(i => `${i.words.map(w => w.text).join(' ')}@${i.xLeft.toFixed(0)}`).join(', '));
+check('… the perek a bit smaller than the name', !!topic && !!halfR && topic.fontSizePt < halfR.fontSizePt - 0.5 && topic.fontWeight! < (halfR.fontWeight ?? 700), `${topic?.fontSizePt} vs ${halfR?.fontSizePt}`);
+const rules = pages.map(p => pageDecorations(p).headRule);
+const firstTop = (p: PageTypesetResult) => Math.min(...p.sourceLines.map(l => l.yTop ?? l.yBaseline - l.ascent));
+check('5. a rule under the head on every page, with a small diamond', rules.every(r => !!r && r.diamond && Math.abs(r.w - contentW) < 0.5), `${rules.filter(Boolean).length}/${pages.length}`);
+check('… between the head and the first line, touching neither', pages.every((p, i) => {
+  const r = rules[i]!;
+  const headBottom = Math.max(...p.vilnaHeader!.items.map(it => it.yBaseline + it.fontSizePt * 0.25)) - p.geometry.marginTop;
+  return r.y > headBottom + 1 && r.y < firstTop(p) - 2;
+}));
+const pw = g.pageWidth, ph = g.pageHeight;
+const ratio = (v: number, of: number) => Math.round((v / of) * 1000) / 10;
+check('6. the reference proportions: margins top / bottom / inside / outside', Math.abs(ratio(g.marginTop, ph) - 11.8) < 0.3 && Math.abs(ratio(g.marginBottom, ph) - 8.4) < 0.3 && Math.abs(ratio(g.marginInside, pw) - 12.7) < 0.3 && Math.abs(ratio(g.marginOutside, pw) - 13.6) < 0.3,
+  `${ratio(g.marginTop, ph)}% / ${ratio(g.marginBottom, ph)}% / ${ratio(g.marginInside, pw)}% / ${ratio(g.marginOutside, pw)}%`);
+const halfSize = halfR?.fontSizePt ?? 0;
+const bodyPt = settings.roleStyles.main_source.character.fontSizePt;
+check('… and the head about 1.15 × the body, the perek about the body size', Math.abs(halfSize / bodyPt - 1.15) < 0.05 && !!topic && Math.abs(topic.fontSizePt / bodyPt - 0.98) < 0.08, `${halfSize} / ${topic?.fontSizePt} / ${bodyPt}`);
+
+// the index: on by default, laid out as pages of the book
+check('the sefer comes with an index by default', !!settings.bookToc?.enabled && settings.bookToc.columns === 2, JSON.stringify(settings.bookToc));
+const tocEntries = bookTocEntries(doc.pages as PageTypesetResult[], settings, 'עטרת צבי');
+const tocPages = buildBookTocPages(tocEntries, { title: 'עטרת צבי', designSettings: settings, layoutType: 'single_column', blankPage: () => buildBackOfTitlePage(g, 'single_column', settings, 'עטרת צבי'), firstSideIndex: 0 });
+check('… the index pages are laid out automatically', tocPages.length >= 1 && tocPages.every(p => p.bookTocPage && p.isFrontMatter), `${tocPages.length} page(s), ${tocEntries.length} entries`);
+const tl = tocPages.flatMap(p => p.sourceLines);
+const nums = tl.filter(l => l.unitId.startsWith('toc-n-'));
+const dots = tl.filter(l => l.unitId.startsWith('toc-l-'));
+check('… every entry has its page number, with a dotted leader', nums.length === tocEntries.length && dots.length >= tocEntries.length - 2, `${nums.length} numbers, ${dots.length} leaders`);
+check('… perakim and their numbers bold, the entries under them regular', tocEntries.every(e => {
+  const n2 = nums.find(l => l.unitId === `toc-n-${e.id}`);
+  const bold = !!n2 && n2.words.every(w => w.isBold);
+  return e.level === 1 ? bold : !bold;
+}));
+check('… the numbers are the pages the headings are on', tocEntries.filter(e => /^פרק/.test(e.title)).every(e => nums.find(l => l.unitId === `toc-n-${e.id}`)?.words.map(w => w.text).join('') === e.folioLabel));
+let tocOver = 0;
+for (const p of tocPages) {
+  const ls = p.sourceLines;
+  for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
+    const a = ls[i], b = ls[j];
+    const aw = a.words.reduce((s2, w) => s2 + w.width, 0), bw = b.words.reduce((s2, w) => s2 + w.width, 0);
+    // the drawn extent of each line (its words from its aligned edge)
+    const ext = (l: TypesetLine, w: number) => (l.alignment === 'left' ? [l.xLeft!, l.xLeft! + w] : l.alignment === 'center' ? [(l.xLeft! + l.xRight!) / 2 - w / 2, (l.xLeft! + l.xRight!) / 2 + w / 2] : [l.xRight! - w, l.xRight!]);
+    const [a0, a1] = ext(a, aw), [b0, b1] = ext(b, bw);
+    if (Math.min(a.yBottom!, b.yBottom!) - Math.max(a.yTop!, b.yTop!) > 1 && Math.min(a1, b1) - Math.max(a0, b0) > 0.5) tocOver++;
+  }
+  for (const l of ls) if (l.yBottom! > p.geometry.pageHeight - p.geometry.marginTop - p.geometry.marginBottom + 0.5 || l.xLeft! < -0.5 || l.xRight! > contentW + 0.5) tocOver++;
+}
+check('… nothing on the index pages overlaps or leaves the text block', tocOver === 0, `${tocOver}`);
+check('… the index page has the book\'s head and rule', tocPages.every(p => (p.vilnaHeader?.items.length ?? 0) >= 2 && !!pageDecorations(p).headRule));
+
 const out = process.argv[2];
 if (out) {
   fs.mkdirSync(out, { recursive: true });
   pages.slice(0, 4).forEach((p, i) => fs.writeFileSync(path.join(out, `oc-${i + 1}.png`), (PdfExporter.renderPageToCanvas(p, 2) as any).toBuffer('image/png')));
   gPages.slice(0, 2).forEach((p, i) => fs.writeFileSync(path.join(out, `oc3-${i + 1}.png`), (PdfExporter.renderPageToCanvas(p, 2) as any).toBuffer('image/png')));
   pages2.slice(0, 3).forEach((p, i) => fs.writeFileSync(path.join(out, `oc2-${i + 1}.png`), (PdfExporter.renderPageToCanvas(p, 2) as any).toBuffer('image/png')));
+  tocPages.forEach((p, i) => fs.writeFileSync(path.join(out, `oc-toc-${i + 1}.png`), (PdfExporter.renderPageToCanvas(p, 2) as any).toBuffer('image/png')));
   console.log('wrote', out);
 }
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAIL`);

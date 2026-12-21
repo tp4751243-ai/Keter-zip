@@ -2379,6 +2379,84 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
                     />
                   </label>
                 ))}
+                {/* v0.10.70 — the one-column head: the name split to the sides, a rule under it */}
+                <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
+                  <span>{t("שם הספר בשני הצדדים, הפרק באמצע (קטן יותר)")}</span>
+                  <input
+                    type="checkbox"
+                    data-testid="design-decor-splitTitle"
+                    checked={!!designSettings.pageElements.splitTitleHeader}
+                    onChange={e => applyWithHardRuleGuard(
+                      e.target.checked
+                        ? applyFeatureStrings(designSettings, [`split-title-head(scale=${designSettings.layoutType === 'two_column' ? 1.3 : 1.15}, topic=${designSettings.layoutType === 'two_column' ? 1 : 0.85})`]).settings
+                        : DesignSettingsEngine.updatePageElementsSettings(designSettings, { splitTitleHeader: false }, 'user'),
+                      t("שם הספר בשני הצדדים, הפרק באמצע (קטן יותר)")
+                    )}
+                    className="accent-[var(--ui-accent)]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-[11px]">
+                  <span>{t("קו מתחת לכותרת העליונה")}</span>
+                  <select
+                    data-testid="design-head-rule"
+                    className="p-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[11px]"
+                    value={designSettings.pageElements.headRule ?? 'none'}
+                    onChange={e => applyWithHardRuleGuard(
+                      DesignSettingsEngine.updatePageElementsSettings(designSettings, { headRule: e.target.value as 'none' | 'plain' | 'diamond' }, 'user'),
+                      t("קו מתחת לכותרת העליונה")
+                    )}
+                  >
+                    <option value="none">{t("בלי קו")}</option>
+                    <option value="plain">{t("קו פשוט")}</option>
+                    <option value="diamond">{t("קו עם מעוין באמצע")}</option>
+                  </select>
+                </label>
+                {/* v0.10.70 — the book's own table of contents, laid out as pages */}
+                <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
+                  <span>{t("תוכן העניינים בתוך הספר (עמוד נוסף אוטומטית)")}</span>
+                  <input
+                    type="checkbox"
+                    data-testid="design-book-toc"
+                    checked={!!designSettings.bookToc?.enabled}
+                    onChange={e => applyWithHardRuleGuard(
+                      { ...designSettings, bookToc: { position: 'start', columns: 2, maxLevel: 2, ...(designSettings.bookToc ?? {}), enabled: e.target.checked }, version: (designSettings.version ?? 0) + 1, updatedAt: Date.now(), lastModifiedBy: 'user' },
+                      t("תוכן העניינים בתוך הספר (עמוד נוסף אוטומטית)")
+                    )}
+                    className="accent-[var(--ui-accent)]"
+                  />
+                </label>
+                {designSettings.bookToc?.enabled && (
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <select
+                      data-testid="design-book-toc-position"
+                      className="p-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[11px]"
+                      value={designSettings.bookToc.position ?? 'start'}
+                      onChange={e => applyWithHardRuleGuard({ ...designSettings, bookToc: { ...designSettings.bookToc!, position: e.target.value as 'start' | 'end' }, version: (designSettings.version ?? 0) + 1, updatedAt: Date.now(), lastModifiedBy: 'user' }, t("מיקום תוכן העניינים"))}
+                    >
+                      <option value="start">{t("בתחילת הספר")}</option>
+                      <option value="end">{t("בסוף הספר")}</option>
+                    </select>
+                    <select
+                      data-testid="design-book-toc-columns"
+                      className="p-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[11px]"
+                      value={String(designSettings.bookToc.columns ?? 2)}
+                      onChange={e => applyWithHardRuleGuard({ ...designSettings, bookToc: { ...designSettings.bookToc!, columns: e.target.value === '1' ? 1 : 2 }, version: (designSettings.version ?? 0) + 1, updatedAt: Date.now(), lastModifiedBy: 'user' }, t("טורים בתוכן העניינים"))}
+                    >
+                      <option value="2">{t("שני טורים")}</option>
+                      <option value="1">{t("טור אחד")}</option>
+                    </select>
+                    <select
+                      data-testid="design-book-toc-levels"
+                      className="p-1 rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[11px]"
+                      value={String(designSettings.bookToc.maxLevel ?? 2)}
+                      onChange={e => applyWithHardRuleGuard({ ...designSettings, bookToc: { ...designSettings.bookToc!, maxLevel: Number(e.target.value) }, version: (designSettings.version ?? 0) + 1, updatedAt: Date.now(), lastModifiedBy: 'user' }, t("רמות בתוכן העניינים"))}
+                    >
+                      <option value="1">{t("פרקים בלבד")}</option>
+                      <option value="2">{t("פרקים וכותרות")}</option>
+                      <option value="3">{t("שלוש רמות")}</option>
+                    </select>
+                  </div>
+                )}
                 <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] cursor-pointer text-[11px]">
                   <span>{t("הערות צד בשוליים החיצוניים, ליד הפסקה")}</span>
                   <input

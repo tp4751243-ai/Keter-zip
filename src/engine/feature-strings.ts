@@ -406,10 +406,33 @@ export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
   {
     id: 'split-title-head', category: 'head-foot', labelHe: 'שם הספר מחולק מעל הטורים', labelEn: 'Split title head',
     descriptionHe: 'חצי שם הספר מעל כל טור, הנושא (פרשה / יום טוב) באמצע, מספר הדף בפינה.',
-    params: [{ key: 'scale', type: 'number', default: 1.3, min: 0.8, max: 2.2, labelHe: 'גודל ביחס לגוף', labelEn: 'Size vs. body' }],
-    apply: (s, p) => E.updatePageElementsSettings(s, { splitTitleHeader: true, headerScale: num(p.scale) }, 'ai'),
+    params: [
+      { key: 'scale', type: 'number', default: 1.3, min: 0.8, max: 2.2, labelHe: 'גודל ביחס לגוף', labelEn: 'Size vs. body' },
+      { key: 'topic', type: 'number', default: 1, min: 0.6, max: 1, labelHe: 'גודל הנושא ביחס לשם', labelEn: 'Topic size vs. title' },
+    ],
+    apply: (s, p) => E.updatePageElementsSettings(s, { splitTitleHeader: true, headerScale: num(p.scale), ...(num(p.topic) !== undefined && (num(p.topic) !== 1 || s.pageElements?.headTopicScale !== undefined) ? { headTopicScale: num(p.topic) } : {}) }, 'ai'),
     remove: s => E.updatePageElementsSettings(s, { splitTitleHeader: false }, 'ai'),
-    detect: s => (s.pageElements?.splitTitleHeader ? { scale: s.pageElements.headerScale ?? 1.3 } : null),
+    detect: s => (s.pageElements?.splitTitleHeader ? { scale: s.pageElements.headerScale ?? 1.3, ...(s.pageElements.headTopicScale !== undefined && s.pageElements.headTopicScale !== 1 ? { topic: s.pageElements.headTopicScale } : {}) } : null),
+  },
+  {
+    id: 'head-rule', category: 'head-foot', labelHe: 'קו מתחת לכותרת', labelEn: 'Rule under the head',
+    descriptionHe: 'קו דק לרוחב הטקסט מתחת לכותרת העליונה, עם מעוין קטן באמצע או בלי.',
+    params: [{ key: 'style', type: 'choice', default: 'diamond', choices: ['diamond', 'plain'], labelHe: 'סגנון', labelEn: 'Style' }],
+    apply: (s, p) => E.updatePageElementsSettings(s, { headRule: p.style === 'plain' ? 'plain' : 'diamond' }, 'ai'),
+    remove: s => E.updatePageElementsSettings(s, { headRule: 'none' }, 'ai'),
+    detect: s => (s.pageElements?.headRule && s.pageElements.headRule !== 'none' ? { style: s.pageElements.headRule } : null),
+  },
+  {
+    id: 'book-toc', category: 'head-foot', labelHe: 'תוכן העניינים בספר', labelEn: 'Table of contents in the book',
+    descriptionHe: 'עמודי תוכן העניינים נוספים לספר אוטומטית ומסודרים: שני טורים, נקודות מוליכות, ראשי פרקים מודגשים.',
+    params: [
+      { key: 'position', type: 'choice', default: 'start', choices: ['start', 'end'], labelHe: 'מיקום', labelEn: 'Position' },
+      { key: 'columns', type: 'number', default: 2, min: 1, max: 2, labelHe: 'טורים', labelEn: 'Columns' },
+      { key: 'levels', type: 'number', default: 2, min: 1, max: 4, labelHe: 'רמות', labelEn: 'Levels' },
+    ],
+    apply: (s, p) => ({ ...s, bookToc: { enabled: true, position: p.position === 'end' ? 'end' : 'start', columns: num(p.columns) === 1 ? 1 : 2, maxLevel: num(p.levels) ?? 2 } }),
+    remove: s => ({ ...s, bookToc: { ...(s.bookToc ?? {}), enabled: false } }),
+    detect: s => (s.bookToc?.enabled ? { position: s.bookToc.position ?? 'start', columns: s.bookToc.columns ?? 2, levels: s.bookToc.maxLevel ?? 2 } : null),
   },
   {
     id: 'catchword', category: 'head-foot', labelHe: 'מילת קישור (השומר)', labelEn: 'Catchword',
@@ -520,6 +543,19 @@ export const FEATURES: ReadonlyArray<FeatureDef> = Object.freeze<FeatureDef[]>([
       const g = s.pageLayout.geometry;
       return { top: round(g.marginTop / PT_PER_MM, 10), bottom: round(g.marginBottom / PT_PER_MM, 10), inside: round(g.marginInside / PT_PER_MM, 10), outside: round(g.marginOutside / PT_PER_MM, 10) };
     },
+  },
+
+  {
+    id: 'margin-ratios', category: 'page', labelHe: 'שוליים ביחס לעמוד', labelEn: 'Margins as a share of the page',
+    descriptionHe: 'השוליים באחוזים מגובה העמוד (עליון, תחתון) ומרוחבו (פנימי, חיצוני) — יחסי הספר לדוגמה בכל גודל עמוד.',
+    params: (['top', 'bottom', 'inside', 'outside'] as const).map(k => ({ key: k, type: 'number' as const, min: 0, max: 30, labelHe: { top: 'עליון', bottom: 'תחתון', inside: 'פנימי', outside: 'חיצוני' }[k] + ' (%)', labelEn: `${k[0].toUpperCase()}${k.slice(1)} (%)` })),
+    apply: (s, p) => {
+      const g0 = s.pageLayout.geometry;
+      const pct = (k: string, of: number) => (num(p[k]) !== undefined ? Math.round(num(p[k])! * of) / 100 : undefined);
+      const g = { marginTop: pct('top', g0.pageHeight), marginBottom: pct('bottom', g0.pageHeight), marginInside: pct('inside', g0.pageWidth), marginOutside: pct('outside', g0.pageWidth) };
+      return E.updateLayoutSettings(s, { geometry: Object.fromEntries(Object.entries(g).filter(([, v]) => v !== undefined)) }, 'ai');
+    },
+    detect: () => null, // the margins themselves are detected by 'margins'
   },
 
   // ── engine ────────────────────────────────────────────────────────────

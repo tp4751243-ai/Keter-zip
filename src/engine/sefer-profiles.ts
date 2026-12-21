@@ -105,13 +105,25 @@ export const SEFER_PROFILES: Readonly<Record<string, ReadonlyArray<string>>> = O
     'folio(style=hebrew)',
     'opening-words(count=1, scale=1.12)',
     'chalon(pt=18, mode=opening-word)',
-    'paragraph-space(before=0, after=3)',
+    // v0.10.70 — the user's one-column defaults (the בחינת החכמה spread):
+    // a clear line of white between paragraphs (≈ 0.65 of the leading on
+    // top of the line itself), the last line of a paragraph centred
+    'paragraph-space(before=0, after=12.5)',
+    'last-line(align=center)',
     'heading-style(role=main_title, bold=true, size=22, align=center, before=16, after=20)',
     'heading-plaque(role=main_title)',
     'heading-style(role=chapter, bold=true, size=17, align=center, before=30, after=6)',
     'heading-style(role=subtitle, bold=true, size=14, align=center, before=0, after=8)',
     'section-divider(ornament=orn-tp-pearl-curl, width=86)',
     'running-head(chapter=true)',
+    // the head: the sefer name split to the two sides, the perek / parsha
+    // a little smaller in the middle, a rule with a small diamond under it
+    'split-title-head(scale=1.15, topic=0.85)',
+    'head-rule(style=diamond)',
+    // the reference's proportions: margins as a share of the page
+    'margin-ratios(top=11.8, bottom=8.4, inside=12.7, outside=13.6)',
+    // a table of contents laid out in the book, two columns, dotted leaders
+    'book-toc(position=start, columns=2, levels=2)',
   ],
 
   // ── Prayer ──
