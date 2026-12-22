@@ -306,7 +306,7 @@ function loadInitialBootState(): InitialBootState {
 const BACKGROUND_LAYOUT_MIN_UNITS = 400;
 
 export default function App() {
-  const { t, tf, dir, lang, toggleLanguage } = useLanguage();
+  const { t, tf, tm, dir, lang, toggleLanguage } = useLanguage();
   const initialBootRef = useRef<InitialBootState | null>(null);
   if (!initialBootRef.current) {
     initialBootRef.current = loadInitialBootState();
@@ -2982,7 +2982,7 @@ export default function App() {
     // The pages on screen are the previous layout while a new one is being
     // made: export only the finished, current book.
     if (layoutPending) {
-      window.alert('העימוד עדיין מתעדכן. המתינו שההודעה "מעמד את הספר" תיעלם ונסו שוב.');
+      window.alert(t('העימוד עדיין מתעדכן. המתינו שההודעה "מעמד את הספר" תיעלם ונסו שוב.'));
       return false;
     }
     setIsExportingPdf(true);
@@ -5315,7 +5315,7 @@ export default function App() {
           ) : (
             <AlertCircle className="w-4 h-4 text-[var(--ui-danger)] shrink-0" />
           )}
-          <span>{notification.message}</span>
+          <span>{tm(notification.message)}</span>
         </div>
       )}
 

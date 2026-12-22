@@ -719,7 +719,7 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
   onImportCommentaryUnits,
   findTextExcerpt,
 }) => {
-  const { t, dir, lang } = useLanguage();
+  const { t, dir, lang, tm } = useLanguage();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'm-1',
@@ -1178,7 +1178,7 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
                   : 'bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] text-[var(--ui-text-primary)]'
               }`}
             >
-              <p>{msg.text}</p>
+              <p>{tm(msg.text)}</p>
 
               {msg.proposedAction && (
                 <div className="mt-2.5 pt-2 border-t border-[var(--ui-border)] bg-[var(--ui-surface)] rounded-lg p-2.5">
@@ -1187,7 +1187,7 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
                     <span>{t('הצעה לאישורך:')}</span>
                   </div>
                   <p className="text-[11px] text-[var(--ui-text-secondary)] mb-2 font-mono">
-                    {msg.proposedAction.label}
+                    {tm(msg.proposedAction.label)}
                   </p>
 
                   {/* v0.3.0 — before/after diff: setting old → new, and for text
@@ -1197,18 +1197,18 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
                       {msg.proposedAction.diff.settingName && (
                         <p className="text-[var(--ui-text-secondary)]">
                           <span className="font-semibold text-[var(--ui-text-primary)]">
-                            {msg.proposedAction.diff.settingName}:{' '}
+                            {tm(msg.proposedAction.diff.settingName)}:{' '}
                           </span>
                           {msg.proposedAction.diff.oldValue !== undefined && (
                             <>
                               <span className="line-through opacity-70">
-                                {msg.proposedAction.diff.oldValue}
+                                {tm(String(msg.proposedAction.diff.oldValue))}
                               </span>
                               {' → '}
                             </>
                           )}
                           {msg.proposedAction.diff.newValue !== undefined && (
-                            <span className="font-medium">{msg.proposedAction.diff.newValue}</span>
+                            <span className="font-medium">{tm(String(msg.proposedAction.diff.newValue))}</span>
                           )}
                         </p>
                       )}

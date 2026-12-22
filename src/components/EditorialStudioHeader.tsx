@@ -192,7 +192,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   secondaryImportLinks,
   onMergeSecondaryImport,
 }) => {
-  const { t, tf, dir, lang } = useLanguage();
+  const { t, tf, tm, dir, lang } = useLanguage();
   const [openMenu, setOpenMenu] = useState<'project' | 'layout' | 'more' | null>(null);
   const [isSecondaryImportOpen, setIsSecondaryImportOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
@@ -624,7 +624,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
             disabled={!canUndo}
             title={
               canUndo
-                ? tf('בטל: {label} (Ctrl+Z)', { label: undoLabel || t("פעולה אחרונה") })
+                ? tf('בטל: {label} (Ctrl+Z)', { label: undoLabel ? tm(undoLabel) : t("פעולה אחרונה") })
                 : t("אין פעולות לביטול")
             }
             className="p-1.5 rounded hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
@@ -636,7 +636,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
             disabled={!canRedo}
             title={
               canRedo
-                ? tf('בצע מחדש: {label} (Ctrl+Y)', { label: redoLabel || t("פעולה אחרונה") })
+                ? tf('בצע מחדש: {label} (Ctrl+Y)', { label: redoLabel ? tm(redoLabel) : t("פעולה אחרונה") })
                 : t("אין פעולות לביצוע מחדש")
             }
             className="p-1.5 rounded hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] disabled:opacity-30 disabled:pointer-events-none transition-colors"

@@ -104,7 +104,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
   onFieldChange,
   onFieldPositionChange,
 }) => {
-  const { tf } = useLanguage();
+  const { t, tf } = useLanguage();
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   // v0.6.0 Part C (§8): drag state for a title-page field. A press that
@@ -219,13 +219,13 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     if (hasRow) continue;
     if (key === 'title' && (bookTitle ?? '').trim()) continue;
     const row = allFilledRows.find(r => r.fieldId === key) ?? null;
-    if (row) placeholders.push({ key, row, label: FIELD_LABELS[key] });
+    if (row) placeholders.push({ key, row, label: t(FIELD_LABELS[key]) });
   }
   titlePage.extraLines.forEach((line, i) => {
     if ((line.text ?? '').trim()) return;
     const key = `extra:${i}`;
     const row = allFilledRows.find(r => r.fieldId === 'extra' && r.extraIndex === i) ?? null;
-    if (row) placeholders.push({ key, row, label: 'שורה נוספת' });
+    if (row) placeholders.push({ key, row, label: t('שורה נוספת') });
   });
 
   // v0.9.9: template metadata rows (filled) + placeholders for the
@@ -253,7 +253,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     for (const key of template.primaryMetadata) {
       if ((metadata[key] ?? '').trim()) continue;
       const row = allFilledMetaRows.find(r => r.key === key) ?? null;
-      if (row) metadataPlaceholders.push({ key: `meta:${key}`, row, label: TITLE_PAGE_METADATA_LABELS_HE[key] });
+      if (row) metadataPlaceholders.push({ key: `meta:${key}`, row, label: t(TITLE_PAGE_METADATA_LABELS_HE[key]) });
     }
   }
 

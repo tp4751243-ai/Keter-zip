@@ -407,7 +407,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
       );
       applyWithHardRuleGuard(
         next,
-        `איפוס דריסה מקומית ביחידה ${selectedUnit.id} לסגנון האב`
+        `${t('איפוס דריסה מקומית ביחידה')} ${selectedUnit.id} ${t('לסגנון האב')}`
       );
     } else {
       const next = DesignSettingsEngine.resetRoleToDefault(
@@ -417,7 +417,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
       );
       applyWithHardRuleGuard(
         next,
-        `איפוס סגנון ${getSemanticRoleLabel(activeRole, lang)} לברירת מחדל גלובלית`
+        `${t('איפוס סגנון')} ${getSemanticRoleLabel(activeRole, lang)} ${t('לברירת מחדל גלובלית')}`
       );
     }
   };
@@ -461,24 +461,24 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     scopeLevel === 'local_word' && selectedWordInfo
       ? {
           tier: t("שינוי למילה אחת בלבד"),
-          desc: `שינויים חלים רק על המילה "${selectedWordInfo.wordText}"`,
+          desc: `${t('שינויים חלים רק על המילה')} "${selectedWordInfo.wordText}"`,
           icon: MousePointerClick,
         }
       : scopeLevel === 'local_unit' && selectedUnit
       ? {
           tier: t("שינוי לפסקה זו בלבד"),
-          desc: `שינויים חלים רק על היחידה הנבחרת (${selectedUnit.id})`,
+          desc: `${t('שינויים חלים רק על היחידה הנבחרת')} (${selectedUnit.id})`,
           icon: MousePointerClick,
         }
       : hasProjectRoleOverride
       ? {
           tier: t("סגנון של הספר הזה"),
-          desc: `חל על כל יחידות "${getSemanticRoleLabel(activeRole, lang)}" בספר`,
+          desc: lang === 'en' ? `Applies to every "${getSemanticRoleLabel(activeRole, lang)}" unit in the book` : `חל על כל יחידות "${getSemanticRoleLabel(activeRole, lang)}" בספר`,
           icon: FolderKanban,
         }
       : {
           tier: t("ברירת המחדל של התוכנה"),
-          desc: `חל על כל יחידות "${getSemanticRoleLabel(activeRole, lang)}" בספר`,
+          desc: lang === 'en' ? `Applies to every "${getSemanticRoleLabel(activeRole, lang)}" unit in the book` : `חל על כל יחידות "${getSemanticRoleLabel(activeRole, lang)}" בספר`,
           icon: Globe,
         };
 
@@ -582,7 +582,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
             }`}
           >
             {selectedWordInfo
-              ? `מילה: "${selectedWordInfo.wordText.slice(0, 7)}"`
+              ? `${t('מילה')}: "${selectedWordInfo.wordText.slice(0, 7)}"`
               : t("בחר מילה בדף")}
           </button>
         </div>

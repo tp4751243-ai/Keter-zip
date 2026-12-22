@@ -8,7 +8,7 @@ import { buildTitlePageResult } from '../engine/toc-engine';
 import { getSpecItem, readSpec, type SpecCategoryId } from '../engine/book-spec';
 import { specExplanation } from '../engine/book-spec-explain';
 import { PageCanvas } from './PageCanvas';
-import { useLanguage } from '../i18n/LanguageContext';
+import { useLanguage, translateUiString } from '../i18n/LanguageContext';
 
 /**
  * v0.10.40 — the live sample page of the custom-sefer setup: the real
@@ -215,6 +215,7 @@ const PagePreview: React.FC<{ page: PageTypesetResult; width: number; area: Retu
 
 /** A sketch of the pages no engine draws yet, from their values. */
 const SpecialSketch: React.FC<{ category: SpecCategoryId; settings: ProfessionalDesignSettings; width: number }> = ({ category, settings, width }) => {
+  const { lang } = useLanguage();
   const g = settings.pageLayout.geometry;
   const W = width;
   const H = Math.round((W * g.pageHeight) / g.pageWidth);
@@ -230,7 +231,7 @@ const SpecialSketch: React.FC<{ category: SpecCategoryId; settings: Professional
       <>
         {border !== 'none' && <rect x={W * 0.08} y={H * 0.06} width={W * 0.84} height={H * 0.88} fill="none" stroke="#1E1B18" strokeWidth={border === 'same' ? 2 : 1} strokeDasharray={border === 'scroll_corners' ? '1 0' : undefined} rx={border === 'scroll_corners' ? 6 : 0} />}
         {text(W / 2, H * 0.42, on ? String(v('innerTitle.text') || 'חלק ראשון') : '—', 18, 700)}
-        {!on && text(W / 2, H * 0.52, 'השער הפנימי כבוי', 10)}
+        {!on && text(W / 2, H * 0.52, translateUiString('השער הפנימי כבוי', lang), 10)}
       </>
     );
   } else if (category === 'back_credits') {
@@ -242,7 +243,7 @@ const SpecialSketch: React.FC<{ category: SpecCategoryId; settings: Professional
         {rows.map((r, i) => text(W / 2, H * 0.68 + i * 16, r, 10))}
         {rows.length === 0 && text(W / 2, H * 0.7, 'דפוס · זכויות · תודות', 10)}
       </>
-    ) : text(W / 2, H / 2, 'עמוד הקרדיטים כבוי', 10);
+    ) : text(W / 2, H / 2, translateUiString('עמוד הקרדיטים כבוי', lang), 10);
   } else if (category === 'index') {
     const parts = [['special.toc', 'תוכן העניינים'], ['special.indexSources', 'מפתח מקורות'], ['special.indexTopics', 'מפתח עניינים'], ['special.indexNames', 'מפתח שמות'], ['special.abbrevTable', 'ראשי תיבות'], ['special.dafTable', 'לוח דפים']].filter(([id]) => v(id) === true);
     body = parts.length ? (
@@ -258,7 +259,7 @@ const SpecialSketch: React.FC<{ category: SpecCategoryId; settings: Professional
         {parts.length > 1 && text(W / 2, H * 0.9, `ועוד: ${parts.slice(1).map(p => p[1]).join(', ')}`, 9)}
         {text(W / 2, H * 0.96, String(v('index.position')) === 'start' ? 'בתחילת הספר' : 'בסוף הספר', 8)}
       </>
-    ) : text(W / 2, H / 2, 'לא נבחרו מפתחות', 10);
+    ) : text(W / 2, H / 2, translateUiString('לא נבחרו מפתחות', lang), 10);
   } else {
     // spine: back · spine · front
     const spineMm = Number(v('spine.width') ?? 20) || 20;
@@ -273,7 +274,7 @@ const SpecialSketch: React.FC<{ category: SpecCategoryId; settings: Professional
         <text x={pw + sw / 2} y={h / 2} fontSize={Math.min(11, sw * 0.6)} fontWeight={700} textAnchor="middle" fontFamily='"Frank Ruhl Libre", serif' transform={`rotate(90 ${pw + sw / 2} ${h / 2})`}>{String(v('spine.text') || 'שם הספר')}</text>
         {text(pw / 2, h * 0.4, String(v('spine.backText') || 'כריכה אחורית'), 9)}
         {text(pw + sw + pw / 2, h * 0.4, 'כריכה קדמית', 10, 700)}
-        {text(W / 2, h + 18, `שדרה ${spineMm} מ״מ${v('spine.cover') === true ? ' · כריכה מלאה פעילה' : ''}`, 9)}
+        {text(W / 2, h + 18, lang === 'en' ? `Spine ${spineMm} mm${v('spine.cover') === true ? ' · full cover on' : ''}` : `שדרה ${spineMm} מ״מ${v('spine.cover') === true ? ' · כריכה מלאה פעילה' : ''}`, 9)}
       </g>
     );
   }

@@ -102,7 +102,7 @@ export const ThumbnailOverview: React.FC<ThumbnailOverviewProps> = ({
             <BookOpen className="w-4 h-4 text-[var(--ui-accent)]" />
             <span>{t('כל דפי הספר')}</span>
             <span className="text-xs font-normal text-[var(--ui-text-secondary)]">
-              {t(`${pages.length} דפים — לחץ על דף כדי לפתוח אותו`)}
+              {pages.length} {t('דפים — לחץ על דף כדי לפתוח אותו')}
             </span>
           </div>
           <button
@@ -158,7 +158,7 @@ export const ThumbnailOverview: React.FC<ThumbnailOverviewProps> = ({
                         {t('דף')} {thumb.pageNumberHebrew}
                       </span>
                       <span className="text-[10px] text-[var(--ui-text-secondary)]">
-                        {t(`${thumb.lineCount} שורות`)}
+                        {thumb.lineCount} {t('שורות')}
                       </span>
                     </div>
                     <span className="text-[10px] text-[var(--ui-text-secondary)] truncate">

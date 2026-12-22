@@ -251,10 +251,10 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
         ) : (
         <span className="text-[11px] font-medium text-[var(--ui-text-primary)] max-w-[165px] truncate">
           {selectedWordInfo
-            ? `מילה: "${selectedWordInfo.wordText}"`
+            ? `${t('מילה')}: "${selectedWordInfo.wordText}"`
             : selectedUnit
-            ? `יחידה: ${roleLabel.split(' ')[0]}`
-            : `סגנון: ${roleLabel.split(' ')[0]}`}
+            ? `${t('יחידה')}: ${roleLabel.split(' ')[0]}`
+            : `${t('סגנון')}: ${roleLabel.split(' ')[0]}`}
         </span>
         )}
         {(selectedUnit || selectedWordInfo) && (

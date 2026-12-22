@@ -93,7 +93,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   undoLabel,
   redoLabel,
 }) => {
-  const { t, dir } = useLanguage();
+  const { t, tm, dir } = useLanguage();
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
 
@@ -280,7 +280,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               <div className="flex items-center gap-2.5 truncate">
                 <Undo2 className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
                 <span className="truncate">
-                  {undoLabel ? `ביטול: ${undoLabel}` : t("ביטול פעולה אחרונה")}
+                  {undoLabel ? `${t('ביטול:')} ${tm(undoLabel)}` : t("ביטול פעולה אחרונה")}
                 </span>
               </div>
               <span className="text-[10px] text-slate-500 font-mono shrink-0" dir="ltr">
@@ -298,7 +298,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               <div className="flex items-center gap-2.5 truncate">
                 <Redo2 className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
                 <span className="truncate">
-                  {redoLabel ? `ביצוע מחדש: ${redoLabel}` : t("ביצוע מחדש")}
+                  {redoLabel ? `${t('ביצוע מחדש:')} ${tm(redoLabel)}` : t("ביצוע מחדש")}
                 </span>
               </div>
               <span className="text-[10px] text-slate-500 font-mono shrink-0" dir="ltr">
