@@ -1,6 +1,6 @@
 name: Build Windows EXE
 
-# Builds the Keter Typesetter desktop app on a Windows runner and publishes
+# Builds the Tzura (צורה) desktop app on a Windows runner and publishes
 # the NSIS installer (.exe) on a GitHub Release (tag v<version>). Releases
 # have no artifact-storage quota, so this never fails the way artifact
 # uploads did. No signing yet, so Windows SmartScreen may show a warning
@@ -164,14 +164,14 @@ jobs:
         shell: pwsh
         run: |
           $f = "release-notes/${{ steps.version.outputs.version }}.md"
-          if (-not (Test-Path $f)) { "Keter Typesetter ${{ steps.version.outputs.version }}" | Out-File -FilePath $f -Encoding utf8 }
+          if (-not (Test-Path $f)) { "Tzura ${{ steps.version.outputs.version }}" | Out-File -FilePath $f -Encoding utf8 }
           "path=$f" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Publish installer to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
-          name: Keter Typesetter v${{ steps.version.outputs.version }}
+          name: Tzura v${{ steps.version.outputs.version }}
           body_path: ${{ steps.notes.outputs.path }}
           files: |
             release/*.exe

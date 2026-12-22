@@ -45,7 +45,7 @@ export const WelcomeModal: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       className="keter-dialog-backdrop keter-fade-in" style={{ zIndex: 70 }}
       role="dialog"
       aria-modal="true"
-      aria-label={t('איך משתמשים בכתר?')}
+      aria-label={t('איך משתמשים בצורה?')}
       onClick={onClose}
     >
       <div
@@ -58,10 +58,10 @@ export const WelcomeModal: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             </div>
             <div>
               <h2 className="text-base font-bold text-[var(--ui-text-primary)]">
-                {t('ברוכים הבאים לכתר')}
+                {t('ברוכים הבאים לצורה')}
               </h2>
               <p className="text-xs text-[var(--ui-text-secondary)] mt-0.5 leading-snug">
-                {t('כתר הופך קובץ Word לספר קודש מעומד, מוכן לדפוס.')}
+                {t('צורה הופכת קובץ Word לספר קודש מעומד, מוכן לדפוס.')}
               </p>
             </div>
           </div>

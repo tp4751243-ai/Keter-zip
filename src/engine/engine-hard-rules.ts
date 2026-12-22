@@ -1009,7 +1009,11 @@ export const ENGINE_HARD_RULES: ReadonlyArray<EngineHardRuleDefinition> = Object
     descriptionHe:
       'איסור מוחלט על ירידה מתחת לרוחב הקריאה הפיזי המינימלי של המנוע (135pt למקור, 78pt למפרשים).',
     blocksPagination: true,
-    blocksExport: true,
+    // v0.10.83 — never blocks the export: a small page or two columns set
+    // a 131pt source line that prints well, and the user could not export
+    // their book at all ("ייצוא נחסם…"). The layout keeps its own minimum;
+    // this check stays a warning in the report.
+    blocksExport: false,
     blocksAiCandidateSelection: true,
     userEditable: false,
     check: (ctx: EngineHardRuleMachineContext): EngineHardRuleCheckOutcome => {

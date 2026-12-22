@@ -342,6 +342,11 @@ export interface ChosenSetup {
    * the user's choice, so the "files win" re-classification never replaces it.
    */
   autoLayout?: boolean;
+  /**
+   * v0.10.83 — the new-book screen without a type picked: the program
+   * chooses the book type from the files; the setup carries only the size.
+   */
+  filesDecide?: boolean;
   /** v0.10.44 — commentary → source links found in the studio's files. */
   links?: RavTextLink[];
   /** v0.10.44 — what the auto layout laid the book out as (the toast). */

@@ -57,7 +57,7 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
           </div>
           <span className="font-bold text-slate-100 tracking-tight whitespace-nowrap text-[13px]">
             
-            {t("כתר · Keter Studio")}
+            {t("צורה")}
           </span>
         </div>
 

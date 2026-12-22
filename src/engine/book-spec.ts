@@ -200,9 +200,16 @@ const CATEGORY_OVERRIDE: Record<string, SpecCategoryId> = {
 
 const MM = 72 / 25.4;
 const r1 = (n: number) => Math.round(n * 10) / 10;
-const main = (s: ProfessionalDesignSettings) => E.resolveStyle(s, { role: 'main_source' as ContentRole });
-const setMainPara = (s: ProfessionalDesignSettings, p: Partial<ParagraphStyleSettings>) => E.updateRoleParagraphStyle(s, 'main_source', p, 'user');
-const setMainChar = (s: ProfessionalDesignSettings, c: Partial<CharacterStyleSettings>) => E.updateRoleCharacterStyle(s, 'main_source', c, 'user');
+/**
+ * v0.10.83 — the style the paragraph and letter settings edit. The book
+ * settings screen edits a style (the source, a commentary, the notes…):
+ * readSpecFor / writeSpecFor set it around one read or write. Outside them
+ * it is the main source, as before.
+ */
+let styleTarget: ContentRole = 'main_source';
+const main = (s: ProfessionalDesignSettings) => E.resolveStyle(s, { role: styleTarget });
+const setMainPara = (s: ProfessionalDesignSettings, p: Partial<ParagraphStyleSettings>) => E.updateRoleParagraphStyle(s, styleTarget, p, 'user');
+const setMainChar = (s: ProfessionalDesignSettings, c: Partial<CharacterStyleSettings>) => E.updateRoleCharacterStyle(s, styleTarget, c, 'user');
 const geo = (s: ProfessionalDesignSettings) => s.pageLayout.geometry;
 const setGeo = (s: ProfessionalDesignSettings, g: Record<string, number>) => E.updateLayoutSettings(s, { geometry: g }, 'user');
 const num = (v: SpecValue) => (typeof v === 'number' ? v : Number(v));
@@ -334,7 +341,7 @@ const KETER_ITEMS: SpecItem[] = [
     let next = s;
     for (const role of Object.keys(s.roleStyles) as ContentRole[]) {
       const para = E.resolveStyle(next, { role }).paragraph;
-      if (role === 'main_source') {
+      if (role === styleTarget) {
         next = E.updateRoleParagraphStyle(next, role, n > 0 ? { indentMode: 'chalon_opening_word', chalonWordCount: n, firstLineIndentPt: 0, hangingIndentPt: 0 } : { indentMode: 'none' }, 'user');
       } else if (n > 0 && String(para.indentMode ?? '').startsWith('chalon')) {
         next = E.updateRoleParagraphStyle(next, role, { chalonWordCount: n }, 'user');
@@ -482,6 +489,44 @@ export function writeSpec(s: ProfessionalDesignSettings, id: string, value: Spec
   const next = it.write ? it.write(s, v) : s;
   // the value is also recorded with the book (so it travels as a string)
   return { ...next, bookSpec: { ...(next.bookSpec ?? {}), [id]: v } };
+}
+
+/** v0.10.83 — one read with the paragraph / letter settings on this style. */
+export function readSpecFor(s: ProfessionalDesignSettings, id: string, role: ContentRole): SpecValue | undefined {
+  const prev = styleTarget;
+  styleTarget = role;
+  try {
+    const it = BY_ID.get(id);
+    if (role !== 'main_source' && it?.read) {
+      try { const v = it.read(s); if (v !== undefined && v !== null) return v; } catch { /* default */ }
+      return it.default;
+    }
+    return readSpec(s, id);
+  } finally {
+    styleTarget = prev;
+  }
+}
+
+/**
+ * v0.10.83 — one write on this style. A style other than the main source
+ * is not recorded in the book's specification (that list is the main
+ * text's), only in the style itself.
+ */
+export function writeSpecFor(s: ProfessionalDesignSettings, id: string, value: SpecValue, role: ContentRole): ProfessionalDesignSettings {
+  const prev = styleTarget;
+  styleTarget = role;
+  try {
+    const next = writeSpec(s, id, value);
+    if (role === 'main_source') return next;
+    const it = BY_ID.get(id);
+    if (!it?.write) return next;
+    const spec = { ...(next.bookSpec ?? {}) };
+    if (s.bookSpec && id in s.bookSpec) spec[id] = s.bookSpec[id];
+    else delete spec[id];
+    return { ...next, bookSpec: spec };
+  } finally {
+    styleTarget = prev;
+  }
 }
 
 /** Apply many items in category order (page first, designs last). */

@@ -1,7 +1,7 @@
 /**
  * v0.10.47 — the topics of the full-screen "book design" screen
  * (components/BookSettingsBrowser.tsx), after the user's sample page
- * ("כתר · עיצוב ספר"): ten plain-language areas a first-time typesetter
+ * ("צורה · עיצוב ספר"): ten plain-language areas a first-time typesetter
  * can find their way in. Every setting of the book specification
  * (engine/book-spec.ts) lands in exactly one area —
  * scripts/training/settings-areas-test.ts fails the build otherwise.

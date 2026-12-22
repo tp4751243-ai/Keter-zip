@@ -203,7 +203,8 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
   return (
     <div
       dir={dir}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--ui-surface)] border border-[var(--ui-border)] shadow-[var(--ui-floating-shadow)] text-xs text-[var(--ui-text-primary)] select-none transition-all"
+      data-testid="style-bar"
+      className="flex flex-wrap w-full items-center gap-1.5 px-3 py-1.5 bg-[var(--ui-surface)] text-xs text-[var(--ui-text-primary)] select-none transition-all"
     >
       {/* Active Target Badge */}
       <div className="flex items-center gap-1.5 pe-2 border-e border-[var(--ui-border)]">
@@ -396,71 +397,71 @@ export const FloatingContextToolbar: React.FC<FloatingContextToolbarProps> = ({
         <Bold className="w-3.5 h-3.5" />
       </button>
 
-      {/* Paragraph Alignment Buttons */}
-      <div className="flex items-center bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded p-0.5 gap-0.5">
-        {(
-          [
-            { id: 'justify', icon: AlignJustify, label: t("יישור מלא (בלוק)") },
-            { id: 'right', icon: AlignRight, label: t("יישור לימין") },
-            { id: 'center', icon: AlignCenter, label: t("מרכוז") },
-          ] as Array<{ id: DesignAlignment; icon: any; label: string }>
-        ).map(al => {
-          const Icon = al.icon;
-          const active = paraStyle.alignment === al.id;
-          return (
-            <button
-              key={al.id}
-              onClick={() =>
-                applyParaChange({ alignment: al.id }, lang === 'en' ? `Alignment: ${al.label}` : `יישור: ${al.label}`)
-              }
-              className={`p-1 rounded transition-colors ${
-                active
-                  ? 'bg-[var(--ui-surface)] text-[var(--ui-accent)] shadow-2xs border border-[var(--ui-border)]'
-                  : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]'
-              }`}
-              title={al.label}
-            >
-              <Icon className="w-3.5 h-3.5" />
-            </button>
-          );
-        })}
-      </div>
-
-      {/* v0.5.0 Part B (Module 5): Auto-Center the selected block (or the
-          current role when nothing is selected) — equal side margins and
-          equal space above/below. Writes through the same paragraph styles
-          the preview renders, so the page updates live.
-          v0.6.0 (Part B): with a block selected, the genuine centring
-          (App's `onAutoCenterBlock`) is used instead — the block is
-          centred on its own page, horizontally and vertically. */}
-      <button
-        onClick={() => {
-          if (selectedUnit && onAutoCenterBlock) {
-            onAutoCenterBlock();
-            return;
-          }
-          const next = DesignSettingsEngine.autoCenterBlock(
-            designSettings,
-            selectedUnit ? { unitId: selectedUnit.id } : { role: activeRole },
-            'user'
-          );
-          onUpdateDesignSettings(next, `${t('מרכוז הפסקה')} (${roleLabel})`);
-        }}
-        className="p-1.5 rounded border border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-accent)] hover:bg-[var(--ui-surface-hover)] transition-colors"
-        title={t('מרכוז אוטומטי')}
-      >
-        <AlignCenter className="w-3.5 h-3.5" />
-      </button>
+      {/* Paragraph Alignment Buttons — v0.10.83 (the user's document, B8):
+          one group, every button alike, with the window ("חלון") beside
+          the alignments. */}
+      {(() => {
+        const isChalon = String(paraStyle.indentMode ?? '').startsWith('chalon');
+        const btn = (key: string, active: boolean, onClick: () => void, label: string, icon: React.ReactNode, testId?: string) => (
+          <button
+            key={key}
+            type="button"
+            data-testid={testId}
+            aria-pressed={active}
+            onClick={onClick}
+            className={`w-7 h-7 flex items-center justify-center rounded transition-colors ${
+              active
+                ? 'bg-[var(--ui-surface)] text-[var(--ui-accent)] shadow-2xs border border-[var(--ui-border)]'
+                : 'border border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]'
+            }`}
+            title={label}
+          >
+            {icon}
+          </button>
+        );
+        return (
+          <div className="flex items-center bg-[var(--ui-surface-subtle)] border border-[var(--ui-border)] rounded p-0.5 gap-0.5" data-testid="style-bar-align">
+            {(
+              [
+                { id: 'justify', icon: AlignJustify, label: t("יישור מלא (בלוק)") },
+                { id: 'right', icon: AlignRight, label: t("יישור לימין") },
+                { id: 'center', icon: AlignCenter, label: t("מרכוז") },
+              ] as Array<{ id: DesignAlignment; icon: any; label: string }>
+            ).map(al => {
+              const Icon = al.icon;
+              return btn(al.id, paraStyle.alignment === al.id,
+                () => applyParaChange({ alignment: al.id }, lang === 'en' ? `Alignment: ${al.label}` : `יישור: ${al.label}`),
+                al.label, <Icon className="w-3.5 h-3.5" />);
+            })}
+            {btn('chalon', isChalon,
+              () => applyParaChange(
+                isChalon
+                  ? { indentMode: 'none' }
+                  : { indentMode: 'chalon_opening_word', chalonWordCount: paraStyle.chalonWordCount || 2, firstLineIndentPt: 0, hangingIndentPt: 0 },
+                isChalon ? t('ביטול חלון') : t('חלון')
+              ),
+              t('חלון — המילים הראשונות בולטות והשורה השנייה מתחילה מתחתן'),
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" aria-hidden="true">
+                <rect x="9" y="2" width="5" height="5" fill="currentColor" opacity="0.85" />
+                <path d="M2 3.5h5.5M2 6h5.5M2 9h12M2 12h12" stroke="currentColor" strokeWidth="1.4" />
+              </svg>,
+              'style-bar-chalon')}
+          </div>
+        );
+      })()}
 
       {/* v0.10.57 (client items 23, 24, 36) — the knee-line toggle, the
           "Gemara and commentaries" shortcut and push/pull line are no longer
-          offered here; the engine features behind them are unchanged. */}
+          offered here; v0.10.83 — nor the separate auto-center (it looked
+          like a second "center" button). */}
 
-      {/* Open Full Inspector Button — v0.10.39: the editor by category */}
+      {/* All the style's settings — in the book settings, by style */}
       <button
+        type="button"
+        data-testid="style-bar-more"
         onClick={() => onOpenInspectorTab('book_spec')}
-        className="p-1.5 rounded text-[var(--ui-text-secondary)] hover:text-[var(--ui-accent)] hover:bg-[var(--ui-surface-hover)] transition-colors"
-        title={t("פתח את כל אפשרויות העיצוב")}
+        className="w-7 h-7 flex items-center justify-center rounded border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-accent)] transition-colors"
+        title={t("כל ההגדרות של הסגנון")}
       >
         <Sliders className="w-3.5 h-3.5" />
       </button>

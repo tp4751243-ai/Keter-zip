@@ -162,6 +162,29 @@ function isCustomMarkRun(r: Element | null): boolean {
   return false;
 }
 
+/**
+ * v0.10.83 — a run's text in document order: <w:t> text, and a space for a
+ * tab or a line break (<w:tab/>, <w:br/>, <w:cr/>) — a word on each side of
+ * a tab is two words, not one; a non-breaking hyphen is a hyphen.
+ */
+export function docxRunText(r: Element): string {
+  let out = '';
+  const walk = (n: Element) => {
+    for (let c = n.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 1) continue;
+      const el = c as Element;
+      const name = el.nodeName;
+      if (name === 'w:t') out += el.textContent || '';
+      else if (name === 'w:tab' || name === 'w:br' || name === 'w:cr') out += ' ';
+      else if (name === 'w:noBreakHyphen') out += '-';
+      else if (name === 'w:rPr' || name === 'w:delText' || name === 'w:instrText') continue;
+      else walk(el);
+    }
+  };
+  walk(r);
+  return out;
+}
+
 export class DocxImporter {
   /**
    * Import a DOCX file buffer and build the complete DocumentModel
@@ -428,11 +451,12 @@ export class DocxImporter {
         if (elem.nodeName === 'w:p') {
           // Extract text (v0.10.41: a note's custom mark — "*" after a
           // <w:footnoteReference w:customMarkFollows> — is not body text)
-          const tNodes = elem.getElementsByTagName('w:t');
+          // v0.10.83 — run by run, so a tab or line break is a space
+          const pRuns = elem.getElementsByTagName('w:r');
           let text = '';
-          for (let j = 0; j < tNodes.length; j++) {
-            if (isCustomMarkRun(tNodes[j].parentNode as Element | null)) continue;
-            text += tNodes[j].textContent || '';
+          for (let j = 0; j < pRuns.length; j++) {
+            if (isCustomMarkRun(pRuns[j])) continue;
+            text += docxRunText(pRuns[j]);
           }
           text = text.trim();
           // v0.9.8 Phase 2 — nikud sanitisation (NFC, drop orphan marks,
@@ -862,11 +886,7 @@ export class DocxImporter {
 
     for (let i = 0; i < rNodes.length; i++) {
       const rElem = rNodes[i];
-      const tNodes = rElem.getElementsByTagName('w:t');
-      let runText = '';
-      for (let j = 0; j < tNodes.length; j++) {
-        runText += tNodes[j].textContent || '';
-      }
+      let runText = docxRunText(rElem);
       // v0.10.41 — a custom note mark ("*") is the note's mark, not text
       const customMark = isCustomMarkRun(rElem) ? runText.trim() : undefined;
       if (customMark !== undefined) runText = '';

@@ -1326,6 +1326,10 @@ export interface FootnoteDesignSettings {
   separatorWidthRatio: number;
   separatorSpacingAbovePt: number;
   separatorSpacingBelowPt: number;
+  /** v0.10.83 — the ornament between the text and the notes (engine/footnote-separator.ts). */
+  separatorOrnament?: import('../engine/footnote-separator').FootnoteSeparatorOrnament;
+  /** v0.10.83 — words in the middle of the ornament (optional). */
+  separatorWords?: string;
   indentPt: number;
   placement: 'bottom_of_page' | 'below_text';
   justifyMultiLineFootnotes: boolean;
@@ -1430,6 +1434,11 @@ export interface ProfessionalDesignSettings {
    * book, and they are strings like any other ("notes.restart(פרק)").
    */
   bookSpec?: Record<string, string | number | boolean>;
+  /**
+   * v0.10.83 — the page's background: none (white paper, the default) or a
+   * colour the user picked. Drawn on the canvas and in the PDF.
+   */
+  pageBackground?: { color?: string };
   projectId?: string;
   version: number;
   revision: number;

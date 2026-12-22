@@ -20,6 +20,15 @@ const os = require('node:os');
 const fs = require('node:fs/promises');
 const { fileURLToPath } = require('node:url');
 
+// v0.10.83 — the program is called צורה now (product name "Tzura"). The
+// saved projects, recent list, settings and licence live in the folder of
+// the old name; keep using it, so nothing is lost on the update.
+try {
+  app.setPath('userData', path.join(app.getPath('appData'), 'Keter Typesetter'));
+} catch {
+  /* the default folder */
+}
+
 // The dev server is only ever used from a source checkout (`electron .`):
 // an installed copy ignores KETER_DEV, so nobody can point it at another
 // page by setting an environment variable.
@@ -107,7 +116,7 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    title: 'Keter Typesetter',
+    title: 'צורה',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     backgroundColor: '#F4F2ED',
     autoHideMenuBar: true,

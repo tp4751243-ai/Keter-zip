@@ -88,6 +88,12 @@ interface DocxImportHubProps {
   blockedReason?: string;
   /** Hide the legacy one-click sample document grid (used by the streamlined Home 2-step wizard). */
   hideSamples?: boolean;
+  /**
+   * v0.10.83 — the new-book screen: every file gets a name (the title of
+   * its column or block on the page, e.g. "טורי זהב") and a level (top
+   * source, commentary 1/2/3, verse, footnotes), guessed from the file name.
+   */
+  nameFiles?: boolean;
   /** Optional explicit book title entered in the wizard; overrides filename-derived title on import. */
   projectTitleOverride?: string;
   /** Optional quiet fallback action when no files are uploaded yet in wizard mode. */
@@ -107,6 +113,8 @@ interface UploadedFileEntry {
   file: File;
   name: string;
   role: ContentRole;
+  /** v0.10.83 — the file's name in the book (column / block title). */
+  title: string;
   sizeKb: number;
   /** Wizard slot this file was dropped into (slot mode only). */
   slotKey?: string;
@@ -131,13 +139,35 @@ interface UploadedFileEntry {
  */
 export const DOCX_HUB_ROLE_OPTIONS: ReadonlyArray<{ role: ContentRole; labelHe: string; labelEn: string }> =
   Object.freeze([
-    { role: 'main_source', labelHe: 'טקסט מקור ראשי (גמרא / חומש)', labelEn: 'Main source text (Gemara / Chumash)' },
+    { role: 'main_source', labelHe: 'מקור עליון (גמרא / חומש / שולחן ערוך)', labelEn: 'Top source (Gemara / Chumash / Shulchan Aruch)' },
+    { role: 'primary_comment', labelHe: 'מפרש 1 (רש״י / מגן אברהם)', labelEn: 'Commentary 1 (Rashi / Magen Avraham)' },
+    { role: 'secondary_comment', labelHe: 'מפרש 2 (תוספות / ביאור הגר״א)', labelEn: 'Commentary 2 (Tosafot / Biur HaGra)' },
+    { role: 'tertiary_comment', labelHe: 'מפרש 3 (עין משפט / ט״ז / באר הגולה)', labelEn: 'Commentary 3 (Ein Mishpat / Taz / Be\'er HaGolah)' },
     { role: 'verse', labelHe: 'פסוק / תרגום (תרגום אונקלוס)', labelEn: 'Verse / Targum (Targum Onkelos)' },
-    { role: 'primary_comment', labelHe: 'פירוש ראשון (רש״י)', labelEn: 'First commentary (Rashi)' },
-    { role: 'secondary_comment', labelHe: 'פירוש שני (תוספות)', labelEn: 'Second commentary (Tosafot)' },
-    { role: 'tertiary_comment', labelHe: 'פירוש שלישי (עין משפט / מסורת הש״ס)', labelEn: 'Third commentary (Ein Mishpat / Mesorat HaShas)' },
     { role: 'footnote', labelHe: 'הערות שוליים', labelEn: 'Footnotes' },
   ]);
+
+/** v0.10.83 — a file's name in the book, from its file name ("טורי_זהב.docx" → "טורי זהב"). */
+export function titleFromFileName(fileName: string): string {
+  return fileName.replace(/\.docx$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * v0.10.83 — the level a file gets from its name: the names a Shulchan
+ * Aruch's mefarshim are sold under (the same levels as the Shulchan Aruch
+ * card's slots), then the importer's guess. `sure` is false when nothing in
+ * the name says it (then the file takes the next free level).
+ */
+export function levelFromFileName(fileName: string): { role: ContentRole; sure: boolean } {
+  const n = fileName.toLowerCase().replace(/[-_]+/g, ' ');
+  if (/מגן אברהם|מג"א|מג״א/.test(n)) return { role: 'primary_comment', sure: true };
+  if (/גר"א|גר״א|גרא|הגר/.test(n)) return { role: 'secondary_comment', sure: true };
+  if (/טורי זהב|ט"ז|ט״ז|^טז\b|באר הגולה|שפתי כהן|ש"ך|ש״ך/.test(n)) return { role: 'tertiary_comment', sure: true };
+  if (/שולחן ערוך|שלחן ערוך|שו"ע|שו״ע|מחבר/.test(n)) return { role: 'main_source', sure: true };
+  const role = DocxImporter.autoDetectRole(fileName, '');
+  const sure = role !== 'main_source' || /גמרא|מקור|משנה|chumash|gemara/.test(n);
+  return { role, sure };
+}
 
 /**
  * v0.9.7 — body roles the user's per-file tag may retag. The user's tag
@@ -208,6 +238,7 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
   generateLabel,
   blockedReason,
   hideSamples = false,
+  nameFiles = false,
   projectTitleOverride,
   onStartEmptyInArchetype,
   startEmptyLabel,
@@ -384,11 +415,26 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
       // v0.9.8 Phase 1 — a file dropped into a wizard slot takes the
       // slot's role instantly (no guessing); otherwise the v0.9.7
       // filename auto-detect applies.
-      const detectedRole = slot ? slot.role : DocxImporter.autoDetectRole(file.name, '');
+      let detectedRole: ContentRole;
+      if (slot) {
+        detectedRole = slot.role;
+      } else {
+        // v0.10.83 — a name that says nothing takes the next free level
+        // (the first file the top source, then commentary 1, 2, 3)
+        const lv = levelFromFileName(file.name);
+        detectedRole = lv.role;
+        if (!lv.sure) {
+          const taken = new Set([...filesList, ...newEntries].map(e => e.role));
+          detectedRole =
+            (['main_source', 'primary_comment', 'secondary_comment', 'tertiary_comment'] as ContentRole[]).find(r => !taken.has(r)) ??
+            'tertiary_comment';
+        }
+      }
       newEntries.push({
         id: `hub-${++idCounterRef.current}`,
         file,
         name: file.name,
+        title: slot?.fileTitleHe ?? titleFromFileName(file.name),
         role: detectedRole,
         sizeKb: Math.round(file.size / 1024),
         slotKey,
@@ -428,6 +474,10 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
       }
       return prev.filter((_, i) => i !== index);
     });
+  };
+
+  const handleTitleChange = (index: number, title: string) => {
+    setFilesList(prev => prev.map((item, i) => (i === index ? { ...item, title } : item)));
   };
 
   const handleRoleChange = (index: number, newRole: ContentRole) => {
@@ -494,7 +544,13 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
         }
         // v0.10.80 — a file dropped in a named mefaresh slot (Taz, Magen
         // Avraham…) is titled by the slot when it has no title line
-        const slotTitle = item.slotKey ? slots.find(s => s.key === item.slotKey)?.fileTitleHe : undefined;
+        // v0.10.83 — on the new-book screen, the name the user gave the
+        // file (a commentary's column title)
+        const slotTitle = item.slotKey
+          ? slots.find(s => s.key === item.slotKey)?.fileTitleHe
+          : nameFiles && filesList.length > 1 && item.role !== 'main_source' && item.role !== 'footnote' && item.title.trim()
+            ? item.title.trim()
+            : undefined;
         const fileUnits = allUnits.filter(u => u.importFileIndex === i);
         const firstHead = fileUnits.find(u => u.role === 'heading' || u.role === 'chapter' || u.role === 'main_title' || u.role === 'siman');
         const ownTitle = !!firstHead && fileUnits.indexOf(firstHead) <= 1 &&
@@ -905,10 +961,21 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
           <div className={`${tone.panel} rounded-lg border overflow-hidden divide-y divide-[var(--ui-border)]`}>
             {filesList.map((entry, idx) => (
               <div key={idx} className="p-3 flex items-center justify-between gap-3 text-xs">
-                <div className="flex flex-col min-w-0">
+                <div className="flex flex-col min-w-0 flex-1">
+                  {nameFiles && (
+                    <input
+                      type="text"
+                      value={entry.title}
+                      onChange={e => handleTitleChange(idx, e.target.value)}
+                      placeholder={t('שם (למשל: טורי זהב)')}
+                      aria-label={t('שם הקובץ בספר')}
+                      data-testid={`${testIdPrefix}-title-${idx}`}
+                      className={`${tone.input} border rounded px-2 py-1 text-sm font-semibold mb-1 w-full max-w-xs focus:outline-none focus:border-[var(--ui-accent)]`}
+                    />
+                  )}
                   <div className="flex items-center gap-2 min-w-0">
                     <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span className={`truncate font-medium ${tone.strong}`}>{entry.name}</span>
+                    <span className={`truncate ${nameFiles ? tone.muted : `font-medium ${tone.strong}`}`}>{entry.name}</span>
                     <span className={`text-[10px] ${tone.faint} font-mono`}>({entry.sizeKb} KB)</span>
                   </div>
                   {/* v0.9.8 Phase 1 — per-file preview stats (same counts as the wizard slots). */}
@@ -923,7 +990,7 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className={`${tone.muted} text-[11px]`}>{t("תפקיד הקובץ:")}</span>
+                  <span className={`${tone.muted} text-[11px]`}>{nameFiles ? t('רמה:') : t("תפקיד הקובץ:")}</span>
                   <select
                     value={entry.role}
                     data-testid={`${testIdPrefix}-role-${idx}`}

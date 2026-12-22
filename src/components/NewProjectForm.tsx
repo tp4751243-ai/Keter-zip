@@ -14,7 +14,6 @@ import { BookLayoutType } from '../types/typesetter';
 import { useLanguage } from '../i18n/LanguageContext';
 import { BookSizePicker } from './BookSizePicker';
 import type { BookTrim } from '../engine/book-sizes';
-import { SpreadLayoutStudio } from './SpreadLayoutStudio';
 import {
   HistoricalLayoutSummary,
 } from '../engine/historical-layouts';
@@ -134,7 +133,7 @@ export function groupHistoricalLibrary(
 }
 
 interface NewProjectFormProps {
-  /** Default title (the modal and Home both use t("ספר חדש — כתר")). */
+  /** Default title (the modal and Home both use t("ספר חדש")). */
   initialTitle: string;
   /** Default base layout (the modal takes currentLayoutType; Home too). */
   initialLayout: BookLayoutType;
@@ -187,6 +186,12 @@ interface NewProjectFormProps {
    * so nothing chosen is lost between steps). Omitted (the modal): all.
    */
   wizardStep?: 1 | 2;
+  /**
+   * v0.10.83 — the new-book screen: the program picks the book type from
+   * the files (the setup says `filesDecide`) until the user opens "change"
+   * and picks a card.
+   */
+  autoType?: boolean;
 }
 
 export const NewProjectForm: React.FC<NewProjectFormProps> = ({
@@ -203,6 +208,7 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   className = 'space-y-5 text-xs',
   testId,
   wizardStep,
+  autoType = false,
 }) => {
   const { t, lang } = useLanguage();
   const [title, setTitle] = useState<string>(initialTitle);
@@ -237,23 +243,14 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
     () => startOptionForSetup({ baseLayout: initialLayout === 'custom_layout' ? 'rav_text' : initialLayout }).id
   );
   // v0.10.43 — two modes: the ready templates, or the custom spread studio
-  const [studioMode, setStudioMode] = useState<'templates' | 'custom'>(
-    initialLayout === 'custom_layout' ? 'custom' : 'templates'
-  );
-  const [studioSetup, setStudioSetup] = useState<ChosenSetup | null>(null);
-  const switchMode = (next: 'templates' | 'custom') => {
-    setStudioMode(next);
-    if (next === 'custom') {
-      setSelectedLayout('custom_layout');
-      setHistoricalRecipeId(null);
-      setArchetypeId(null);
-      onArchetypeChange?.(null);
-    } else {
-      const option = START_BOOK_OPTIONS.find(o => o.id === optionId && o.id !== 'custom_layout') ?? START_BOOK_OPTIONS[0];
-      pickOption(option);
-    }
-  };
+  // v0.10.83 — the custom spread studio is gone: templates only
+  const studioMode = 'templates' as 'templates' | 'custom';
+  const studioSetup: ChosenSetup | null = null;
+  // v0.10.83 — the type the program chose, until the user picks one
+  const [typePicked, setTypePicked] = useState(false);
+  const [typeOpen, setTypeOpen] = useState(false);
   const pickOption = (option: StartBookOption) => {
+    setTypePicked(true);
     setOptionId(option.id);
     if (option.archetypeId) {
       pickArchetype(option.archetypeId);
@@ -277,6 +274,9 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
       // text, Advanced Options values); the layout type is 'custom_layout'.
       return studioSetup ?? { baseLayout: 'custom_layout', specComplete: false };
     }
+    if (autoType && !typePicked) {
+      return { baseLayout: 'rav_text', filesDecide: true, ...(trim ? { trim } : {}) };
+    }
     return {
       baseLayout: selectedLayout,
       ...(historicalRecipeId ? { recipeId: historicalRecipeId } : {}),
@@ -288,14 +288,14 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
   useEffect(() => {
     onSetupChange?.(buildChosenSetup(), title, mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedLayout, historicalRecipeId, archetypeId, studioMode, studioSetup, title, mode, trim]);
+  }, [selectedLayout, historicalRecipeId, archetypeId, studioMode, studioSetup, title, mode, trim, typePicked]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     // the custom spread is created by the studio's own button (Enter in one
     // of its fields must not create the book)
     if (studioMode === 'custom') return;
-    const cleanTitle = title.trim() || t("ספר חדש — כתר");
+    const cleanTitle = title.trim() || t("ספר חדש");
     onCreateProject(cleanTitle, selectedLayout, mode, buildChosenSetup());
   };
 
@@ -338,30 +338,37 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         <label className="block font-semibold text-[var(--ui-text-secondary)]">
           {t("סוג הספר ומתכונת העימוד")}
         </label>
-        {/* v0.10.43 — Templates or a Custom Layout (the spread studio) */}
-        <div role="tablist" className="inline-flex rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-0.5" data-testid={`${testId}-mode`}>
-          {(['templates', 'custom'] as const).map(m => (
+        {/* v0.10.83 — the custom layout (box arranger) is gone: the
+            program chooses the layout from the files, and it can be
+            changed here. */}
+        {autoType && (
+          <div className="flex items-center gap-2 flex-wrap text-xs" data-testid={`${testId}-type-auto`}>
+            <span className="text-[var(--ui-text-primary)]">
+              {typePicked
+                ? (lang === 'he' ? START_BOOK_OPTIONS.find(o => o.id === optionId)?.labelHe : START_BOOK_OPTIONS.find(o => o.id === optionId)?.labelEn)
+                : t('התוכנה תבחר את סוג הספר והעימוד לפי הקבצים')}
+            </span>
             <button
-              key={m}
               type="button"
-              role="tab"
-              aria-selected={studioMode === m}
-              data-testid={`${testId}-mode-${m}`}
-              onClick={() => switchMode(m)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                studioMode === m
-                  ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] shadow-2xs'
-                  : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]'
-              }`}
+              className="px-2.5 py-1 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] font-semibold"
+              onClick={() => setTypeOpen(o => !o)}
+              data-testid={`${testId}-type-change`}
             >
-              {m === 'templates' ? <Scroll className="w-3.5 h-3.5" /> : <LayoutTemplate className="w-3.5 h-3.5" />}
-              {m === 'templates'
-                ? (lang === 'he' ? 'תבניות' : 'Templates')
-                : (lang === 'he' ? 'פריסה מותאמת אישית' : 'Custom Layout')}
+              {typeOpen ? t('סגור') : t('שינוי')}
             </button>
-          ))}
-        </div>
-        {studioMode === 'templates' && (
+            {typePicked && (
+              <button
+                type="button"
+                className="text-[var(--ui-accent)] hover:underline"
+                onClick={() => { setTypePicked(false); setTypeOpen(false); }}
+                data-testid={`${testId}-type-reset`}
+              >
+                {t('חזרה לבחירה אוטומטית')}
+              </button>
+            )}
+          </div>
+        )}
+        {studioMode === 'templates' && (!autoType || typeOpen) && (
         <>
         <div
           data-testid={`${testId}-core-layouts`}
@@ -420,16 +427,6 @@ export const NewProjectForm: React.FC<NewProjectFormProps> = ({
         </>
         )}
       </div>
-      )}
-
-      {/* v0.10.43 — the custom spread studio (replaces the 16-step wizard) */}
-      {studioMode === 'custom' && wizardStep !== 2 && (
-        <SpreadLayoutStudio
-          title={title.trim() || t("ספר חדש — כתר")}
-          testId={`${testId}-studio`}
-          onSetupChange={setStudioSetup}
-          onCreate={setup => onCreateProject(title.trim() || t("ספר חדש — כתר"), 'custom_layout', mode, setup)}
-        />
       )}
 
       {/* v0.10.57 (client item 34) — no sample text: a new book starts empty

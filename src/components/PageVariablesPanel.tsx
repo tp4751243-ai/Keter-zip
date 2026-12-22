@@ -33,7 +33,9 @@ export const PageVariablesPanel: React.FC<{
   designSettings: ProfessionalDesignSettings;
   onApply: (next: ProfessionalDesignSettings, summary: string) => void;
   he: boolean;
-}> = ({ designSettings, onApply, he }) => {
+  /** v0.10.83 — the section numbering is no longer offered (book settings). */
+  hideSections?: boolean;
+}> = ({ designSettings, onApply, he, hideSections = false }) => {
   const cfg: PageVariableSettings = designSettings.pageVariables ?? {};
   const rules = cfg.runningHeads ?? [];
   const sections = cfg.sections ?? [];
@@ -111,6 +113,7 @@ export const PageVariablesPanel: React.FC<{
         )}
       </div>
 
+      {!hideSections && (
       <div className={box}>
         <div className="font-bold text-[var(--ui-text-primary)]">{he ? 'מספור מקטעים' : 'Section numbering'}</div>
         <p className="text-sm text-[var(--ui-text-secondary)]">
@@ -165,6 +168,7 @@ export const PageVariablesPanel: React.FC<{
           {he ? 'הוסף מקטע' : 'Add a section'}
         </button>
       </div>
+      )}
     </div>
   );
 };

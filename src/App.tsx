@@ -122,7 +122,7 @@ import {
   applyYiddishHeadingDefaults,
   reclassifyYiddishUnits,
   verifyYiddishFolios,
-} from './engine/yiddish-sefarim';import { WorkspaceStatusBar } from './components/WorkspaceStatusBar';
+} from './engine/yiddish-sefarim';
 import { UnsavedChangesModal } from './components/UnsavedChangesModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { GuidedStepsBar } from './components/GuidedStepsBar';
@@ -177,6 +177,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  Sparkles,
 } from 'lucide-react';
 import { useLanguage } from './i18n/LanguageContext';
 import { clearInkCache } from './engine/ink-clearance';
@@ -2001,9 +2002,10 @@ export default function App() {
 
   // Trigger DOCX Import Modal (guarded for unsaved changes)
   const handleRequestOpenDocx = useCallback(() => {
-    runWithUnsavedChangesGuard(t("ייבוא קובץ Word (DOCX) חדש"), () => {
-      setIsDocxModalOpen(true);
-    });
+    // v0.10.83 — no import window any more: the new-book screen (each
+    // file with its name and level) is the one way in
+    setActiveWorkMode('home');
+    window.setTimeout(() => document.querySelector('[data-testid="docx-hub-home-file-input"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
   }, [runWithUnsavedChangesGuard]);
 
   /**
@@ -2016,6 +2018,23 @@ export default function App() {
    * not from stale state). Low confidence already fell back to a
    * stated default in the decision.
    */
+  // v0.10.83 — the styles the book's text uses, and the Word styles each
+  // came from (the book settings' style list); only while it is open
+  const bookStyleInfo = useMemo(() => {
+    const roles: ContentRole[] = [];
+    const wordStyles: Partial<Record<ContentRole, string[]>> = {};
+    if (!isBookDesignOpen) return { roles, wordStyles };
+    for (const u of contentUnits) {
+      if (!roles.includes(u.role)) roles.push(u.role);
+      const ws = u.styleName?.trim();
+      if (ws && !/^(normal|default|רגיל)$/i.test(ws)) {
+        const list = (wordStyles[u.role] ??= []);
+        if (list.length < 6 && !list.includes(ws)) list.push(ws);
+      }
+    }
+    return { roles, wordStyles };
+  }, [isBookDesignOpen, contentUnits]);
+
   const handleImportUnits = useCallback(
     (units: ContentUnit[], title: string, links?: RavTextLink[], autoLayout?: AutoLayoutImportInfo, setup?: ChosenSetup) => {
       ProjectPersistenceEngine.forgetCurrentProjectFile();
@@ -2025,9 +2044,12 @@ export default function App() {
       // one-time migration run, honouring a choice stored before this
       // release, then deleting it. No localStorage is read or written
       // anywhere else in the creation flow any more.
-      const chosen: ChosenSetup | null = setup ?? migratePendingChosenSetup();
+      const given: ChosenSetup | null = setup ?? migratePendingChosenSetup();
+      // v0.10.83 — "the program chooses": the new-book screen without a
+      // type picked; the files decide, the setup gives only the size
+      const chosen: ChosenSetup | null = given?.filesDecide ? null : given;
       // v0.10.64 — the size chosen in the new-book form
-      const withTrim = (st: ProfessionalDesignSettings) => (chosen?.trim ? applyTrimToSettings(st, chosen.trim) : st);
+      const withTrim = (st: ProfessionalDesignSettings) => (given?.trim ? applyTrimToSettings(st, given.trim) : st);
       let pendingCustom = chosen?.customLayout ?? null;
       let pendingArchetype = chosen?.archetypeId ?? null;
       let pendingRecipeId = chosen?.recipeId ?? null;
@@ -2052,7 +2074,7 @@ export default function App() {
               pendingExplicitLayout === 'two_column'
               ? undefined
               : seferTypeForLayout(pendingExplicitLayout)
-            : chosen
+            : given
               ? undefined
               : designSettings?.pageLayout?.seferType;
       const decision =
@@ -4220,6 +4242,17 @@ export default function App() {
 
   // Helper to toggle on-demand right drawer ('design' | 'ai')
   const toggleRightDrawer = (mode: 'design' | 'ai', tab?: InspectorMainTab) => {
+    // v0.10.83 (the user's document, C1/C4) — one way into the settings:
+    // the book settings, arranged by paragraph styles. Only the title page
+    // builder and the commentary-layout tools still open the side drawer.
+    if (mode === 'design' && tab !== 'title_page' && tab !== 'rav_text') {
+      const area: SettingsAreaId | null =
+        tab === 'page_geometry' ? 'page' : tab === 'typography' ? 'text' : tab === 'paragraph' ? 'para' : tab === 'footnotes' ? 'notes' : null;
+      setRightDrawerMode(null);
+      setBookDesignArea(area);
+      setIsBookDesignOpen(true);
+      return;
+    }
     if (tab) {
       setInspectorMainTab(tab);
     }
@@ -4363,13 +4396,31 @@ export default function App() {
   // apply a role's attributes to the selected unit; Links jumps to a real
   // rav-text link. Style assignment is also reachable from the design
   // drawer (footer button) and the right-click context menu.
-  // Item 29 — the style lists show ONLY styles the book actually uses
-  // (a blank document has none). The engine keeps every role style.
+  // v0.10.83 (the user's document, B3/B4) — the style lists show ALL the
+  // book's paragraph styles (the ones in use first), not only those in use.
   const usedStyleRoles = useMemo<SemanticStyleRole[]>(() => {
     const present = new Set<string>();
     for (const u of contentUnits) if (u.role) present.add(u.role);
-    return (Object.keys(designSettings.roleStyles) as SemanticStyleRole[]).filter(r => present.has(r));
+    const all: SemanticStyleRole[] = ['main_title', 'subtitle', 'chapter', 'heading', 'subheading', 'siman', 'seif', 'main_source', 'regular_paragraph', 'introduction', 'verse', 'bold_special', 'primary_comment', 'secondary_comment', 'tertiary_comment', 'footnote', 'side_note', 'quote'];
+    const known = all.filter(r => r in designSettings.roleStyles || present.has(r));
+    for (const r of present) if (!known.includes(r as SemanticStyleRole) && r in designSettings.roleStyles) known.push(r as SemanticStyleRole);
+    return [...known.filter(r => present.has(r)), ...known.filter(r => !present.has(r))];
   }, [contentUnits, designSettings.roleStyles]);
+  // v0.10.83 (B3) — picking a paragraph style for the selected paragraph
+  // gives it that style (its role), so the book is laid out again with it.
+  const handleAssignParagraphStyle = (roleKey: SemanticStyleRole) => {
+    if (!selectedUnit) {
+      showToast(t('בחרו תחילה יחידת טקסט בעמוד'), 'error');
+      return;
+    }
+    if (roleKey === 'header_running' || roleKey === 'folio_number' || roleKey === 'halakha' || roleKey === 'quote' || roleKey === 'body') {
+      handleApplyRoleStyleToSelectedUnit(roleKey, 'paragraph');
+      return;
+    }
+    handleChangeUnitRole(selectedUnit.id, roleKey as ContentUnit['role']);
+    showToast(t('סגנון הפסקה הוחלף — הספר מעומד מחדש'), 'success');
+  };
+  const openStylesInBookSettings = () => { setBookDesignArea('text'); setIsBookDesignOpen(true); };
   const dockPanelBodies: Partial<Record<import('./engine/workspace-layout').PanelId, React.ReactNode>> = {
     paragraph_styles: (
       <div className="text-xs space-y-1">
@@ -4386,7 +4437,7 @@ export default function App() {
               key={roleKey}
               type="button"
               disabled={!selectedUnit}
-              onClick={() => handleApplyRoleStyleToSelectedUnit(roleKey, 'paragraph')}
+              onClick={() => handleAssignParagraphStyle(roleKey)}
               title={selectedUnit ? t('החל סגנון פסקה זה על היחידה הנבחרת') : t('בחרו יחידת טקסט בעמוד כדי להחיל סגנון')}
               className={`block w-full text-start px-1.5 py-1 rounded hover:bg-[var(--ui-hover)] disabled:opacity-50 ${isOwnRole ? 'bg-[var(--ui-selected-bg)]' : ''}`}
             >
@@ -4398,7 +4449,7 @@ export default function App() {
           );
         })}
         {usedStyleRoles.length === 0 && <div className="text-[var(--ui-muted)] px-1">{t('אין עדיין סגנונות — הם יופיעו כשיהיה תוכן בספר')}</div>}
-        <button type="button" className="px-2 py-1 rounded border border-[var(--ui-border)] hover:bg-[var(--ui-hover)]" onClick={() => toggleRightDrawer('design')}>{t('עריכת סגנונות בעיצוב')}</button>
+        <button type="button" className="px-2 py-1 rounded border border-[var(--ui-border)] hover:bg-[var(--ui-hover)]" onClick={openStylesInBookSettings}>{t('עריכת הסגנונות בהגדרות הספר')}</button>
       </div>
     ),
     character_styles: (
@@ -4428,7 +4479,7 @@ export default function App() {
           );
         })}
         {usedStyleRoles.length === 0 && <div className="text-[var(--ui-muted)] px-1">{t('אין עדיין סגנונות — הם יופיעו כשיהיה תוכן בספר')}</div>}
-        <button type="button" className="px-2 py-1 rounded border border-[var(--ui-border)] hover:bg-[var(--ui-hover)]" onClick={() => toggleRightDrawer('design')}>{t('עריכת סגנונות בעיצוב')}</button>
+        <button type="button" className="px-2 py-1 rounded border border-[var(--ui-border)] hover:bg-[var(--ui-hover)]" onClick={openStylesInBookSettings}>{t('עריכת הסגנונות בהגדרות הספר')}</button>
       </div>
     ),
     links: (
@@ -4490,6 +4541,9 @@ export default function App() {
         onToggleNavigator={() => setIsNavigatorOpen(!isNavigatorOpen)}
         isInspectorOpen={rightDrawerMode === 'design'}
         onToggleInspector={() => toggleRightDrawer('design')}
+        onOpenBookSettings={() => { setBookDesignArea(null); setIsBookDesignOpen(true); }}
+        onToggleTypeTool={layoutType !== 'custom_layout' && !advancedUi ? () => handleFrameToolChange(activeTool === 'type' ? 'select' : 'type') : undefined}
+        typeToolActive={activeTool === 'type'}
         isAiDrawerOpen={rightDrawerMode === 'ai'}
         onToggleAiDrawer={() => toggleRightDrawer('ai')}
         onNewProject={handleRequestNewProject}
@@ -4633,6 +4687,9 @@ export default function App() {
               // the card the user chose on Home travels with the import
               // (it was dropped here, so every Home card was ignored)
               handleImportUnits(units, title, links, autoLayout, setup);
+              // v0.10.83 — a new book goes straight on to the book settings
+              setBookDesignArea(null);
+              setIsBookDesignOpen(true);
             });
           }}
           onOpenProjectFileDialog={handleRequestOpenProjectFile}
@@ -4768,7 +4825,9 @@ export default function App() {
                 a double-click would land on empty sheet where the word
                 was, blurring the editor shut. Reserving the height keeps
                 the page still, so a double-click lands on the word. */}
-            <div className="pt-3.5 pb-1 flex justify-center shrink-0 z-20 bg-[var(--ui-workspace-bg)] transition-colors duration-150 min-h-[71px]">
+            {/* v0.10.83 (the user's document, B7) — the style bar is docked
+                at the top of the canvas, full width, not floating mid-page. */}
+            <div data-testid="style-bar-dock" className="flex shrink-0 z-20 sticky top-0 bg-[var(--ui-surface)] border-b border-[var(--ui-border)] transition-colors duration-150 min-h-[44px]">
               <FloatingContextToolbar
                 designSettings={designSettings}
                 onUpdateDesignSettings={handleUpdateDesignSettings}
@@ -4784,7 +4843,7 @@ export default function App() {
                 layoutType={layoutType}
                 showKneeGuide={showKneeGuide}
                 onToggleKneeGuide={() => setShowKneeGuide(!showKneeGuide)}
-                onOpenInspectorTab={tab => toggleRightDrawer('design', tab)}
+                onOpenInspectorTab={tab => toggleRightDrawer('design', tab === 'book_spec' ? 'paragraph' : tab)}
                 onEditSelectedUnit={unitId => setEditingUnitId(unitId)}
                 onChangeUnitRole={handleChangeUnitRole}
                 mainRole={bookMainRole}
@@ -4821,51 +4880,20 @@ export default function App() {
             )}
             {/* v0.3.0: quick access to search, proofing, QA fixes, overview,
                 suggestions, print versions and the local library folder. */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 shrink-0 overflow-x-auto bg-[var(--ui-surface)] border-b border-[var(--ui-border)] text-xs">
-              <input
-                ref={libraryFileInputRef}
-                type="file"
-                multiple
-                accept=".docx,.txt,.md"
-                className="hidden"
-                onChange={e => {
-                  void handleLibraryFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-              {/* v0.10.47 — the friendly way into every setting of the book */}
-              <button type="button" data-testid="open-book-design" onClick={() => setIsBookDesignOpen(true)} title={t("כל הגדרות הספר לפי נושא, עם הסבר ליד כל הגדרה")} className="px-3 py-1 rounded-md bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] font-semibold whitespace-nowrap">{t("עיצוב הספר")}</button>
-              {layoutType !== 'custom_layout' && !advancedUi && (
-                <button type="button" data-testid="simple-type-tool" aria-pressed={activeTool === 'type'} onClick={() => handleFrameToolChange(activeTool === 'type' ? 'select' : 'type')} title={t('כלי עריכת טקסט (T) — לחיצה על טקסט בדף עורכת ישירות במקום')} className={`px-2.5 py-1 rounded-md border whitespace-nowrap ${activeTool === 'type' ? 'border-[var(--ui-accent)] bg-[var(--ui-selected-bg)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] hover:bg-[var(--ui-hover)]'}`}>{t("עריכת טקסט")}</button>
-              )}
-              <button type="button" onClick={() => { setActiveWorkMode('edit'); setIsNavigatorOpen(true); setNavigatorTab('pages'); }} title={t("ראו את כל העמודים בבת אחת")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("דפים")}</button>
-              {(advancedUi || showMoreTools) && (<button type="button" onClick={() => setIsPaletteOpen(true)} title={t("כל הפעולות במקום אחד (Ctrl+K)")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">⌘K {t("פקודות")}</button>)}
-              {/* v0.5.0 (integrator — simplification): the secondary tools
-                  (page fixes, suggestions, print version, local library,
-                  anchors) sit behind this disclosure instead of crowding
-                  the toolbar — nothing was removed, only tucked away. */}
-              <button type="button" onClick={() => setShowMoreTools(v => !v)} title={t("כלים נוספים: פקודות והצעות")} aria-expanded={showMoreTools} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("אפשרויות נוספות")} {showMoreTools ? '▴' : '▾'}</button>
-              {showMoreTools && (
-                <>
-              {/* v0.9.8 Phase 1 — Developer Mode OFF hides the QA-audit
-                  "page fixes" button (the QaFixList panel below is gated
-                  the same way, so no reachable path remains). */}
-              {developerMode && (
-              <button type="button" onClick={() => setShowQaFixList(v => !v)} title={t("בדקו שהעמוד נראה טוב לדפוס")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("תיקוני עמוד")}</button>
-              )}
-              <button type="button" onClick={() => setShowSuggestions(v => !v)} title={t("הצעות לשיפור מהמערכת")} className="px-2.5 py-1 rounded-md border border-[var(--ui-border)] hover:bg-[var(--ui-hover)] whitespace-nowrap">{t("הצעות")} ({suggestions.filter(x => x.status === 'pending').length})</button>
-                </>
-              )}
-              <span className="flex-1" />
-            </div>
-            {/* v0.4.0 — the balancing pass's unfixable notes were computed
-                and then thrown away; show them so a page that needs
-                repagination is visible instead of silently "balanced". */}
-            {balanceReport.notes.length > 0 && (
-              <div className="px-3 py-1 shrink-0 bg-[var(--ui-surface)] border-b border-[var(--ui-border)] text-[11px] text-[var(--ui-text-secondary)]" title={balanceReport.notes.join('\n')}>
-                {t('איזון: יש עמודים שלא ניתן לאזן אוטומטית — רחפו כאן לפרטים')} ({balanceReport.notes.length})
-              </div>
-            )}
+            {/* v0.10.83 — the second toolbar row (book design / text editing /
+                pages / commands / more / suggestions) and the balance line are
+                gone: book settings, the text tool and pages are in the top bar. */}
+            <input
+              ref={libraryFileInputRef}
+              type="file"
+              multiple
+              accept=".docx,.txt,.md"
+              className="hidden"
+              onChange={e => {
+                void handleLibraryFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
             {/* v0.8.0 Part E — layout health: overlap counts, visible in
                 the editor instead of only inside the score object. Click
                 jumps to the first affected page; hover lists every page. */}
@@ -5191,40 +5219,21 @@ export default function App() {
       </div>
 
       {/* 3. Compact Bottom Editorial Status & Navigation Strip */}
-      <WorkspaceStatusBar
-        activePage={activePage}
-        currentPageIndex={safePageIndex}
-        totalPages={totalPages}
-        onSelectPage={idx => setCurrentPageIndex(idx)}
-        zoom={zoom}
-        onZoomChange={setZoom}
-        layoutType={layoutType}
-        totalUnits={validationReport.totalUnits}
-        totalLinks={ravTextLinks.length}
-        selectedUnitId={selectedUnitId}
-        selectedUnitRole={selectedUnit?.role}
-        selectedWordText={selectedWordInfo?.wordText}
-        hoveredBlock={hoveredBlock}
-        qaScore={qaReport.qualityScore}
-        qaIssues={qaReport.issues}
-        oversetUnits={oversetUnits}
-        textIssueCount={textIssues.length}
-        isExportingPdf={isExportingPdf}
-        exportProgress={exportProgress}
-        designRevision={designSettings.revision}
-        lastSavedLabel={undoLabel}
-        lastAutosaveTimestamp={lastAutosaveTimestamp}
-        isDirty={isDirty}
-        recoveredFromAutosave={recoveredFromAutosave}
-        onOpenKneeInspector={() => toggleRightDrawer('design', 'rav_text')}
-        onOpenRulesModal={() => setIsRulesModalOpen(true)}
-        onOpenTests={() => setIsTestPanelOpen(true)}
-        developerMode={developerMode}
-        onToggleAiChat={() => toggleRightDrawer('ai')}
-        layoutTiming={layoutTiming}
-        layoutPending={layoutPending}
-        isAiChatOpen={rightDrawerMode === 'ai'}
-      />
+      {/* v0.10.83 — the bottom status bar is gone (the user's document);
+          the AI assistant opens from this one round button */}
+      {activeWorkMode === 'edit' && (
+        <button
+          type="button"
+          data-testid="ai-chat-fab"
+          onClick={() => toggleRightDrawer('ai')}
+          aria-pressed={rightDrawerMode === 'ai'}
+          title={t('עוזר AI — שיחה על הספר')}
+          aria-label={t('עוזר AI — שיחה על הספר')}
+          className={`fixed bottom-4 start-4 z-40 w-12 h-12 rounded-full shadow-lg flex items-center justify-center transition-colors ${rightDrawerMode === 'ai' ? 'bg-[var(--ui-accent-hover)]' : 'bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)]'} text-[var(--ui-accent-fg)]`}
+        >
+          <Sparkles className="w-5 h-5" />
+        </button>
+      )}
 
       {/* v0.3.0: search / proofing / QA-fix / overview / suggestion panels */}
       {isSearchOpen && (
@@ -5354,6 +5363,11 @@ export default function App() {
           bookTypeLabel={layoutDisplayLabel(designSettings, lang)}
           onClose={() => { setIsBookDesignOpen(false); setBookDesignArea(null); }}
           initialArea={bookDesignArea}
+          initialRole={selectedUnit?.role ?? null}
+          onEditTitlePage={() => { setIsBookDesignOpen(false); setBookDesignArea(null); setActiveWorkMode('edit'); setCurrentPageIndex(0); toggleRightDrawer('design', 'title_page'); }}
+          usedRoles={bookStyleInfo.roles}
+          wordStylesByRole={bookStyleInfo.wordStyles}
+          bookLanguage={layoutType === 'yiddish_sefer' ? 'yi' : 'he'}
         />
       )}
 

@@ -310,6 +310,21 @@ export class TypesetterEngine {
           return acc;
         }, [])
     );
+    // v0.10.83 — a word Word split across two runs (a change of formatting,
+    // language or revision inside the word, very common with nikud) is ONE
+    // word: with no space at the run boundary, the next run's first piece
+    // joins the previous run's last word instead of becoming a word of its
+    // own (which set a space in the middle of the word).
+    for (let rIdx = 1; rIdx < runs.length; rIdx++) {
+      const cur = runTokens[rIdx];
+      if (!cur.length || /^\s/.test(runs[rIdx].text)) continue;
+      if (cur.length === 1 && runs[rIdx].footnoteMarker !== undefined) continue;
+      let p = rIdx - 1;
+      while (p >= 0 && runTokens[p].length === 0 && runs[p].text.length === 0) p--;
+      if (p < 0 || !runTokens[p].length) continue;
+      if (/\s$/.test(runs[p].text) || runs[p].footnoteMarker !== undefined) continue;
+      runTokens[p][runTokens[p].length - 1] += cur.shift()!;
+    }
     // v0.10.49 — book-level text rules (all off unless the book sets them).
     const rules = this.textRulesFor(unit, runTokens.flat());
 

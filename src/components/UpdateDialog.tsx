@@ -141,7 +141,7 @@ export const UpdateDialog: React.FC<{ initial?: UpdateInfo | null; title?: strin
               </div>
             </div>
           )}
-          {progress?.stage === 'ready' && <p className="font-semibold">{t('מתקין… כתר ייסגר וייפתח מחדש בגרסה החדשה.')}</p>}
+          {progress?.stage === 'ready' && <p className="font-semibold">{t('מתקין… צורה תיסגר ותיפתח מחדש בגרסה החדשה.')}</p>}
           {progress?.stage === 'error' && <p className="text-[var(--ui-danger)]">{t('העדכון נכשל')}: {progress.message}</p>}
         </div>
         <div className="px-5 pb-5 flex gap-2 justify-end">

@@ -151,7 +151,7 @@ export async function exportEpub(source: BookExportSource, title?: string): Prom
     <dc:identifier id="book-id">${escapeXml(uuid)}</dc:identifier>
     <dc:title>${escapeXml(docTitle)}</dc:title>
     <dc:language>he</dc:language>
-    <dc:creator>Keter Typesetter</dc:creator>
+    <dc:creator>Tzura</dc:creator>
     <meta property="dcterms:modified">${now}</meta>
   </metadata>
   <manifest>

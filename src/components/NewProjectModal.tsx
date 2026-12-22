@@ -73,7 +73,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
         <NewProjectForm
           testId="new-project-form-modal"
           className="flex-1 overflow-y-auto p-5 space-y-5 text-xs"
-          initialTitle={t("ספר חדש — כתר")}
+          initialTitle={t("ספר חדש")}
           initialLayout={currentLayoutType}
           initialMode={initialMode}
           submitLabel={t("צור פרויקט חדש")}

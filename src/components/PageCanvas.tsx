@@ -1,4 +1,5 @@
 import { columnRuleSegments } from '../engine/prose-columns';
+import { footnoteSeparatorPrimitives } from '../engine/footnote-separator';
 import { pageDecorations, plaqueSvgMarkup, headBandSvgMarkup, headRuleSvgMarkup, DIVIDER_COLOR } from '../engine/page-decorations';
 import { OrnamentLibraryEngine } from '../engine/ornament-library';
 import { openingBoxCommands, openingBoxFontPt } from '../engine/ornament-frames';
@@ -1327,16 +1328,16 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     folioPosition !== 'hidden';
   const editionLabel =
     layoutType === 'rav_text'
-      ? t('צורת הדף · מהדורת כתר')
+      ? t('צורת הדף · מהדורת צורה')
       : layoutType === 'mikraot_gedolot'
-        ? t('מקראות גדולות · כתר')
+        ? t('מקראות גדולות · צורה')
         : layoutType === 'two_column'
-          ? t('שני טורים · מהדורת כתר')
+          ? t('שני טורים · מהדורת צורה')
           : layoutType === 'source_top_commentary_bottom'
-            ? t('מקור ומפרשים · כתר')
+            ? t('מקור ומפרשים · צורה')
             : layoutType === 'yiddish_sefer'
-              ? t('ספר יידיש · מהדורת כתר')
-              : t('מהדורת כתר');
+              ? t('ספר יידיש · מהדורת צורה')
+              : t('מהדורת צורה');
   // --- v0.5.0 (Title Page / Shaar Blat builder) ---------------------------
   // A title page carries no lines and no folio/header: the overlay below
   // draws it from `designSettings.titlePage` instead.
@@ -2843,12 +2844,13 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 if (onSelectUnit) onSelectUnit(null);
               }
             }}
-            className="relative bg-[var(--ui-page-bg)] text-[#161514] shadow-[var(--ui-page-shadow)] border border-[var(--ui-page-border)] shrink-0 overflow-hidden"
+            className="relative bg-white text-[#161514] shadow-[var(--ui-page-shadow)] border border-[var(--ui-page-border)] shrink-0 overflow-hidden"
             style={{
               width: `${pageW}px`,
               height: `${pageH}px`,
               // v0.3.0 Module E: page background (colour / image) when provided.
-              backgroundColor: pageBackground?.color || undefined,
+              // v0.10.83 — white paper unless the book picks a background.
+              backgroundColor: pageBackground?.color || typesetResult.designSettings?.pageBackground?.color || '#FFFFFF',
               backgroundImage: pageBackground?.imageUrl
                 ? `url(${pageBackground.imageUrl})`
                 : undefined,
@@ -2864,15 +2866,8 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 style={{ top: `${marginT}px`, bottom: `${marginB}px`, left: `${marginOut}px`, right: `${marginIn}px`, borderColor: 'rgba(196, 64, 140, 0.55)' }}
               />
             )}
-            {/* Subtle Paper Texture */}
-            <div
-              className="absolute inset-0 pointer-events-none opacity-[0.025]"
-              style={{
-                backgroundImage:
-                  'radial-gradient(#292524 0.75px, transparent 0.75px), radial-gradient(#292524 0.75px, #FFFDF7 0.75px)',
-                backgroundSize: '24px 24px',
-              }}
-            />
+            {/* v0.10.83 — no paper texture: the page has no background
+                unless the book picks one (the user's document, B6). */}
 
             {/* v0.5.0 (Title Page / Shaar Blat builder): the title page has
                 no typeset lines — the overlay draws its border and editable
@@ -4107,26 +4102,44 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               {/* Footnote Divider & Lines */}
               {footnoteLines.length > 0 && (
                 <>
-                  {typesetResult.designSettings?.footnotes?.showSeparatorRule !== false && (
-                    <div
-                      className="absolute border-t border-[#5C5346]"
-                      style={{
-                        top: `${
-                          (footnoteLines[0].yBaseline -
-                            footnoteLines[0].ascent -
-                            (typesetResult.designSettings?.footnotes
-                              ?.separatorSpacingBelowPt ?? 5)) *
-                          scale
-                        }px`,
-                        right: 0,
-                        width: `${
-                          contentW *
-                          (typesetResult.designSettings?.footnotes?.separatorWidthRatio ??
-                            0.32)
-                        }px`,
-                      }}
-                    />
-                  )}
+                  {typesetResult.designSettings?.footnotes?.showSeparatorRule !== false && (() => {
+                    // v0.10.83 — the chosen ornament (a plain rule by default),
+                    // the same shapes as the PDF (engine/footnote-separator.ts)
+                    const fnCfg = typesetResult.designSettings?.footnotes;
+                    const yPx =
+                      (footnoteLines[0].yBaseline - footnoteLines[0].ascent - (fnCfg?.separatorSpacingBelowPt ?? 5)) * scale;
+                    const H = 20;
+                    const prims = footnoteSeparatorPrimitives(fnCfg?.separatorOrnament, {
+                      xRight: contentW,
+                      contentW,
+                      y: H / 2,
+                      widthRatio: fnCfg?.separatorWidthRatio ?? 0.32,
+                      weightPt: Math.max(0.8, 0.85 * scale),
+                      words: fnCfg?.separatorWords,
+                      measure: (text, size) => text.length * size * scale * 0.5,
+                    });
+                    return (
+                      <svg
+                        data-testid="footnote-separator"
+                        className="absolute pointer-events-none overflow-visible"
+                        style={{ top: `${yPx - H / 2}px`, right: 0, width: `${contentW}px`, height: `${H}px` }}
+                        viewBox={`0 0 ${contentW} ${H}`}
+                        aria-hidden="true"
+                      >
+                        {prims.lines.map((l, i) => (
+                          <line key={i} x1={l.x1} x2={l.x2} y1={l.y} y2={l.y} stroke="#5C5346" strokeWidth={l.w} />
+                        ))}
+                        {prims.diamonds.map((d, i) => (
+                          <path key={`d${i}`} d={`M${d.cx} ${d.cy - d.r * scale} L${d.cx + d.r * scale} ${d.cy} L${d.cx} ${d.cy + d.r * scale} L${d.cx - d.r * scale} ${d.cy} Z`} fill="#5C5346" />
+                        ))}
+                        {prims.text && (
+                          <text x={prims.text.cx} y={H / 2 + prims.text.sizePt * scale * 0.33} textAnchor="middle" direction="rtl" fontSize={prims.text.sizePt * scale} fill="#5C5346" fontFamily='"Frank Ruhl Libre", serif'>
+                            {prims.text.text}
+                          </text>
+                        )}
+                      </svg>
+                    );
+                  })()}
                   {/* v0.8.0 Part C (§9): footnotes live in their own
                       z-10 tier container, below the body tiers. */}
                   <div data-tier="footnotes" className="absolute inset-0 z-10 pointer-events-none">
@@ -4636,8 +4649,8 @@ const NeighbourPage = React.forwardRef<
         e.stopPropagation();
         onActivate();
       }}
-      className="relative shrink-0 bg-[var(--ui-page-bg)] shadow-[var(--ui-page-shadow)] border border-[var(--ui-page-border)] overflow-hidden cursor-pointer"
-      style={{ width: `${w}px`, height: `${h}px` }}
+      className="relative shrink-0 bg-white shadow-[var(--ui-page-shadow)] border border-[var(--ui-page-border)] overflow-hidden cursor-pointer"
+      style={{ width: `${w}px`, height: `${h}px`, backgroundColor: page.designSettings?.pageBackground?.color || "#FFFFFF" }}
     >
       <div ref={holderRef} className="absolute inset-0 pointer-events-none" />
     </div>

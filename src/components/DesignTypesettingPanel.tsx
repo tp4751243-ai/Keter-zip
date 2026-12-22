@@ -213,7 +213,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
   // "Gemara and commentaries" are no longer offered as tabs; a request for
   // either opens Quick-Tune. The settings themselves are unchanged.
   const requestedTab = onMainTabChange ? activeMainTab : internalTab;
-  const currentTab: InspectorMainTab = HIDDEN_INSPECTOR_TABS.has(requestedTab) ? 'quick_tune' : requestedTab;
+  const currentTab: InspectorMainTab = HIDDEN_INSPECTOR_TABS.has(requestedTab) || requestedTab === 'quick_tune' ? 'typography' : requestedTab;
   const setTab = (t: InspectorMainTab) => {
     setInternalTab(t);
     if (onMainTabChange) onMainTabChange(t);
@@ -430,7 +430,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     // v0.10.39 — the editor by the user's sixteen categories, first: every
     // book (trained presets too) shows and changes its settings here; the
     // detailed tabs after it stay for the fine tools (knee, tiers …).
-    { id: 'quick_tune', label: t("כוונון מהיר"), icon: Sliders },
+    // v0.10.83 (the user's document, C3) — "כוונון מהיר" is no longer a tab.
     { id: 'typography', label: t("אותיות וגופן"), icon: Type },
     { id: 'paragraph', label: t("פסקה וריווח"), icon: AlignJustify },
     { id: 'page_geometry', label: t("עמוד ושוליים"), icon: Columns },
@@ -498,10 +498,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[10px] px-2 py-0.5 rounded bg-[var(--ui-surface-subtle)] text-[var(--ui-text-secondary)] border border-[var(--ui-border)] font-mono">
-            
-            {t("גרסה #")}{designSettings.revision}
-          </span>
+          {/* v0.10.83 (C2) — no revision badge */}
           {onClose && (
             <button
               onClick={onClose}
@@ -1656,7 +1653,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
         )}
 
         {/* TAB 3: PAGE GEOMETRY & MARGINS */}
-        {currentTab === 'quick_tune' && (
+        {(currentTab as InspectorMainTab) === 'quick_tune' && (
           <div className="space-y-4" data-testid="quick-tune-panel">
             <Hint>{t("גודל דף, שוליים, גופנים וכותרת רצה — הכול במקום אחד.")}</Hint>
 

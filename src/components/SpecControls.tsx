@@ -4,6 +4,7 @@ import { Lock, Star } from 'lucide-react';
 import { specItemsIn, type SpecCategoryId, type SpecItem, type SpecValue } from '../engine/book-spec';
 import { useLanguage } from '../i18n/LanguageContext';
 import { specExplanation } from '../engine/book-spec-explain';
+import { NumberField } from './NumberField';
 
 /**
  * v0.10.39 — the controls for one category of the book specification
@@ -71,7 +72,8 @@ export const SpecValueControl: React.FC<{
     case 'number':
       return (
         <span className="flex items-center gap-1">
-          <input type="number" step="any" data-testid={tid} value={v === undefined ? '' : String(typeof v === 'number' ? Math.round(v * 100) / 100 : v)} onChange={e => e.target.value !== '' && onChange(it.id, Number(e.target.value))} className={`${input.replace('w-full ', '')} ${roomy ? 'w-28' : 'w-24'}`} />
+          {/* v0.10.83 — keeps what is typed (the number jumped while typing) */}
+          <NumberField testId={tid} value={typeof v === 'number' ? Math.round(v * 100) / 100 : v === undefined ? undefined : Number(v)} onCommit={n => onChange(it.id, n)} step={it.unit === 'pt' || it.unit === 'mm' ? 0.5 : 1} className={`${input.replace('w-full ', '')} ${roomy ? 'w-28' : 'w-24'}`} />
           {it.unit && <span className="text-[10px] text-[var(--ui-text-muted)] shrink-0">{he ? UNIT_HE[it.unit] ?? it.unit : it.unit}</span>}
         </span>
       );

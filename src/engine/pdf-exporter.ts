@@ -70,6 +70,7 @@ import type {
 import { resolveRunningHeader } from '../types/design-settings';
 import { hebrewNumeral } from './hebrew-numerals';
 import { inRtlPlacementOrder } from './bidi-runs';
+import { footnoteSeparatorPrimitives, type FootnoteSeparatorOrnament } from './footnote-separator';
 
 /**
  * Print-ready PDF options (v0.3.0, module B). All fields optional; defaults
@@ -290,6 +291,9 @@ export interface PdfPageRenderPlan {
   footnoteSeparatorSpacingAbovePt: number;
   footnoteSeparatorSpacingBelowPt: number;
   footnoteSeparatorWeightPt: number;
+  /** v0.10.83 — the ornament above the notes, and words in it. */
+  footnoteSeparatorOrnament?: FootnoteSeparatorOrnament;
+  footnoteSeparatorWords?: string;
   lines: PdfLineDrawCommand[];
   ornaments: PdfOrnamentDrawCommand[];
   folioDisplay?: string;
@@ -1889,14 +1893,14 @@ export class PdfExporter {
         : folioLabel;
     const editionLabel =
       layoutType === 'rav_text'
-        ? 'צורת הדף · מהדורת כתר'
+        ? 'צורת הדף · מהדורת צורה'
         : layoutType === 'mikraot_gedolot'
-          ? 'מקראות גדולות · כתר'
+          ? 'מקראות גדולות · צורה'
           : layoutType === 'two_column'
-            ? 'שני טורים · מהדורת כתר'
+            ? 'שני טורים · מהדורת צורה'
             : layoutType === 'source_top_commentary_bottom'
-              ? 'מקור ומפרשים · כתר'
-              : 'מהדורת כתר';
+              ? 'מקור ומפרשים · צורה'
+              : 'מהדורת צורה';
     const folioInHeader =
       showFolioNumber &&
       folioNumberPosition !== 'bottom_center' &&
@@ -1979,6 +1983,8 @@ export class PdfExporter {
       footnoteSeparatorSpacingAbovePt,
       footnoteSeparatorSpacingBelowPt,
       footnoteSeparatorWeightPt: 0.85,
+      footnoteSeparatorOrnament: designSettings?.footnotes?.separatorOrnament,
+      footnoteSeparatorWords: designSettings?.footnotes?.separatorWords,
       lines: planLines,
       ornaments: planOrnaments,
       openingWordBox: planOpeningWordBox,
@@ -2249,8 +2255,8 @@ export class PdfExporter {
     // Scale coordinate system 1:1 with typographical points
     ctx.scale(scale, scale);
 
-    // 1. Holy-book parchment surface (#FCFAF5)
-    ctx.fillStyle = '#FCFAF5';
+    // 1. The paper: white unless the book picked a background (v0.10.83)
+    ctx.fillStyle = page.designSettings?.pageBackground?.color || '#FFFFFF';
     ctx.fillRect(0, 0, geometry.pageWidth, geometry.pageHeight);
 
     const mTop = geometry.marginTop;
@@ -2575,15 +2581,45 @@ export class PdfExporter {
         fnLinesInPlan.length > 0
           ? Math.min(...fnLinesInPlan.map(l => l.yTop))
           : mBottom - (footnoteLines.length * 13 + 10);
-      const sepLen = Math.max(36, contentW * (renderPlan.footnoteSeparatorWidthRatio || 0.25));
       const sepY = minFnTop - (renderPlan.footnoteSeparatorSpacingBelowPt || 4);
-
+      // v0.10.83 — the chosen ornament (a plain rule by default)
+      const prims = footnoteSeparatorPrimitives(renderPlan.footnoteSeparatorOrnament, {
+        xRight: mRight,
+        contentW,
+        y: sepY,
+        widthRatio: renderPlan.footnoteSeparatorWidthRatio || 0.25,
+        weightPt: renderPlan.footnoteSeparatorWeightPt || 0.85,
+        words: renderPlan.footnoteSeparatorWords,
+        measure: (text, size) => {
+          ctx.font = `400 ${this.ptInCanvasSpace(size)}px "Frank Ruhl Libre", serif`;
+          return ctx.measureText(text).width;
+        },
+      });
       ctx.strokeStyle = '#333333';
-      ctx.lineWidth = renderPlan.footnoteSeparatorWeightPt || 0.85;
-      ctx.beginPath();
-      ctx.moveTo(mRight - sepLen, sepY);
-      ctx.lineTo(mRight, sepY);
-      ctx.stroke();
+      ctx.fillStyle = '#333333';
+      for (const l of prims.lines) {
+        ctx.lineWidth = l.w;
+        ctx.beginPath();
+        ctx.moveTo(l.x1, l.y);
+        ctx.lineTo(l.x2, l.y);
+        ctx.stroke();
+      }
+      for (const d of prims.diamonds) {
+        ctx.beginPath();
+        ctx.moveTo(d.cx, d.cy - d.r);
+        ctx.lineTo(d.cx + d.r, d.cy);
+        ctx.lineTo(d.cx, d.cy + d.r);
+        ctx.lineTo(d.cx - d.r, d.cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (prims.text) {
+        ctx.font = `400 ${this.ptInCanvasSpace(prims.text.sizePt)}px "Frank Ruhl Libre", serif`;
+        ctx.textAlign = 'center';
+        ctx.direction = 'rtl';
+        ctx.fillText(prims.text.text, prims.text.cx, prims.text.baseline);
+        ctx.direction = 'ltr';
+      }
     }
 
     // 5.8 Draw Opening Word Ornamental Frame behind body lines
@@ -3018,13 +3054,39 @@ export class PdfExporter {
         fnLinesInPlan.length > 0
           ? Math.min(...fnLinesInPlan.map(l => l.yTop))
           : mBottom - (footnoteLines.length * 13 + 10);
-      const sepLen = Math.max(36, contentW * (renderPlan.footnoteSeparatorWidthRatio || 0.25));
       const sepY = minFnTop - (renderPlan.footnoteSeparatorSpacingBelowPt || 4);
-
+      // v0.10.83 — the chosen ornament (a plain rule by default)
+      const prims = footnoteSeparatorPrimitives(renderPlan.footnoteSeparatorOrnament, {
+        xRight: mRight,
+        contentW,
+        y: sepY,
+        widthRatio: renderPlan.footnoteSeparatorWidthRatio || 0.25,
+        weightPt: renderPlan.footnoteSeparatorWeightPt || 0.85,
+        words: renderPlan.footnoteSeparatorWords,
+        measure: (text, size) => {
+          const ws = text.trim().split(/\s+/).filter(Boolean);
+          return ws.reduce((t, w) => t + Math.max(size * 0.6, PdfNativeTextEngine.stripNikud(w).length * size * 0.52), 0) + Math.max(0, ws.length - 1) * size * 0.28;
+        },
+      });
       const sepRgb = grgb(51, 51, 51);
       doc.setDrawColor(sepRgb[0], sepRgb[1], sepRgb[2]);
-      doc.setLineWidth(renderPlan.footnoteSeparatorWeightPt || 0.85);
-      doc.line(mRight - sepLen, sepY, mRight, sepY);
+      doc.setFillColor(sepRgb[0], sepRgb[1], sepRgb[2]);
+      for (const l of prims.lines) {
+        doc.setLineWidth(l.w);
+        doc.line(l.x1, l.y, l.x2, l.y);
+      }
+      for (const d of prims.diamonds) {
+        doc.triangle(d.cx, d.cy - d.r, d.cx + d.r, d.cy, d.cx - d.r, d.cy, 'F');
+        doc.triangle(d.cx, d.cy + d.r, d.cx + d.r, d.cy, d.cx - d.r, d.cy, 'F');
+      }
+      if (prims.text) {
+        try {
+          // shaped Hebrew, like the cover and contents pages
+          this.drawCenteredPhrase(doc, prims.text.text, prims.text.cx, prims.text.baseline, page.geometry.pageHeight, prims.text.sizePt, false, '#333333');
+        } catch {
+          /* no Hebrew font embedded: the ornament without the words */
+        }
+      }
     }
 
     // 5.5 v0.8.0 Part E: image-only pages — draw each image fitted into
@@ -3738,6 +3800,12 @@ export class PdfExporter {
       }
       addPdfPage(mediaW, mediaH);
       onProgress?.(i + 1, totalPages);
+      // v0.10.83 — the book's page background, when it picked one
+      const bgColor = pageWithSettings.designSettings?.pageBackground?.color;
+      if (bgColor && /^#[0-9a-f]{6}$/i.test(bgColor) && bgColor.toLowerCase() !== '#ffffff') {
+        doc.setFillColor(bgColor);
+        doc.rect(0, 0, mediaW, mediaH, 'F');
+      }
       this.renderPageToPdfNative(doc, pageWithSettings, { bleedPt, colorMode: opts.colorMode });
       applyWatermark(mediaW, mediaH);
     }

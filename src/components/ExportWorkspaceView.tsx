@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Download,
   FileText,
@@ -116,6 +116,9 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
   );
   // v0.10.57 — PDF, Word and the Keter project only (InDesign/EPUB/TXT/HTML removed for now)
   const [selectedFormat, setSelectedFormat] = useState<'pdf' | 'docx' | 'keter'>('pdf');
+  // v0.10.83 — the print options open after "Export PDF" is clicked
+  const [pdfOptionsOpen, setPdfOptionsOpen] = useState(false);
+  const pdfOptionsRef = useRef<HTMLDivElement>(null);
   const [isExecutingExport, setIsExecutingExport] = useState<boolean>(false);
   const [exportSuccessNotice, setExportSuccessNotice] = useState<string | null>(null);
 
@@ -465,7 +468,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => setSelectedFormat('docx')}
+                onClick={() => { setSelectedFormat('docx'); setPdfOptionsOpen(false); }}
                 className={`p-3 rounded-lg border text-start transition-all flex items-start gap-2.5 ${
                   selectedFormat === 'docx'
                     ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)] ring-1 ring-[var(--ui-accent)]/20'
@@ -491,7 +494,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => setSelectedFormat('keter')}
+                onClick={() => { setSelectedFormat('keter'); setPdfOptionsOpen(false); }}
                 className={`p-3 rounded-lg border text-start transition-all flex items-start gap-2.5 ${
                   selectedFormat === 'keter'
                     ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)] ring-1 ring-[var(--ui-accent)]/20'
@@ -506,7 +509,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
                 <div>
                   <div className="text-xs font-bold text-[var(--ui-text-primary)]">
                     
-                    {t("קובץ פרויקט של כתר")}
+                    {t("קובץ פרויקט של צורה")}
                   </div>
                   <div className="text-[10px] text-[var(--ui-text-secondary)] mt-0.5">
                     
@@ -538,7 +541,15 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             <button
               type="button"
               disabled={isExecutingExport || isExportingPdf}
-              onClick={handleConfirmAndExport}
+              data-testid="export-confirm"
+              onClick={() => {
+                if (selectedFormat === 'pdf') {
+                  setPdfOptionsOpen(true);
+                  window.setTimeout(() => pdfOptionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+                  return;
+                }
+                void handleConfirmAndExport();
+              }}
               className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors"
             >
               {isExecutingExport || isExportingPdf ? (
@@ -549,144 +560,20 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
               ) : (
                 <>
                   <Download className="w-4 h-4" />
-                  <span>{t("הפק את הקובץ")}</span>
+                  <span>{selectedFormat === 'pdf' ? t("ייצוא PDF…") : t("הפק את הקובץ")}</span>
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* EXPORT FORMATS vs NATIVE PROJECT DISTINCTION GRID */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {/* 1. Printable / Searchable Native PDF Export */}
-          <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-xl p-5 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="w-9 h-9 rounded-lg bg-[var(--ui-selected-bg)] flex items-center justify-center">
-                  <FileText className="w-4 h-4 text-[var(--ui-accent)]" />
-                </div>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[var(--ui-surface-subtle)] text-[var(--ui-text-secondary)]">
-                  
-                  {t("פלט סופי לדפוס (.pdf)")}
-                </span>
-              </div>
-              <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">
-                
-                {t("ייצוא PDF וקטורי בר-חיפוש לדפוס")}
-              </h2>
-              <p className="text-xs text-[var(--ui-text-secondary)] leading-relaxed">
-                
-                {t("הפקת קובץ PDF אמיתי הכולל שכבת טקסט עברי וקטורי בר-חיפוש והעתקה, ניקוד וטעמים מדויקים, וגאומטריית ברכיים זהה לתצוגה.")}
-              </p>
-            </div>
+        {/* v0.10.83 — the three format cards that repeated the choice above
+            are gone (the user's document: "the options appear twice"). */}
 
-            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
-              <button
-                type="button"
-                disabled={isExportingPdf}
-                onClick={() => onExportPdf(true)}
-                className="w-full py-2.5 px-4 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors"
-              >
-                {isExportingPdf ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>
-                      
-                      {t("מייצא PDF (")}{exportProgress?.current || 1}/
-                      {exportProgress?.total || totalPages})...
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4" />
-                    <span>{t("ייצא PDF — ספר מלא (")}{totalPages}  {t("עמודים)")}</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                disabled={isExportingPdf}
-                onClick={() => onExportPdf(false)}
-                className="w-full py-2 px-3 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs font-medium text-[var(--ui-text-primary)] flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                <span>{t("ייצא PDF — עמוד נוכחי בלבד (דף")} {activePage?.pageNumberHebrew ?? 'א׳'})</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 2. Microsoft Word (.docx) — v0.10.57: replaces the InDesign card */}
-          <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-xl p-5 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="w-9 h-9 rounded-lg bg-[var(--ui-selected-bg)] flex items-center justify-center">
-                  <FileText className="w-4 h-4 text-[var(--ui-accent)]" />
-                </div>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[var(--ui-surface-subtle)] text-[var(--ui-text-secondary)]">
-                  {t("Microsoft Word (.docx)")}
-                </span>
-              </div>
-              <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">{t("ייצוא ל-Word")}</h2>
-              <p className="text-xs text-[var(--ui-text-secondary)] leading-relaxed">
-                {t("מסמך Word מימין לשמאל עם הסגנונות והערות השוליים של הספר, לעריכה או לשליחה.")}
-              </p>
-            </div>
-            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
-              <button
-                type="button"
-                disabled={isExportingExtra}
-                onClick={() => void handleExtraExport('docx')}
-                className="w-full py-2.5 px-4 rounded-lg bg-[var(--ui-selected-bg)] hover:bg-[var(--ui-accent)] hover:text-white border border-[var(--ui-accent)]/35 text-[var(--ui-accent)] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-              >
-                <FileText className="w-4 h-4" />
-                <span>{t("ייצא קובץ Word")}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 3. Native Editable Project File (.keter) */}
-          <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-xl p-5 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="w-9 h-9 rounded-lg bg-[var(--ui-selected-bg)] flex items-center justify-center">
-                  <Save className="w-4 h-4 text-[var(--ui-accent)]" />
-                </div>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[var(--ui-success-bg)] text-[var(--ui-success)]">
-                  
-                  {t("קובץ מקור ניתן לעריכה (.keter)")}
-                </span>
-              </div>
-              <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">
-                
-                {t("שמירת קובץ פרויקט מקורי (.keter)")}
-              </h2>
-              <p className="text-xs text-[var(--ui-text-secondary)] leading-relaxed">
-                
-                {t("שומר את כל יחידות התוכן, קישורי הרב-טקסט, הערות השוליים, הגדרות הטיפוגרפיה והיסטוריית העימוד לפתיחה ועריכה עתידית בכתר.")}
-              </p>
-            </div>
-
-            <div className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
-              <button
-                type="button"
-                onClick={() => void onSaveProjectFile()}
-                className="w-full py-2.5 px-4 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border-strong)] text-[var(--ui-text-primary)] text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <Save className="w-4 h-4 text-[var(--ui-accent)]" />
-                <span>{t("שמור קובץ פרויקט (.keter) במחשב")}</span>
-              </button>
-              <div className="text-[10px] text-[var(--ui-text-muted)] text-center">
-                {isDirty
-                  ? t("קיימים שינויים שטרם נשמרו לקובץ חיצוני")
-                  : t("הפרויקט מסונכרן עם השמירה האחרונה")}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* v0.3.0 MODULE B: PRINT-READY PDF OPTIONS + EXTRA EXPORTERS */}
-        <div className="bg-[var(--ui-surface)] border border-[var(--ui-accent)]/35 rounded-xl p-6 shadow-xs space-y-5">
+        {/* v0.3.0 MODULE B: PRINT-READY PDF OPTIONS + EXTRA EXPORTERS
+            v0.10.83 — shown after "Export PDF" is clicked, not before */}
+        {selectedFormat === 'pdf' && pdfOptionsOpen && (
+        <div ref={pdfOptionsRef} data-testid="export-pdf-options" className="bg-[var(--ui-surface)] border border-[var(--ui-accent)]/35 rounded-xl p-6 shadow-xs space-y-5">
           <div className="flex items-center justify-between border-b border-[var(--ui-border)] pb-3">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[var(--ui-selected-bg)] flex items-center justify-center">
@@ -703,7 +590,6 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
               </div>
             </div>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[var(--ui-surface-subtle)] text-[var(--ui-accent)]">
-              {t("חדש ב־v0.3.0")}
             </span>
           </div>
 
@@ -989,6 +875,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* v0.10.57 (client item 15) — the pre-press QC report is gone; real
             problems (overlaps, overflow) are flagged in the editor where they

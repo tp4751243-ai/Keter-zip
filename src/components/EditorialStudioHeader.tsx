@@ -58,6 +58,11 @@ interface EditorialStudioHeaderProps {
   onToggleNavigator: () => void;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
+  /** v0.10.83 — opens the book settings (the one way into the settings). */
+  onOpenBookSettings?: () => void;
+  /** v0.10.83 — the text tool, in the top bar. */
+  onToggleTypeTool?: () => void;
+  typeToolActive?: boolean;
   isAiDrawerOpen: boolean;
   onToggleAiDrawer: () => void;
   onNewProject: () => void;
@@ -144,6 +149,9 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
   onToggleNavigator,
   isInspectorOpen,
   onToggleInspector,
+  onOpenBookSettings,
+  onToggleTypeTool,
+  typeToolActive,
   isAiDrawerOpen,
   onToggleAiDrawer,
   onNewProject,
@@ -295,7 +303,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
           <div className={`${c1 ? 'hidden' : 'hidden 2xl:flex'} flex-col`}>
             <span className="text-xs font-bold tracking-tight text-[var(--ui-text-primary)] leading-none">
               
-              {t("כתר · Keter")}
+              {t("צורה")}
             </span>
             <span className="text-[9px] text-[var(--ui-text-muted)] font-medium mt-0.5">
               
@@ -447,74 +455,10 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                 <span>{t("פתח קובץ פרויקט (.keter)...")}</span>
               </button>
 
-              <button
-                onClick={() => {
-                  setOpenMenu(null);
-                  onSaveProjectFile();
-                }}
-                className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center justify-between text-[var(--ui-text-primary)]"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Save className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                  <span>{t("שמור קובץ פרויקט (.keter)")}</span>
-                </span>
-                <span className="text-[10px] text-[var(--ui-text-muted)] font-mono">Ctrl+S</span>
-              </button>
+              {/* v0.10.83 — saving is in one place: the Save button in the top bar */}
 
-              <div className="my-1 border-t border-[var(--ui-border)]" />
-
-              <div className="px-3 py-1 text-[10px] font-medium text-[var(--ui-text-muted)]">
-                
-                {t("תצוגה וכלים")}
-              </div>
-
-              <button
-                onClick={() => {
-                  onToggleBaselines();
-                }}
-                className="w-full px-3 py-1.5 text-start hover:bg-[var(--ui-surface-hover)] flex items-center justify-between text-[var(--ui-text-secondary)]"
-              >
-                <span>{t("קווי יישור של השורות")}</span>
-                <span
-                  className={`text-[10px] font-semibold ${
-                    showBaselines ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-muted)]'
-                  }`}
-                >
-                  {showBaselines ? t("פעיל") : t("כבוי")}
-                </span>
-              </button>
-
-              {/* v0.10.57 (client item 8) — the computer-fonts picker is no longer
-                  offered; installed fonts are found automatically. */}
-
-              {/* v0.10.57 (client item 12) — "Typesetting rules" is no longer offered here. */}
-
-              {onOpenStreamBalance && (
-                <button
-                  data-testid="menu-stream-balance"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    onOpenStreamBalance();
-                  }}
-                  className="w-full px-3 py-1.5 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]"
-                >
-                  <Scale className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                  <span>{t("איזון הטקסטים בעמוד (שורות לכל טקסט)")}</span>
-                </button>
-              )}
-              {onOpenGrammarMarks && (
-                <button
-                  data-testid="menu-grammar-marks"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    onOpenGrammarMarks();
-                  }}
-                  className="w-full px-3 py-1.5 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)]"
-                >
-                  <BookCheck className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                  <span>{t("סימני דקדוק בניקוד (שווא נע, קמץ קטן)")}</span>
-                </button>
-              )}
+              {/* v0.10.83 — the "View and tools" section (line grid, text
+                  balance, nikud grammar marks) is no longer in this menu. */}
 
               {/* v0.9.8 Phase 1 — Developer Mode OFF hides this whole
                   section (Automated Tests + architecture report). The
@@ -620,18 +564,39 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                 {!c2 && <span>{t('דפים')}</span>}
               </button>
 
-              <button
-                onClick={onToggleInspector}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 border transition-all ${
-                  isInspectorOpen
-                    ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)]/35 text-[var(--ui-accent)]'
-                    : 'bg-transparent border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-                }`}
-                title={t('עיצוב העמוד — גופנים, גדלים ופריסה')}
-              >
-                <Sliders className="w-3.5 h-3.5" />
-                {!c2 && <span>{t('עיצוב העמוד')}</span>}
-              </button>
+              {/* v0.10.83 — one way into the settings: the book settings
+                  (arranged by styles); the old "page design" side panel tab
+                  is gone */}
+              {onOpenBookSettings && (
+                <button
+                  data-testid="open-book-design"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onOpenBookSettings();
+                  }}
+                  className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 border bg-[var(--ui-accent)] border-[var(--ui-accent)] text-[var(--ui-accent-fg)] hover:bg-[var(--ui-accent-hover)] transition-all"
+                  title={t('הגדרות הספר — עמוד, סגנונות, פסקאות, הערות וכותרות')}
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  {!c2 && <span>{t('הגדרות הספר')}</span>}
+                </button>
+              )}
+              {onToggleTypeTool && (
+                <button
+                  data-testid="simple-type-tool"
+                  aria-pressed={!!typeToolActive}
+                  onClick={onToggleTypeTool}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 border transition-all ${
+                    typeToolActive
+                      ? 'bg-[var(--ui-selected-bg)] border-[var(--ui-accent)]/35 text-[var(--ui-accent)]'
+                      : 'bg-transparent border-transparent text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
+                  }`}
+                  title={t('כלי עריכת טקסט (T) — לחיצה כפולה על טקסט בדף עורכת ישירות במקום')}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  {!c2 && <span>{t('עריכת טקסט')}</span>}
+                </button>
+              )}
 
               {onOpenTitlePage && (
                 <button
@@ -745,19 +710,6 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
 
           {openMenu === 'more' && (
             <div className="absolute inset-e-0 mt-1.5 w-64 bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg shadow-[var(--ui-floating-shadow)] py-1.5 z-50 text-xs">
-              {onSaveProjectAs && (
-                <button
-                  onClick={() => {
-                    setOpenMenu(null);
-                    onSaveProjectAs();
-                  }}
-                  className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
-                  title={t('שמירת הספר לקובץ חדש (Ctrl+Shift+S)')}
-                >
-                  <Save className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
-                  <span>{t('שמירה בשם…')}</span>
-                </button>
-              )}
               {onCloseProject && (
                 <button
                   onClick={() => {
@@ -778,7 +730,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                     onCheckForUpdates();
                   }}
                   className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
-                  title={t('בדיקה אם יש גרסה חדשה של כתר, והתקנה מתוך התוכנה')}
+                  title={t('בדיקה אם יש גרסה חדשה של צורה, והתקנה מתוך התוכנה')}
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
                   <span>{t('בדיקת עדכונים')}</span>

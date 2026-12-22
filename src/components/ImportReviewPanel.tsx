@@ -66,7 +66,7 @@ export const ImportReviewPanel: React.FC<{
       </div>
 
       <div>
-        <div className="text-xs font-semibold text-[var(--ui-text-secondary)] mb-1.5">{t('סגנונות Word ← סוגי פסקה בכתר')}</div>
+        <div className="text-xs font-semibold text-[var(--ui-text-secondary)] mb-1.5">{t('סגנונות Word ← סוגי פסקה בתוכנה')}</div>
         <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--ui-border)]">
           <table className="w-full text-xs">
             <thead className="bg-[var(--ui-surface-subtle)] sticky top-0">
@@ -74,7 +74,7 @@ export const ImportReviewPanel: React.FC<{
                 <th className="text-start px-2 py-1.5 font-medium">{t('סגנון ב-Word')}</th>
                 <th className="text-start px-2 py-1.5 font-medium">{t('פסקאות')}</th>
                 <th className="text-start px-2 py-1.5 font-medium">{t('דוגמה')}</th>
-                <th className="text-start px-2 py-1.5 font-medium">{t('סוג בכתר')}</th>
+                <th className="text-start px-2 py-1.5 font-medium">{t('סוג בתוכנה')}</th>
               </tr>
             </thead>
             <tbody>

@@ -454,7 +454,7 @@ export const TypesettingRulesModal: React.FC<TypesettingRulesModalProps> = ({
                   <ShieldCheck className="w-4 h-4" />
                   <span>
                     
-                    {t("חוקי ברזל של מנוע כתר (Level 0 — Owner / Engine Hard Rules:")} {ENGINE_HARD_RULES.length}  {t("חוקים נעולים בקוד)")}
+                    {t("חוקי ברזל של מנוע צורה (Level 0 — Owner / Engine Hard Rules:")} {ENGINE_HARD_RULES.length}  {t("חוקים נעולים בקוד)")}
                   </span>
                 </h4>
                 <span className="text-[10px] text-[var(--ui-text-secondary)] font-mono">

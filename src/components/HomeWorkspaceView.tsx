@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Crown,
   FolderOpen,
@@ -29,8 +29,6 @@ import {
   layoutPresetLabel,
 } from '../engine/layout-presets';
 import {
-  slotArchetypeForStartOption,
-  slotMatrixForStartOption,
   type ChosenSetup,
 } from '../engine/sefer-wizard';
 import { NewProjectForm } from './NewProjectForm';
@@ -109,9 +107,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
   const [homeSetup, setHomeSetup] = useState<ChosenSetup>({ baseLayout: 'rav_text' });
   const [homeTitle, setHomeTitle] = useState<string>('');
   const [homeMode, setHomeMode] = useState<'blank' | 'sample'>('blank'); // v0.10.57: no sample text
-  const [stagedFileCount, setStagedFileCount] = useState<number>(0);
-  // v0.10.47 — the new-book wizard really is two steps now: type, then name + files.
-  const [wizardStep, setWizardStep] = useState<1 | 2>(1);
+  const [, setStagedFileCount] = useState<number>(0);
 
   // Unified Top Bar states (inline rename + project switcher popover)
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -126,16 +122,6 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
   // drawn boxes) — only for the Step 2 heading label and the hub's
   // slot matrix; the setup itself is what travels to App.
   const selectedOption = startOptionForSetup(homeSetup);
-  const slotArchetypeId = slotArchetypeForStartOption(selectedOption.id);
-  // v0.9.9 — the DOCX slot matrix for THIS card (Yiddish / Siddur /
-  // two-column / source-top get their own matrices, not 'classic');
-  // memoised so the hub's slot-change effect does not fire on every
-  // render.
-  const slotMatrix = useMemo(
-    () => slotMatrixForStartOption(selectedOption.id),
-    [selectedOption.id]
-  );
-
   useEffect(() => {
     setDraftTitle(currentTitle);
   }, [currentTitle]);
@@ -474,60 +460,18 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
           aria-label={t("יצירת ספר חדש")}
           className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-xl p-6 md:p-8 space-y-7"
         >
-          {/* Wizard Header + Linear 2-Step Indicator */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--ui-border)] pb-5">
-            <div className="space-y-1">
-              <h2 className="text-xl font-bold text-[var(--ui-text-primary)] tracking-tight">
-                {t("יצירת ספר חדש")}
-              </h2>
-              <p className="text-sm text-[var(--ui-text-secondary)]">
-                {t("בחרו סוג ספר להגדרת המבנה והעימוד, ולאחר מכן העלו את קבצי ה-Word (.docx) המתאימים.")}
-              </p>
-            </div>
-
-            {/* Linear 2-Step Progress Strip */}
-            <div
-              data-testid="sefer-wizard-stepper"
-              className="flex items-center gap-2 text-xs shrink-0 flex-wrap"
-            >
-              {([1, 2] as const).map(n => {
-                const on = wizardStep === n;
-                const done = n === 1 ? wizardStep === 2 : stagedFileCount > 0;
-                const reachable = n === 1 || homeSetup.baseLayout !== 'custom_layout';
-                return (
-                  <button
-                    key={n}
-                    type="button"
-                    data-testid={`sefer-wizard-step-${n}`}
-                    aria-current={on ? 'step' : undefined}
-                    disabled={!reachable}
-                    onClick={() => setWizardStep(n)}
-                    className={`flex items-center gap-2 whitespace-nowrap rounded-full ps-1 pe-3 py-1 transition-colors disabled:opacity-40 ${
-                      on ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]' : 'bg-[var(--ui-surface-subtle)] text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)]'
-                    }`}
-                  >
-                    <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                      on ? 'bg-[var(--ui-accent-fg)] text-[var(--ui-accent)]' : done ? 'bg-[var(--ui-success)] text-white' : 'bg-[var(--ui-border)] text-[var(--ui-text-secondary)]'
-                    }`}>
-                      {done && !on ? '✓' : n}
-                    </span>
-                    <span className="font-semibold">
-                      {n === 1 ? t("סוג ספר") : t("שם וקבצי מקור")}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+          {/* v0.10.83 — one screen: name, size, the files (each with its
+              name and level); the program chooses the layout, and it can be
+              changed. After the import the book settings open. */}
+          <div className="border-b border-[var(--ui-border)] pb-4 space-y-1">
+            <h2 className="text-xl font-bold text-[var(--ui-text-primary)] tracking-tight">
+              {t("יצירת ספר חדש")}
+            </h2>
+            <p className="text-sm text-[var(--ui-text-secondary)]">
+              {t("העלו את קובצי ה-Word, תנו לכל קובץ שם ורמה — והתוכנה תבחר את העימוד. אפשר לשנות הכול אחר כך.")}
+            </p>
           </div>
 
-          {/* STEP 1: the ONE shared new-project form (NewProjectForm) —
-              the same form, state and submit path as the New Project
-              modal. The title input, starter choice, 5 archetype cards,
-              11-card grid, custom-layout designer and collapsed
-              29-recipe shelves all live there now; Home only receives
-              the chosen setup through onSetupChange. No submit button
-              here (footerMode="none") — Step 2's hub and the
-              start-empty link below are the actions. */}
           <NewProjectForm
             initialTitle=""
             initialLayout="rav_text"
@@ -535,7 +479,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
             submitLabel={t("צור פרויקט חדש")}
             testId="home-new-project"
             footerMode="none"
-            wizardStep={wizardStep}
+            autoType
             onSetupChange={(setup, title, mode) => {
               setHomeSetup(setup);
               setHomeTitle(title);
@@ -546,98 +490,22 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
             }
           />
 
-          {/* STEP 2: DYNAMIC MULTI-SLOT .DOCX UPLOAD MATRIX + SINGLE PROMINENT CTA
-              (v0.10.43 — not for a custom layout: each box of the spread
-              studio takes its own .docx, and the studio creates the book) */}
-          {wizardStep === 1 && homeSetup.baseLayout !== 'custom_layout' && (
-            <div className="pt-4 border-t border-[var(--ui-border)] flex items-center justify-between gap-3 flex-wrap">
-              <p className="text-xs text-[var(--ui-text-secondary)]">
-                {t("בחרתם:")}{' '}
-                <b className="text-[var(--ui-text-primary)]">{lang === 'he' ? selectedOption.labelHe : selectedOption.labelEn}</b>
-                {' · '}{t("אפשר לשנות כל הגדרה אחר כך.")}
-              </p>
-              <button
-                type="button"
-                data-testid="sefer-wizard-next"
-                onClick={() => setWizardStep(2)}
-                className="px-5 py-2.5 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] font-bold text-sm flex items-center gap-2 shadow-xs"
-              >
-                {t("הבא: שם וקבצים")}
-                {dir === 'rtl' ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-              </button>
-            </div>
-          )}
-
-          {wizardStep === 2 && homeSetup.baseLayout !== 'custom_layout' && (
-          <div className="pt-6 border-t border-[var(--ui-border)] space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-[var(--ui-text-primary)]">
-                  {t("שלב 2: שם הספר וקבצי מקור (.docx)")} —{' '}
-                  <span className="text-[var(--ui-accent)]">
-                    {lang === 'he' ? selectedOption.labelHe : selectedOption.labelEn}
-                  </span>
-                </h3>
-                <p className="text-xs text-[var(--ui-text-secondary)] mt-0.5">
-                  {t("תבנית מכוילת: גודל הדף, השוליים והגופנים נקבעו מראש — אפשר לשנות הכול אחר כך בעיצוב.")}
-                </p>
-              </div>
-              {/* v0.9.9 repair (B3c): "open DOCX in a separate window" link — the
-                  stage rewrite dropped it; the modal is the same shared hub. */}
-              <div className="flex items-center gap-3 shrink-0">
-                <button
-                  type="button"
-                  data-testid="sefer-wizard-back"
-                  onClick={() => setWizardStep(1)}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)] text-xs font-medium flex items-center gap-1.5"
-                >
-                  {dir === 'rtl' ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
-                  {t("חזרה לסוג הספר")}
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenDocxImport}
-                  className="text-[11px] text-[var(--ui-accent)] hover:underline font-medium pt-0.5"
-                >
-                  {t("פתח בחלון נפרד")}
-                </button>
-              </div>
-            </div>
-
+          <div className="pt-5 border-t border-[var(--ui-border)] space-y-3">
+            <h3 className="text-sm font-bold text-[var(--ui-text-primary)]">{t("קובצי הספר (.docx)")}</h3>
             <DocxImportHub
               variant="light"
               testIdPrefix="docx-hub-home"
-              archetypeId={slotArchetypeId}
-              slotsOverride={slotMatrix}
+              nameFiles
               hideSamples
               projectTitleOverride={homeTitle}
-              generateLabel={t("צור פריסה ופתח את אולפן העימוד")}
-              // v0.9.9 — the chosen setup travels as an explicit 5th
-              // argument; nothing is persisted to localStorage first.
+              generateLabel={t("צור את הספר")}
               onImportUnits={(units, title, links, autoLayout) =>
-                // the untouched default card (Vilna) lets the files decide
-                onImportUnits(
-                  units,
-                  title,
-                  links,
-                  autoLayout,
-                  homeSetup.baseLayout === 'rav_text' && !homeSetup.recipeId && !homeSetup.archetypeId && !homeSetup.customLayout
-                    ? undefined
-                    : homeSetup
-                )
+                onImportUnits(units, title, links, autoLayout, homeSetup)
               }
               onFileCountChange={setStagedFileCount}
               onStartEmptyInArchetype={handleStartEmptyInSelectedLayout}
-              // v0.9.9 repair (B3a): the hub's quiet fallback label must match the
-              // chosen starter mode — "empty document" would lie when sample is on.
-              startEmptyLabel={
-                homeMode === 'sample'
-                  ? t("או פתח עם טקסט לדוגמה בתבנית זו")
-                  : undefined
-              }
             />
           </div>
-          )}
         </section>
 
         {/* QUIET FOOTER STRIP: Offline note & Help guide */}

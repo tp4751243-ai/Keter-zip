@@ -1,7 +1,7 @@
 {
   "build": {
     "appId": "com.keter.typesetter",
-    "copyright": "Copyright © Keter Typesetter",
+    "copyright": "Copyright © Tzura",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -25,7 +25,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "oneClick": false,
-      "shortcutName": "Keter Typesetter",
+      "shortcutName": "צורה",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
@@ -39,7 +39,7 @@
       "multiLanguageInstaller": true,
       "displayLanguageSelector": false
     },
-    "productName": "Keter Typesetter",
+    "productName": "Tzura",
     "win": {
       "artifactName": "${productName} Setup ${version}.${ext}",
       "target": [
@@ -137,6 +137,6 @@
     "desktop:verify": "node scripts/protect/verify-build.mjs --asar"
   },
   "type": "module",
-  "version": "0.10.82",
+  "version": "0.10.83",
   "main": "electron/main.cjs"
 }

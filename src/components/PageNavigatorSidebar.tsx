@@ -353,47 +353,12 @@ export const PageNavigatorSidebar: React.FC<PageNavigatorSidebarProps> = ({
         </div>
       </div>
 
-      {/* Mode Switcher Tabs */}
-      <div className="grid grid-cols-3 gap-1 p-2 bg-[var(--ui-surface-subtle)] border-b border-[var(--ui-border)] text-xs shrink-0">
-        <button
-          onClick={() => onTabChange('pages')}
-          className={`py-1.5 px-2 rounded-lg font-medium flex items-center justify-center gap-1.5 transition-colors ${
-            activeTab === 'pages'
-              ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-selected-text)] border border-[var(--ui-selected-border)] shadow-2xs'
-              : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)] border border-transparent'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span>{t("עמודים")}</span>
-        </button>
-        <button
-          onClick={() => onTabChange('sections')}
-          className={`py-1.5 px-2 rounded-lg font-medium flex items-center justify-center gap-1.5 transition-colors ${
-            activeTab === 'sections'
-              ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-selected-text)] border border-[var(--ui-selected-border)] shadow-2xs'
-              : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)] border border-transparent'
-          }`}
-        >
-          <Bookmark className="w-3.5 h-3.5" />
-          <span>{t("תוכן")}</span>
-        </button>
-        <button
-          onClick={() => onTabChange('hierarchy')}
-          className={`py-1.5 px-2 rounded-lg font-medium flex items-center justify-center gap-1.5 transition-colors ${
-            activeTab === 'hierarchy'
-              ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-selected-text)] border border-[var(--ui-selected-border)] shadow-2xs'
-              : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface-hover)] border border-transparent'
-          }`}
-        >
-          <Network className="w-3.5 h-3.5" />
-          <span>{t("פסקאות")}</span>
-        </button>
-      </div>
-
+      {/* v0.10.83 — only the pages view remains (the user's document:
+          the "תוכן" and "פסקאות" tabs are gone) */}
       {/* TAB 1: PAGES — v0.10.62 (client item 9): a compact grid of the
           pages, just the folio under each; click to go there, drag onto
           another page to move it, ⋯ to add or delete a page. */}
-      {activeTab === 'pages' && (
+      {(
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <div className="px-3 py-2 border-b border-[var(--ui-border)] flex items-center justify-between gap-2 text-xs">
             <span className="text-[var(--ui-text-secondary)] whitespace-nowrap">
@@ -572,7 +537,7 @@ export const PageNavigatorSidebar: React.FC<PageNavigatorSidebarProps> = ({
 
       {/* TAB 2: CONTENTS — v0.10.62: an outline of the book's chapters and
           headings only (no body paragraphs), each with its page. */}
-      {activeTab === 'sections' && (
+      {false && activeTab === 'sections' && (
         <div className="flex-1 min-h-0 overflow-y-auto py-1.5" data-testid="nav-outline">
           {documentSections.length === 0 ? (
             <p className="p-4 text-xs text-[var(--ui-text-secondary)] leading-relaxed">
@@ -612,7 +577,7 @@ export const PageNavigatorSidebar: React.FC<PageNavigatorSidebarProps> = ({
       )}
 
       {/* TAB 3: PARAGRAPHS — search and filter; one line per paragraph. */}
-      {activeTab === 'hierarchy' && (
+      {false && activeTab === 'hierarchy' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <div className="p-2.5 border-b border-[var(--ui-border)] space-y-2">
             <div className="relative">

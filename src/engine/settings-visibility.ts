@@ -14,6 +14,12 @@ import { settingsAreaOf, type SettingsAreaId } from './settings-areas';
 export const HIDDEN_SETTINGS_AREAS: ReadonlySet<SettingsAreaId> = new Set<SettingsAreaId>([
   'niq', // Nikud, taamim and Divine Names (item 36)
   'streams', // Gemara, commentaries and streams (item 36)
+  // v0.10.83 — the user's book-settings document: ornaments and frames,
+  // title / introduction / indexes, and print and export are no longer
+  // areas (the contents and templates have their own simple area)
+  'designs',
+  'front',
+  'export',
 ]);
 
 /** Sheet categories that are no longer offered, wherever they land. */
@@ -62,6 +68,26 @@ const HIDDEN_IDS: ReadonlySet<string> = new Set([
   'design.paragraphSeparator',
   // The multi-line chalon (item 35b)
   'para.chalonLines',
+  // v0.10.83 — the user's book-settings document
+  'page.engine', // the book type is chosen with the files
+  'para.rightIndent', // indents: the styles and the assistant
+  'para.leftIndent',
+  'para.direction',
+  'para.tabs',
+  'break.noBreakAbbrev', // breaking is always allowed
+  'break.noBreakNumber',
+  'break.noBreakList',
+  'header.rule', // the heading underline
+  'notes.textFont', // the notes have their own style
+  'notes.spaceAbove',
+  'notes.allowSplit',
+  'notes.size',
+  'notes.placement',
+  'notes.separatorLength',
+  'notes.separator',
+  'hagah.scale',
+  'typo.autoReplace', // the letters and typography are the styles now
+  'typo.fallbackFont',
 ]);
 
 /** Id prefixes that are no longer offered. */
@@ -71,6 +97,8 @@ const HIDDEN_PREFIXES: ReadonlyArray<string> = [
   'haskama.', // Approbation pages (item 37 — replaced by custom pages)
   'code.', // Shulchan Aruch / Rambam / Mishnayot presets (item 38)
   'dh.', // Dibbur-hamatchil links (item 14)
+  'theader.', // v0.10.83 — the Torah running heads
+  'tnum.', // v0.10.83 — the Torah numbering
 ];
 
 /** Whether the settings screens offer this setting. */
