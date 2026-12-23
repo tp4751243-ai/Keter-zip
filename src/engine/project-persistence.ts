@@ -95,6 +95,140 @@ async function recentDbDo<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) =
   }
 }
 
+// ---------------------------------------------------------------------------
+// v0.10.86 — big-book autosave in IndexedDB
+// ---------------------------------------------------------------------------
+const LARGE_AUTOSAVE_POINTER_KEY = 'keter_autosave_idb_v1';
+const LARGE_AUTOSAVE_DB = 'keter-autosave';
+const LARGE_CHUNK = 1500;
+/** books above about 3.5 MB of JSON go to IndexedDB (localStorage holds ~5 MB) */
+const LARGE_LIMIT_CHARS = 3_500_000;
+
+function isLargeSnapshot(snap: ProjectSnapshot): boolean {
+  const units = snap.units ?? [];
+  if (units.length < 400) return false;
+  // estimate from a sample instead of serialising the whole book
+  const step = Math.max(1, Math.floor(units.length / 200));
+  let chars = 0;
+  let n = 0;
+  for (let i = 0; i < units.length; i += step) {
+    chars += JSON.stringify(units[i]).length;
+    n++;
+  }
+  return (chars / Math.max(1, n)) * units.length > LARGE_LIMIT_CHARS;
+}
+
+function largeAutosavePointer(): { timestamp: number; documentTitle: string } | null {
+  try {
+    const raw = localStorage.getItem(LARGE_AUTOSAVE_POINTER_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    return p && typeof p.timestamp === 'number' ? { timestamp: p.timestamp, documentTitle: String(p.documentTitle ?? '') } : null;
+  } catch {
+    return null;
+  }
+}
+
+function openLargeDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(LARGE_AUTOSAVE_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('parts');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** the paragraph slices last written, to skip the ones that did not change */
+let lastLargeChunks: unknown[][] = [];
+let lastLargeLinks: unknown = null;
+let largeSaveChain: Promise<void> = Promise.resolve();
+
+function saveLargeAutosave(snap: ProjectSnapshot): Promise<void> {
+  // one write at a time, in order
+  largeSaveChain = largeSaveChain.then(() => writeLargeAutosave(snap)).catch(() => undefined);
+  return largeSaveChain;
+}
+
+async function writeLargeAutosave(snap: ProjectSnapshot): Promise<void> {
+  const units = snap.units ?? [];
+  const chunks: unknown[][] = [];
+  for (let i = 0; i < units.length; i += LARGE_CHUNK) chunks.push(units.slice(i, i + LARGE_CHUNK));
+  const { units: _u, links, ...meta } = snap;
+  void _u;
+  const db = await openLargeDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('parts', 'readwrite');
+    const st = tx.objectStore('parts');
+    let wrote = 0;
+    chunks.forEach((c, i) => {
+      const prev = lastLargeChunks[i];
+      const same = prev && prev.length === c.length && c.every((u, k) => u === prev[k]);
+      if (!same) {
+        st.put(c, `u:${i}`);
+        wrote++;
+      }
+    });
+    if (links !== lastLargeLinks) st.put(links ?? [], 'links');
+    st.put({ ...meta, chunkCount: chunks.length }, 'meta');
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+    void wrote;
+  });
+  db.close();
+  lastLargeChunks = chunks;
+  lastLargeLinks = links;
+  try {
+    // keep the previous small autosave as the backup; the newest is here
+    const prev = localStorage.getItem(AUTOSAVE_KEY);
+    if (prev) {
+      localStorage.setItem(AUTOSAVE_BACKUP_KEY, prev);
+      localStorage.removeItem(AUTOSAVE_KEY);
+    }
+    localStorage.setItem(
+      LARGE_AUTOSAVE_POINTER_KEY,
+      JSON.stringify({ timestamp: snap.timestamp ?? Date.now(), documentTitle: snap.documentTitle })
+    );
+  } catch {
+    /* the pointer is tiny; nothing to drop */
+  }
+}
+
+async function loadLargeAutosave(): Promise<ProjectSnapshot | null> {
+  try {
+    const db = await openLargeDb();
+    const get = (key: string) =>
+      new Promise<unknown>(resolve => {
+        const req = db.transaction('parts', 'readonly').objectStore('parts').get(key);
+        req.onsuccess = () => resolve(req.result ?? null);
+        req.onerror = () => resolve(null);
+      });
+    const meta = (await get('meta')) as (Omit<ProjectSnapshot, 'units'> & { chunkCount: number }) | null;
+    if (!meta) {
+      db.close();
+      return null;
+    }
+    const units: unknown[] = [];
+    const chunks: unknown[][] = [];
+    for (let i = 0; i < meta.chunkCount; i++) {
+      const c = (await get(`u:${i}`)) as unknown[] | null;
+      if (!c) {
+        db.close();
+        return null;
+      }
+      chunks.push(c);
+      units.push(...c);
+    }
+    const links = (await get('links')) as ProjectSnapshot['links'];
+    db.close();
+    const { chunkCount: _n, ...rest } = meta;
+    void _n;
+    return { ...(rest as Omit<ProjectSnapshot, 'units'>), units: units as ProjectSnapshot['units'], links: links ?? [] } as ProjectSnapshot;
+  } catch {
+    return null;
+  }
+}
+
 const VALID_LAYOUT_TYPES: ReadonlySet<BookLayoutType> = new Set<BookLayoutType>([
   'rav_text',
   'single_column',
@@ -262,19 +396,22 @@ export class UndoRedoHistoryManager {
 
   public static toProjectSnapshot(
     state: UndoRedoSnapshotState,
-    label: string = 'שמירה אוטומטית'
+    label: string = 'שמירה אוטומטית',
+    clone: boolean = true
   ): ProjectSnapshot {
     const now = Date.now();
+    // v0.10.86 — the autosave writes the snapshot straight out: no copies
+    const cp = <T,>(v: T): T => (clone ? (cp((v)) as T) : v);
     return {
       id: state.projectMetadata?.projectId || `snap-${now}`,
       label,
       timestamp: now,
       documentTitle: state.documentTitle,
       layoutType: state.layoutType,
-      geometry: JSON.parse(JSON.stringify(state.geometry)),
-      units: JSON.parse(JSON.stringify(state.contentUnits)),
-      links: state.explicitLinks ? JSON.parse(JSON.stringify(state.explicitLinks)) : [],
-      kneeSettings: JSON.parse(JSON.stringify(state.kneeSettings)),
+      geometry: cp((state.geometry)),
+      units: cp((state.contentUnits)),
+      links: state.explicitLinks ? cp((state.explicitLinks)) : [],
+      kneeSettings: cp((state.kneeSettings)),
       sourceFontSize: state.sourceFontSize,
       commentaryFontSize: state.commentaryFontSize,
       selectedFont: state.selectedFont,
@@ -283,20 +420,20 @@ export class UndoRedoHistoryManager {
       enableOrnaments: state.enableOrnaments,
       currentPageIndex: state.currentPageIndex,
       selectedOrnaments: state.selectedOrnaments
-        ? JSON.parse(JSON.stringify(state.selectedOrnaments))
+        ? cp((state.selectedOrnaments))
         : [],
       ornamentRules: state.ornamentRules
-        ? JSON.parse(JSON.stringify(state.ornamentRules))
+        ? cp((state.ornamentRules))
         : [],
-      projectRules: state.projectRules ? JSON.parse(JSON.stringify(state.projectRules)) : [],
-      localOverrides: state.localOverrides ? JSON.parse(JSON.stringify(state.localOverrides)) : [],
+      projectRules: state.projectRules ? cp((state.projectRules)) : [],
+      localOverrides: state.localOverrides ? cp((state.localOverrides)) : [],
       // v0.6.0 (Part B): manual page breaks survive save / reload / export.
       breakInstructions: state.breakInstructions
-        ? JSON.parse(JSON.stringify(state.breakInstructions))
+        ? cp((state.breakInstructions))
         : [],
-      pageLocks: state.pageLocks?.length ? JSON.parse(JSON.stringify(state.pageLocks)) : undefined,
+      pageLocks: state.pageLocks?.length ? cp((state.pageLocks)) : undefined,
       designSettings: state.designSettings
-        ? JSON.parse(JSON.stringify(state.designSettings))
+        ? cp((state.designSettings))
         : undefined,
       projectMetadata: {
         projectId:
@@ -424,6 +561,29 @@ export class UndoRedoHistoryManager {
     return JSON.stringify(v ?? null);
   }
 
+  /**
+   * v0.10.86 (freeze fix) — the book's paragraphs and links are kept as a
+   * shallow copy of the array: each paragraph object is replaced, never
+   * changed in place, so sharing them is safe. Deep-copying and comparing
+   * them as JSON cost about a second per change on a 38,000-paragraph book.
+   */
+  private static readonly SHALLOW_FIELDS: ReadonlySet<string> = new Set(['contentUnits', 'explicitLinks']);
+
+  private static privateCopy(key: keyof UndoRedoSnapshotState, v: unknown): unknown {
+    if (v === undefined) return undefined;
+    if (UndoRedoHistoryManager.SHALLOW_FIELDS.has(key) && Array.isArray(v)) return v.slice();
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  private static fieldDiffers(key: keyof UndoRedoSnapshotState, a: unknown, b: unknown): boolean {
+    if (UndoRedoHistoryManager.SHALLOW_FIELDS.has(key) && Array.isArray(a) && Array.isArray(b)) {
+      if (a.length !== b.length) return true;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return true;
+      return false;
+    }
+    return UndoRedoHistoryManager.fieldJson(key, a) !== UndoRedoHistoryManager.fieldJson(key, b);
+  }
+
   /** The fields whose live object changed since the last recorded state. */
   private changedFields(next: UndoRedoSnapshotState): Array<keyof UndoRedoSnapshotState> {
     return (Object.keys(next) as Array<keyof UndoRedoSnapshotState>).filter(
@@ -437,7 +597,7 @@ export class UndoRedoHistoryManager {
     const w = out as unknown as Record<string, unknown>;
     for (const k of changed) {
       const v = next[k];
-      w[k] = v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+      w[k] = UndoRedoHistoryManager.privateCopy(k, v);
     }
     for (const k of Object.keys(next) as Array<keyof UndoRedoSnapshotState>) this.lastLive[k] = next[k];
     return out;
@@ -452,9 +612,7 @@ export class UndoRedoHistoryManager {
   ): boolean {
     const changed = this.changedFields(nextState);
     const realChange = changed.filter(
-      k =>
-        UndoRedoHistoryManager.fieldJson(k, (this.currentState as unknown as Record<string, unknown>)[k]) !==
-        UndoRedoHistoryManager.fieldJson(k, nextState[k])
+      k => UndoRedoHistoryManager.fieldDiffers(k, (this.currentState as unknown as Record<string, unknown>)[k], nextState[k])
     );
     if (realChange.length === 0) {
       this.currentState = this.sharedClone(nextState, changed);
@@ -497,16 +655,25 @@ export class UndoRedoHistoryManager {
    * opening a `.keter.json` project, or completing a full document replacement.
    */
   public resetForNewProject(state: UndoRedoSnapshotState, label: string = 'פרויקט חדש'): void {
-    this.lastLive = {};
+    void label;
     this.undoStack = [];
     this.redoStack = [];
-    this.currentState = UndoRedoHistoryManager.cloneState(state);
-    this.savedBaselineState = UndoRedoHistoryManager.cloneState(state);
+    // v0.10.86 (freeze fix) — one private copy (paragraphs shared, see
+    // privateCopy), remembered as the live objects so the first change
+    // after opening is not taken for a change to the whole book. It used to
+    // deep-copy the book twice and autosave it here, and the app autosaved
+    // it twice more: seconds of frozen window on every open.
+    const copy = {} as Record<string, unknown>;
+    const live: Partial<Record<keyof UndoRedoSnapshotState, unknown>> = {};
+    for (const k of Object.keys(state) as Array<keyof UndoRedoSnapshotState>) {
+      copy[k] = UndoRedoHistoryManager.privateCopy(k, state[k]);
+      live[k] = state[k];
+    }
+    this.lastLive = live;
+    this.currentState = copy as unknown as UndoRedoSnapshotState;
+    this.savedBaselineState = this.currentState;
     this.currentOperationKey = 'init';
     this.currentTimestamp = Date.now();
-    ProjectPersistenceEngine.saveAutosave(
-      UndoRedoHistoryManager.toProjectSnapshot(this.currentState, label)
-    );
   }
 
   public reset(state: UndoRedoSnapshotState, label: string = 'פרויקט חדש'): void {
@@ -592,10 +759,8 @@ export class UndoRedoHistoryManager {
     this.currentState = prevEntry.state;
     this.currentOperationKey = 'undo';
     this.currentTimestamp = 0;
-    // the app's live objects will be the copy returned below
-    this.lastLive = {};
     // (the app autosaves, debounced)
-    return UndoRedoHistoryManager.cloneState(this.currentState);
+    return this.handOut();
   }
 
   public redo(): UndoRedoSnapshotState | null {
@@ -612,10 +777,25 @@ export class UndoRedoHistoryManager {
     this.currentState = nextEntry.state;
     this.currentOperationKey = 'redo';
     this.currentTimestamp = 0;
-    // the app's live objects will be the copy returned below
-    this.lastLive = {};
     // (the app autosaves, debounced)
-    return UndoRedoHistoryManager.cloneState(this.currentState);
+    return this.handOut();
+  }
+
+  /**
+   * A copy of the current state for the app to put live, remembered as the
+   * live objects (v0.10.86: paragraphs shared, not deep-copied — an undo on
+   * a big book used to freeze while the whole book was copied).
+   */
+  private handOut(): UndoRedoSnapshotState {
+    const out = {} as Record<string, unknown>;
+    const live: Partial<Record<keyof UndoRedoSnapshotState, unknown>> = {};
+    for (const k of Object.keys(this.currentState) as Array<keyof UndoRedoSnapshotState>) {
+      const v = UndoRedoHistoryManager.privateCopy(k, this.currentState[k]);
+      out[k] = v;
+      live[k] = v;
+    }
+    this.lastLive = live;
+    return out as unknown as UndoRedoSnapshotState;
   }
 
   public getCurrentState(): UndoRedoSnapshotState {
@@ -628,7 +808,15 @@ export class ProjectPersistenceEngine {
    * Performs strict structural and semantic validation on an imported or autosaved project payload.
    * Never mutates the original source text or paragraph boundaries.
    */
-  public static validateProjectPayload(rawPayload: unknown): ProjectValidationResult {
+  public static validateProjectPayload(
+    rawPayload: unknown,
+    opts: { clone?: boolean } = {}
+  ): ProjectValidationResult {
+    // v0.10.86 — callers that only write the result out (autosave, the
+    // recent list) skip the deep copies: on a big book each one cost
+    // hundreds of ms of frozen window.
+    const deep = opts.clone !== false;
+    const cp = <T,>(v: T): T => (deep ? (JSON.parse(JSON.stringify(v)) as T) : v);
     const errors: string[] = [];
     const warnings: string[] = [];
 
@@ -765,12 +953,12 @@ export class ProjectPersistenceEngine {
       label: typeof candidate.label === 'string' ? candidate.label : 'פרויקט שמור',
       documentTitle: candidate.documentTitle,
       layoutType: candidate.layoutType as BookLayoutType,
-      geometry: JSON.parse(JSON.stringify(geometry)),
-      units: JSON.parse(JSON.stringify(candidate.units)),
-      links: Array.isArray(candidate.links) ? JSON.parse(JSON.stringify(candidate.links)) : [],
+      geometry: cp((geometry)),
+      units: cp((candidate.units)),
+      links: Array.isArray(candidate.links) ? cp((candidate.links)) : [],
       kneeSettings:
         candidate.kneeSettings && typeof candidate.kneeSettings === 'object'
-          ? JSON.parse(JSON.stringify(candidate.kneeSettings))
+          ? cp((candidate.kneeSettings))
           : validatedDesign.ravText.kneeSettings,
       sourceFontSize:
         typeof candidate.sourceFontSize === 'number'
@@ -799,21 +987,21 @@ export class ProjectPersistenceEngine {
           ? candidate.currentPageIndex
           : 0,
       selectedOrnaments: Array.isArray(candidate.selectedOrnaments)
-        ? JSON.parse(JSON.stringify(candidate.selectedOrnaments))
+        ? cp((candidate.selectedOrnaments))
         : [],
       ornamentRules: Array.isArray(candidate.ornamentRules)
-        ? JSON.parse(JSON.stringify(candidate.ornamentRules))
+        ? cp((candidate.ornamentRules))
         : [],
       projectRules: Array.isArray(candidate.projectRules)
-        ? JSON.parse(JSON.stringify(candidate.projectRules))
+        ? cp((candidate.projectRules))
         : [],
       localOverrides: Array.isArray(candidate.localOverrides)
-        ? JSON.parse(JSON.stringify(candidate.localOverrides))
+        ? cp((candidate.localOverrides))
         : [],
       designSettings: validatedDesign,
       projectMetadata:
         candidate.projectMetadata && typeof candidate.projectMetadata === 'object'
-          ? JSON.parse(JSON.stringify(candidate.projectMetadata))
+          ? cp((candidate.projectMetadata))
           : {
               projectId: candidate.id || `project-${Date.now()}`,
               createdAt: candidate.timestamp || Date.now(),
@@ -836,9 +1024,25 @@ export class ProjectPersistenceEngine {
    * `AUTOSAVE_BACKUP_KEY` so a failed or corrupted write never loses user work.
    */
   public static saveAutosave(snapshot: ProjectSnapshot): boolean {
-    const validation = this.validateProjectPayload(snapshot);
+    const validation = this.validateProjectPayload(snapshot, { clone: false });
     if (!validation.valid || !validation.snapshot) {
       return false;
+    }
+
+    // v0.10.86 — a big book (a whole Orach Chaim is ~37 MB) never fitted in
+    // localStorage: every autosave serialised it, failed, and froze the
+    // window for nothing. It is kept in IndexedDB instead, in slices, and
+    // only the slices whose paragraphs changed are written again.
+    // (the checked snapshot has no page breaks / page locks: keep the
+    // original's — v0.10.86, they were lost from every autosave)
+    const toSave: ProjectSnapshot = {
+      ...validation.snapshot,
+      ...(snapshot.breakInstructions ? { breakInstructions: snapshot.breakInstructions } : {}),
+      ...(snapshot.pageLocks ? { pageLocks: snapshot.pageLocks } : {}),
+    };
+    if (isLargeSnapshot(toSave)) {
+      void saveLargeAutosave(toSave);
+      return true;
     }
 
     try {
@@ -859,8 +1063,10 @@ export class ProjectPersistenceEngine {
         }
       }
 
-      const serialized = JSON.stringify(validation.snapshot);
+      const serialized = JSON.stringify(toSave);
       localStorage.setItem(AUTOSAVE_KEY, serialized);
+      // the newest autosave is this small book, not a big one in IndexedDB
+      localStorage.removeItem(LARGE_AUTOSAVE_POINTER_KEY);
       if (!rotatedBackup && !localStorage.getItem(AUTOSAVE_BACKUP_KEY)) {
         localStorage.setItem(AUTOSAVE_BACKUP_KEY, serialized);
       }
@@ -880,11 +1086,14 @@ export class ProjectPersistenceEngine {
     recoveredFromBackup: boolean;
   } {
     try {
+      // the newest autosave is a big book in IndexedDB: read it with
+      // loadLargeAutosave() (async); the localStorage copies are older
+      if (largeAutosavePointer()) return { snapshot: null, recoveredFromBackup: false };
       const rawPrimary = localStorage.getItem(AUTOSAVE_KEY);
       if (rawPrimary) {
         try {
           const parsedPrimary = JSON.parse(rawPrimary);
-          const validated = this.validateProjectPayload(parsedPrimary);
+          const validated = this.validateProjectPayload(parsedPrimary, { clone: false });
           if (validated.valid && validated.snapshot) {
             return { snapshot: validated.snapshot, recoveredFromBackup: false };
           }
@@ -896,7 +1105,7 @@ export class ProjectPersistenceEngine {
       const rawBackup = localStorage.getItem(AUTOSAVE_BACKUP_KEY);
       if (rawBackup) {
         const parsedBackup = JSON.parse(rawBackup);
-        const validatedBackup = this.validateProjectPayload(parsedBackup);
+        const validatedBackup = this.validateProjectPayload(parsedBackup, { clone: false });
         if (validatedBackup.valid && validatedBackup.snapshot) {
           localStorage.setItem(AUTOSAVE_KEY, rawBackup);
           return { snapshot: validatedBackup.snapshot, recoveredFromBackup: true };
@@ -934,10 +1143,24 @@ export class ProjectPersistenceEngine {
   /**
    * Clears autosave storage (used in isolated tests or explicit reset)
    */
+  /** v0.10.86 — when the newest autosave is a big book kept in IndexedDB */
+  public static largeAutosaveInfo(): { timestamp: number; documentTitle: string } | null {
+    return largeAutosavePointer();
+  }
+
+  /** v0.10.86 — reads the big-book autosave back from IndexedDB. */
+  public static async loadLargeAutosave(): Promise<ProjectSnapshot | null> {
+    const snap = await loadLargeAutosave();
+    if (!snap) return null;
+    const v = this.validateProjectPayload(snap, { clone: false });
+    return v.valid && v.snapshot ? v.snapshot : null;
+  }
+
   public static clearAutosave(): void {
     try {
       localStorage.removeItem(AUTOSAVE_KEY);
       localStorage.removeItem(AUTOSAVE_BACKUP_KEY);
+      localStorage.removeItem(LARGE_AUTOSAVE_POINTER_KEY);
     } catch {
       // Ignore
     }
@@ -1088,7 +1311,7 @@ export class ProjectPersistenceEngine {
    *  - styles/design.json: typography & styling rules
    */
   public static async serializeKeterArchiveZip(snapshot: ProjectSnapshot): Promise<Blob> {
-    const validation = this.validateProjectPayload(snapshot);
+    const validation = this.validateProjectPayload(snapshot, { clone: false });
     const cleanSnapshot = validation.valid && validation.snapshot ? validation.snapshot : snapshot;
 
     const zip = new JSZip();
@@ -1199,7 +1422,7 @@ export class ProjectPersistenceEngine {
    * Serializes a project snapshot to a JSON string in `.keter.json` format
    */
   public static serializeKeterProject(snapshot: ProjectSnapshot): string {
-    const validation = this.validateProjectPayload(snapshot);
+    const validation = this.validateProjectPayload(snapshot, { clone: false });
     const cleanSnapshot = validation.valid && validation.snapshot ? validation.snapshot : snapshot;
     const payload = {
       appSignature: 'KeterTypesetterCommercial',
@@ -1238,7 +1461,7 @@ export class ProjectPersistenceEngine {
       return { valid: false, errorHe: msg, errors: [msg], warnings: [] };
     }
 
-    const validation = this.validateProjectPayload(parsed);
+    const validation = this.validateProjectPayload(parsed, { clone: false });
     if (!validation.valid || !validation.snapshot) {
       const msg =
         validation.errors[0] || 'קובץ הפרויקט אינו בפורמט Keter תקין או שחסרים בו נתוני חובה.';
@@ -1308,7 +1531,7 @@ export class ProjectPersistenceEngine {
     customFileName?: string
   ): RecentProjectItem[] {
     try {
-      const validation = this.validateProjectPayload(snapshot);
+      const validation = this.validateProjectPayload(snapshot, { clone: false });
       const cleanSnap = validation.valid && validation.snapshot ? validation.snapshot : snapshot;
       const projectId =
         cleanSnap.projectMetadata?.projectId || cleanSnap.id || `project-${Date.now()}`;

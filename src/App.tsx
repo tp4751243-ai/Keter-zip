@@ -28,7 +28,7 @@ import { QaFixList } from './components/QaFixList';
 import { SuggestionReviewPanel, Suggestion } from './components/SuggestionReviewPanel';
 import { searchUnits, replaceInUnits, replacePreservingNikud } from './engine/hebrew-search';
 import type { SearchHit, SearchOptions } from './engine/hebrew-search';
-import { applyFix, applyFixes } from './engine/text-proofing';
+import { applyFix, applyFixes, checkUnits, checkPages } from './engine/text-proofing';
 import type { TextIssue, TextIssueKind } from './engine/text-proofing';
 import { applyBreakInstructions, createBreakInstruction, findBreakAnchor } from './engine/break-instructions';
 import type { AnchoredBreakInstruction } from './engine/break-instructions';
@@ -86,7 +86,6 @@ import { FrameToolsToolbar } from './components/FrameToolsToolbar';
 import { StoryEditor } from './components/StoryEditor';
 import { FrameContextMenu, FrameContextMenuState, pageElementAt } from './components/FrameContextMenu';
 import type { SettingsAreaId } from './engine/settings-areas';
-import { findOversetUnits } from './engine/overset';
 import { applyTrimToSettings } from './engine/book-sizes';
 import { applyHeaderOffset, applyPageVariables, headerOffsetOf } from './engine/page-variables';
 import { addTextBoxOffset, applyTextBoxOffsets, textBoxOffsetsOf, type TextBoxStream } from './engine/text-box-offsets';
@@ -679,7 +678,7 @@ export default function App() {
 
   // Autosave status tracking
   const [lastAutosaveTimestamp, setLastAutosaveTimestamp] = useState<number | null>(
-    boot.recoveredFromAutosave ? boot.snapshot.timestamp : null
+    boot.recoveredFromAutosave ? boot.snapshot.timestamp : ProjectPersistenceEngine.largeAutosaveInfo()?.timestamp ?? null
   );
   const [recoveredFromAutosave] = useState<boolean>(boot.recoveredFromAutosave);
 
@@ -815,6 +814,7 @@ export default function App() {
   const latestSnapshotStateRef = useRef(currentSnapshotState);
   latestSnapshotStateRef.current = currentSnapshotState;
   const autosaveTimerRef = useRef<number | null>(null);
+  const autosaveArmedRef = useRef(false);
   const flushAutosave = useCallback(() => {
     if (autosaveTimerRef.current !== null) {
       window.clearTimeout(autosaveTimerRef.current);
@@ -822,7 +822,8 @@ export default function App() {
     }
     const snap = UndoRedoHistoryManager.toProjectSnapshot(
       { ...latestSnapshotStateRef.current, currentPageIndex: currentPageIndexRef.current },
-      lastActionLabelRef.current.label
+      lastActionLabelRef.current.label,
+      false
     );
     if (ProjectPersistenceEngine.saveAutosave(snap)) setLastAutosaveTimestamp(snap.timestamp);
   }, []);
@@ -836,7 +837,12 @@ export default function App() {
     }
     setIsDirty(changeSeqRef.current !== savedSeqRef.current);
     if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
-    autosaveTimerRef.current = window.setTimeout(() => {
+    // v0.10.86 — not on start-up: the book shown at start is the autosave
+    // itself, or the sample when the autosave is a big book kept in
+    // IndexedDB — saving the sample over it lost the big book's autosave
+    if (!autosaveArmedRef.current) {
+      autosaveArmedRef.current = true;
+    } else autosaveTimerRef.current = window.setTimeout(() => {
       autosaveTimerRef.current = null;
       const run = () => flushAutosave();
       const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
@@ -955,10 +961,9 @@ export default function App() {
         pendingCleanBaselineRef.current = true;
         setBaselineVersion(v => v + 1);
       }
-
-      ProjectPersistenceEngine.saveAutosave(
-        UndoRedoHistoryManager.toProjectSnapshot(nextState, snapshot.label || snapshot.documentTitle)
-      );
+      // (v0.10.86 — no autosave here: the change just made is autosaved,
+      // debounced, like any other. Saving the whole book here, and again in
+      // the history reset, froze the window when a book was opened.)
     },
     []
   );
@@ -1684,17 +1689,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [bookDoc, documentTitle, syncBody, asyncBody]);
 
-  // v0.10.64 — overset text: paragraphs no page shows (status bar)
-  const oversetUnits = useMemo(() => {
-    // a background layout still in progress shows only part of the book
-    if (layoutPending) return [];
-    try {
-      return findOversetUnits(contentUnits, bookDoc.pages, documentTitle).map(u => ({ id: u.id, role: u.role, text: (u.rawText ?? '').slice(0, 60) }));
-    } catch {
-      return [];
-    }
-  }, [contentUnits, bookDoc.pages, documentTitle, layoutPending]);
-
   const qaReport = useMemo(() => {
     // v0.5.0 (Title Page): a title page has no text to QA — report it
     // clean instead of auditing an empty page.
@@ -1705,13 +1699,56 @@ export default function App() {
   }, [activePage]);
 
   // v0.3.0: full-fidelity text proofreading (raw unit text, not reconstructed).
-  const textIssues = useMemo(() => {
-    try {
-      return QaEngine.runTextProofing(contentUnits, bookDoc.pages, selectedFont);
-    } catch {
-      return [] as TextIssue[];
-    }
-  }, [contentUnits, bookDoc, selectedFont]);
+  // v0.10.86 — the freeze fix: this ran in the middle of every render after
+  // a layout (about half a second on a big book, twice per open). Now it
+  // runs after the layout is done, in small slices between frames, and each
+  // paragraph's result is kept until that paragraph changes, so a design
+  // change re-checks nothing and an edit re-checks one paragraph.
+  const [textIssues, setTextIssues] = useState<TextIssue[]>([]);
+  const proofCacheRef = useRef(new WeakMap<ContentUnit, { font: string; issues: TextIssue[] }>());
+  useEffect(() => {
+    if (layoutPending) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    const font = selectedFont ?? '';
+    const units = contentUnits;
+    const pages = bookDoc.pages;
+    const out: TextIssue[] = [];
+    let i = 0;
+    const SLICE_MS = 12;
+    const step = () => {
+      timer = null;
+      if (cancelled) return;
+      const t0 = performance.now();
+      try {
+        while (i < units.length && performance.now() - t0 < SLICE_MS) {
+          const u = units[i++];
+          const hit = proofCacheRef.current.get(u);
+          if (hit && hit.font === font) {
+            if (hit.issues.length) out.push(...hit.issues);
+            continue;
+          }
+          const issues = checkUnits([u], font);
+          proofCacheRef.current.set(u, { font, issues });
+          if (issues.length) out.push(...issues);
+        }
+        if (i < units.length) {
+          timer = window.setTimeout(step, 0);
+          return;
+        }
+        out.push(...checkPages({ units, pages }));
+      } catch {
+        /* proofing is advisory; never break the editor */
+      }
+      if (!cancelled) setTextIssues(prev => (prev.length === 0 && out.length === 0 ? prev : out));
+    };
+    // start once the page has painted
+    timer = window.setTimeout(step, 300);
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [contentUnits, bookDoc.pages, selectedFont, layoutPending]);
 
   // Show auto-dismissing toast notification
   // Show initial recovery notice if recovered from backup
@@ -2395,7 +2432,19 @@ export default function App() {
   );
 
   // Recover Autosaved Work (Takes user into 'edit' on success)
-  const handleRecoverAutosave = useCallback(() => {
+  const handleRecoverAutosave = useCallback(async () => {
+    // v0.10.86 — a big book's autosave is kept in IndexedDB
+    if (ProjectPersistenceEngine.largeAutosaveInfo()) {
+      const big = await ProjectPersistenceEngine.loadLargeAutosave();
+      if (big) {
+        loadProjectSnapshotIntoWorkspace(big, true);
+        setRecentProjects(ProjectPersistenceEngine.recordRecentProject(big));
+        setEditingUnitId(null);
+        setActiveWorkMode('edit');
+        showToast(t("הפרויקט שוחזר בהצלחה מתוך השמירה האוטומטית!"), 'success');
+        return;
+      }
+    }
     const recovery = ProjectPersistenceEngine.loadAutosaveWithRecovery();
     if (recovery.snapshot) {
       loadProjectSnapshotIntoWorkspace(recovery.snapshot, true);

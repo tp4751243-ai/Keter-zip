@@ -48,7 +48,7 @@ interface HomeWorkspaceViewProps {
   /** v0.10.64 — first-page thumbnails by book title. */
   recentThumbs?: Record<string, string>;
   hasAutosaveToRecover?: boolean;
-  onRecoverAutosave?: () => void;
+  onRecoverAutosave?: () => void | Promise<void>;
   onContinueActiveProject: () => void;
   onRenameActiveProject?: (newTitle: string) => void;
   onCreateNewProject: (
@@ -370,9 +370,9 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
 
             {/* Integrated Autosave Recovery (formerly disconnected Section 2) */}
             {onRecoverAutosave && hasAutosaveToRecover && (
-              <button
+              <button data-testid="home-recover-autosave"
                 type="button"
-                onClick={onRecoverAutosave}
+                onClick={() => void onRecoverAutosave()}
                 className="px-2.5 py-1.5 rounded-lg bg-[var(--ui-surface-subtle)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] text-xs font-medium text-[var(--ui-text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 tabular-nums"
                 title={
                   autosaveTimeText

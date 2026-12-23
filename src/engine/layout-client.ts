@@ -19,6 +19,7 @@
  * - When no worker can start, the promise rejects and the caller lays the
  *   book out on the main thread as before.
  */
+import { isPackedPages, unpackPages, type PackedPages } from './layout-transport';
 import type { BookTypesetDocument, PageTypesetResult } from '../types/typesetter';
 import { amudPagesUnderFull, splitTalmudIntoAmudim, type PaginationInput } from './pagination-engine';
 import { isTalmudFolio } from './sefer-type';
@@ -135,7 +136,8 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, o
       }
       if (m.type === 'pages') {
         gotSlices = true;
-        (m.pages as PageTypesetResult[]).forEach((p, k) => (sliced[(m.start as number) + k] = p));
+        const got = isPackedPages(m.pages) ? unpackPages(m.pages) : (m.pages as PageTypesetResult[]);
+        got.forEach((p, k) => (sliced[(m.start as number) + k] = p ?? undefined));
         return;
       }
       pw.w.removeEventListener('message', onMsg);
@@ -145,6 +147,7 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, o
         return;
       }
       let doc = m.doc as BookTypesetDocument;
+      if (isPackedPages(doc.pages)) doc = { ...doc, pages: unpackPages(doc.pages as unknown as PackedPages) as PageTypesetResult[] };
       if (gotSlices) doc = { ...doc, pages: doc.pages.map((p, i) => sliced[i] ?? p) };
       const reused = (m.reused ?? []) as number[];
       if (reused.length) {

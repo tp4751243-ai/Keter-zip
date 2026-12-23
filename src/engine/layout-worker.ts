@@ -30,6 +30,7 @@
   baseURI: self.location?.href ?? '',
 };
 
+import { packPages } from './layout-transport';
 import { PaginationEngine, clearAmudLayoutCache, type PaginationInput } from './pagination-engine';
 import type { BookTypesetDocument } from '../types/typesetter';
 import { HarfBuzzShaperEngine } from './harfbuzz-emulator';
@@ -149,15 +150,17 @@ scope.onmessage = async (e: MessageEvent<InMessage>) => {
       // big book is sent in slices of pages: the window takes each slice in
       // its own short task (one message of a whole 500-page book kept the
       // window busy for seconds, long enough to look frozen)
+      // v0.10.86 — pages go out packed (layout-transport.ts): a third of
+      // the size, so taking them in no longer freezes the window
       const SLICE = 24;
       if (out.pages.length > SLICE * 2) {
         for (let start = 0; start < out.pages.length; start += SLICE) {
-          scope.postMessage({ type: 'pages', id: msg.id, chunk: msg.chunk, start, pages: out.pages.slice(start, start + SLICE) });
+          scope.postMessage({ type: 'pages', id: msg.id, chunk: msg.chunk, start, pages: packPages(out.pages.slice(start, start + SLICE)) });
         }
         out = { ...out, pages: new Array(out.pages.length).fill(null) as typeof out.pages };
       }
       scope.postMessage({
-        type: 'done', id: msg.id, chunk: msg.chunk, doc: out, reused, ms: Math.round(performance.now() - t0),
+        type: 'done', id: msg.id, chunk: msg.chunk, doc: { ...out, pages: packPages(out.pages) }, reused, ms: Math.round(performance.now() - t0),
         timing: { layoutMs, paragraphsReused: para.hits, paragraphsLaidOut: para.misses, pagesSent: doc.pages.length - reused.length, pagesKept: reused.length },
       });
     } catch (err) {
