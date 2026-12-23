@@ -271,7 +271,18 @@ const LIVE: Record<string, Binding> = {
   'notes.spaceAbove': { unit: 'pt', type: 'number', read: s => s.footnotes.separatorSpacingAbovePt, write: (s, v) => E.updateFootnoteSettings(s, { separatorSpacingAbovePt: num(v) }, 'user') },
   // v0.10.59 (client item 37) — a real table of contents: Yes adds one to the
   // print PDF (Export uses this as its default; the depth is chosen there).
-  'special.toc': { type: 'boolean', read: s => (s as { tocEnabled?: boolean }).tocEnabled ?? false, write: (s, v) => ({ ...E.cloneSettings(s), tocEnabled: bool(v), version: s.version + 1, updatedAt: Date.now() }) as ProfessionalDesignSettings },
+  // v0.10.89 (the user's notes on 0.10.85) — Yes now builds the book's own
+  // contents pages, shown in the canvas after the title page (and its
+  // back) and the front pages, before the body — not a second, export-only
+  // TOC that the PDF put in front of the title page.
+  'special.toc': {
+    type: 'boolean',
+    read: s => (s as { bookToc?: { enabled?: boolean } }).bookToc?.enabled ?? (s as { tocEnabled?: boolean }).tocEnabled ?? false,
+    write: (s, v) => {
+      const cur = (s as { bookToc?: Record<string, unknown> }).bookToc ?? {};
+      return { ...E.cloneSettings(s), tocEnabled: bool(v), bookToc: { position: 'start', columns: 2, maxLevel: 2, ...cur, enabled: bool(v) }, version: s.version + 1, updatedAt: Date.now() } as ProfessionalDesignSettings;
+    },
+  },
   'notes.allowSplit': { type: 'boolean', read: s => s.footnotes.allowMultiPageContinuation, write: (s, v) => E.updateFootnoteSettings(s, { allowMultiPageContinuation: bool(v) }, 'user') },
   'num.style': { type: 'choice', choices: ch([['hebrew', 'אותיות', 'letters'], ['numbers', 'ספרות', 'digits']]), read: s => s.pageElements.pageNumberStyle, write: (s, v) => E.updatePageElementsSettings(s, { pageNumberStyle: v === 'numbers' ? 'numbers' : 'hebrew' }, 'user') },
   'num.geresh': { type: 'boolean', read: s => s.pageElements.folioNumbering?.gershayim ?? false, write: (s, v) => E.updatePageElementsSettings(s, { folioNumbering: { ...(s.pageElements.folioNumbering ?? {}), gershayim: bool(v) } as never }, 'user') },

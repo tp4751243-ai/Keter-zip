@@ -22,7 +22,8 @@ import { FOOTNOTE_SEPARATOR_ORNAMENTS, type FootnoteSeparatorOrnament } from '..
 import { PageVariablesPanel } from './PageVariablesPanel';
 import { HeadingOrnamentsPanel } from './HeadingOrnamentsPanel';
 import { TitlePageBorderPreview } from './TitlePageBorderPreview';
-import { TITLE_PAGE_TEMPLATES, applyTitlePageTemplate, coverArtStyleOf, resolveTitlePageTemplateId, type TitlePageTemplateId } from '../engine/title-page-templates';
+import { coverArtStyleOf } from '../engine/title-page-templates';
+import { CoverDesignGallery } from './CoverDesignGallery';
 import { coverArtDataUrl } from '../engine/cover-art';
 import { TocOptionsPanel } from './TocOptionsPanel';
 import { SideHeadingsPanel } from './SideHeadingsPanel';
@@ -858,6 +859,8 @@ export const BookSettingsBrowser: React.FC<{
             <div className="mt-1"><Num id="num.startDaf" label={he ? 'המספר הראשון' : 'The first number'} min={1} max={9999} step={1} /></div>
           </>
         )}
+        {/* v0.10.89 (the user's notes on 0.10.85) — the catchword can be turned off */}
+        <YesNo id="footer.catchword" label={he ? 'המילה הראשונה של העמוד הבא בתחתית העמוד (שומר)' : 'The next page\'s first word at the foot (catchword)'} />
       </Panel>
       <Panel title={he ? 'הכותרת הרצה (בראש העמוד)' : 'The running head (top of the page)'} testId="book-design-panel-header">
         <YesNo id="header.on" label={he ? 'כותרת בראש כל עמוד' : 'A head at the top of every page'} />
@@ -899,40 +902,11 @@ export const BookSettingsBrowser: React.FC<{
   // ornaments and design packs.
   const titleArea = () => {
     const tp = designSettings.titlePage;
-    const activeId = tp?.enabled ? resolveTitlePageTemplateId(tp) : null;
-    const pick = (id: TitlePageTemplateId) => {
-      const nextTp = applyTitlePageTemplate({ ...tp, enabled: true }, id);
-      onApply({ ...designSettings, titlePage: nextTp }, he ? 'עמוד שער' : 'Title page');
-    };
     return (
       <>
-        <Panel title={he ? 'עמוד שער' : 'Title page'} hint={he ? 'בחרו עיצוב — הוא נוסף כעמוד הראשון של הספר. השם, המחבר והפרטים נערכים על הדף.' : 'Pick a design — it becomes the book\'s first page. Title, author and details are edited on the page.'} testId="book-design-panel-title">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {TITLE_PAGE_TEMPLATES.map(tpl => {
-              const active = activeId === tpl.id;
-              const thumb = titleTemplateThumb(tpl.background);
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  aria-pressed={active}
-                  data-testid={`book-design-title-${tpl.id}`}
-                  onClick={() => pick(tpl.id)}
-                  className={`rounded-xl border p-2 text-start transition-colors ${active ? 'border-[var(--ui-accent)] ring-2 ring-[var(--ui-accent)]/40 bg-[var(--ui-selected-bg)]' : 'border-[var(--ui-border)] bg-[var(--ui-surface)] hover:bg-[var(--ui-hover)]'}`}
-                >
-                  {thumb ? (
-                    <img src={thumb} alt="" draggable={false} className="block w-full rounded border border-[var(--ui-border)]" style={{ aspectRatio: '2 / 3' }} />
-                  ) : (
-                    <div className="w-full rounded border border-[var(--ui-border)] bg-white flex items-center justify-center" style={{ aspectRatio: '2 / 3' }}>
-                      <TitlePageBorderPreview styleId={tpl.pdfFallbackBorderStyleId} thicknessPt={tpl.borderThicknessPt} insetMm={tpl.borderInsetMm} className="w-full h-full rounded" />
-                    </div>
-                  )}
-                  <span className="block mt-1.5 text-xs font-semibold text-[var(--ui-text-primary)] leading-tight">{he ? tpl.nameHe : tpl.nameEn}</span>
-                  <span className="block text-[11px] text-[var(--ui-text-secondary)] leading-tight">{he ? tpl.bestForHe : tpl.bestForEn}</span>
-                </button>
-              );
-            })}
-          </div>
+        <Panel title={he ? 'עמוד שער' : 'Title page'} hint={he ? 'בחרו עיצוב — הוא ממלא את כל העמוד הראשון של הספר, והשם, המחבר והפרטים נכנסים למקומות שבעיצוב. לחצו על טקסט בדף כדי לערוך אותו.' : 'Pick a design — it fills the whole first page, and the title, author and details go into the design\'s own places. Click any text on the page to edit it.'} testId="book-design-panel-title">
+          {/* v0.10.88 — the cover designs replace the old title-page templates */}
+          <CoverDesignGallery titlePage={tp} he={he} onApply={(nextTp, summary) => onApply({ ...designSettings, titlePage: nextTp }, summary)} />
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {tp?.enabled && onEditTitlePage && (
               <button type="button" data-testid="book-design-title-edit" onClick={onEditTitlePage} className="px-3 py-1.5 rounded-lg bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] text-sm font-semibold hover:bg-[var(--ui-accent-hover)]">

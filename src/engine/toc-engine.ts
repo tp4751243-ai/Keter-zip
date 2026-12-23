@@ -110,6 +110,8 @@ export interface CoverPageData {
   /** v0.10.67 — the title and publisher rows the silver cover art is
    *  drawn around (cover-art.ts). Absent = the art's default anchors. */
   coverArtRows?: { title?: CoverArtRow; publisher?: CoverArtRow };
+  /** v0.10.88 — the cover design whose text zones the fields sit in. */
+  coverDesignId?: string;
 }
 
 /**
@@ -136,6 +138,7 @@ export function titlePageSettingsToCoverData(
   const { metadata } = readTitlePageTemplateState(settings);
   return {
     templateId: resolveTitlePageTemplateId(settings) ?? undefined,
+    coverDesignId: settings.customBorderImage && settings.coverDesignId ? settings.coverDesignId : undefined,
     templateMetadata: Object.keys(metadata).length > 0 ? metadata : undefined,
     ornaments: template ? resolveTemplateOrnaments(settings, template) : undefined,
     background: effectiveTitlePageBackground(settings),

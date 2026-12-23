@@ -32,6 +32,7 @@
  * in `title-page-templates.ts`.
  */
 
+import { getCoverDesign } from '../engine/cover-designs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   borderCommandsToSvg,
@@ -106,6 +107,10 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
 }) => {
   const { t, tf } = useLanguage();
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  // v0.10.88 — a field just added from the "add" buttons opens with its
+  // label selected, so typing replaces it.
+  const selectAllOnEditRef = useRef(false);
+  const zoneMode = !!(titlePage.customBorderImage && getCoverDesign(titlePage.coverDesignId));
   const containerRef = useRef<HTMLDivElement>(null);
   // v0.6.0 Part C (§8): drag state for a title-page field. A press that
   // moves < 4px is a click (opens the editor); further movement drags
@@ -195,7 +200,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     if (img) getLoadedBorderImage(img);
   }, [titlePage.customBorderImage?.dataUrl]);
 
-  const rows = layoutTitlePageFields(titlePage, bookTitle, pageHeightPt);
+  const rows = layoutTitlePageFields(titlePage, bookTitle, pageHeightPt, pageWidthPt);
 
   // Where would all empty fields sit if filled together? Fill every empty
   // field with its placeholder label in one copy so multiple empty fields
@@ -211,7 +216,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
   allFilled.extraLines = allFilled.extraLines.map(line =>
     (line.text ?? '').trim() ? line : { ...line, text: 'שורה נוספת' }
   );
-  const allFilledRows = layoutTitlePageFields(allFilled, bookTitle, pageHeightPt);
+  const allFilledRows = layoutTitlePageFields(allFilled, bookTitle, pageHeightPt, pageWidthPt);
 
   const placeholders: Array<{ key: string; row: TitlePageFieldRow; label: string }> = [];
   for (const key of Object.keys(FIELD_LABELS)) {
@@ -266,7 +271,8 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     el.focus();
     const range = document.createRange();
     range.selectNodeContents(el);
-    range.collapse(false);
+    if (!selectAllOnEditRef.current) range.collapse(false);
+    selectAllOnEditRef.current = false;
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
@@ -305,7 +311,8 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
             enabled: true,
             styleId: 'double',
             thicknessPt: 1,
-            insetMm: 12,
+            // v0.10.88 — the stored inset (0 for a full-page cover design)
+            insetMm: titlePage.border.insetMm ?? 12,
             scalePct: titlePage.border.scalePct,
             paddingMm: titlePage.border.paddingMm,
             offsetXMm: titlePage.border.offsetXMm,
@@ -395,7 +402,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
             (e.currentTarget as HTMLElement).blur();
           }
         }}
-        dangerouslySetInnerHTML={{ __html: esc(isEditing && isPlaceholder ? '' : displayText) }}
+        dangerouslySetInnerHTML={{ __html: esc(isEditing && isPlaceholder ? '' : isEditing ? displayText.replace(/\n/g, ' ') : displayText) }}
         className={`absolute cursor-text rounded px-1 ${
           isEditing
             ? 'outline-2 outline outline-[var(--ui-accent)] bg-white/60'
@@ -405,11 +412,14 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
         } ${isPlaceholder && !isEditing ? 'italic border border-dashed border-[#c9c2b4] text-[#9a8f7d]' : ''}`}
         style={{
           top: `${topPx}px`,
-          left: `${marginOutPx + xShiftPx}px`,
-          right: `${marginInPx - xShiftPx}px`,
+          // v0.10.88 — a cover design's zone gives the row its own box
+          left: `${(row.leftPt != null ? row.leftPt * scale : marginOutPx) + xShiftPx}px`,
+          right: `${(row.rightPt != null ? (pageWidthPt - row.rightPt) * scale : marginInPx) - xShiftPx}px`,
           textAlign: row.alignment,
           fontSize: `${row.fontSizePt * scale}px`,
           lineHeight: row.lineHeight,
+          // v0.10.88 — a line broken to fit a cover design's zone
+          whiteSpace: isEditing ? 'normal' : 'pre-line',
           fontFamily: row.fontFamily
             ? `"${row.fontFamily}", "Frank Ruhl Libre", serif`
             : `"${fontFamilyDefault}", "Frank Ruhl Libre", serif`,
@@ -495,7 +505,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="absolute inset-0" style={{ zIndex: 5 }}>
+    <div ref={containerRef} data-testid="title-page-overlay" className="absolute inset-0" style={{ zIndex: 5 }}>
       {/* v0.9.9: template background (preview only — the PDF fills solid). */}
       {backgroundKind === 'warm' && (
         <div className="absolute inset-0 pointer-events-none" style={{ background: '#F7F0DF' }} />
@@ -544,7 +554,34 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
       ) : null}
       {ornaments.map(renderOrnament)}
       {rows.map(row => renderField(fieldKey(row), row, row.text, false, templateFieldOpts(row.fieldId)))}
-      {placeholders.map(p => renderField(p.key, p.row, p.label, true, templateFieldOpts(p.key)))}
+      {!zoneMode && placeholders.map(p => renderField(p.key, p.row, p.label, true, templateFieldOpts(p.key)))}
+      {/* v0.10.88 — on a cover design the text sits in the design's zones,
+          so the empty fields are offered as "add" buttons at the foot of
+          the page instead of placeholders that would overlap it. */}
+      {zoneMode && placeholders.length > 0 && onFieldChange && (
+        <div
+          data-testid="title-page-add-fields"
+          className="absolute left-0 right-0 flex flex-wrap justify-center gap-1 px-2"
+          style={{ bottom: `${Math.max(4, 6 * scale)}px`, zIndex: 6 }}
+        >
+          {placeholders.map(p => (
+            <button
+              key={p.key}
+              type="button"
+              data-testid={`title-page-add-${p.key}`}
+              onClick={e => {
+                e.stopPropagation();
+                selectAllOnEditRef.current = true;
+                onFieldChange(p.key, p.label);
+                setEditingKey(p.key);
+              }}
+              className="px-2 py-0.5 rounded-full border border-dashed border-[#9a8f7d] bg-white/85 text-[11px] text-[#5A4D3B] hover:bg-white"
+            >
+              + {p.label}
+            </button>
+          ))}
+        </div>
+      )}
       {metadataRows.map(mrow => {
         const key = `meta:${mrow.key}`;
         const fieldRow = metadataRowToFieldRow(mrow);

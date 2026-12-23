@@ -2601,6 +2601,8 @@ export const EN_STRINGS: Record<string, string> = {
   "עריכת שם המפרש": "Edit the commentary name",
   "שם המפרש": "Commentary name",
   "שם הספר, למשל: ברטנורא על משנה ברכות": "Book name, e.g. Bartenura on Mishnah Berakhot",
+  // v0.10.88
+  "עיצוב השער": "Cover design",
 };
 
 /**

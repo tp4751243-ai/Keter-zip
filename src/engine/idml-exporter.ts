@@ -1039,7 +1039,7 @@ ${paraPropertiesXml}${charRanges.join('\n')}${brTag}
     const contentW = mRight - mLeft;
     const tp = page.designSettings?.titlePage;
     if (!tp?.enabled) return { frames, linesByFrameId };
-    const rows = layoutTitlePageFields(tp, page.headerTitle || 'ספר קודש', geometry.pageHeight);
+    const rows = layoutTitlePageFields(tp, page.headerTitle || 'ספר קודש', geometry.pageHeight, geometry.pageWidth);
     if (rows.length === 0) return { frames, linesByFrameId };
     const lines: TypesetLine[] = rows.map((row, idx) => {
       const fontSizePt = row.fontSizePt;
@@ -1052,7 +1052,7 @@ ${paraPropertiesXml}${charRanges.join('\n')}${brTag}
         lineIndex: idx,
         words: [
           {
-            text: row.text,
+            text: row.text.replace(/\n/g, ' '),
             glyphs: [],
             width: row.text.length * fontSizePt * 0.5,
             isSpace: false,
@@ -1062,8 +1062,9 @@ ${paraPropertiesXml}${charRanges.join('\n')}${brTag}
         width: contentW,
         targetWidth: contentW,
         xStart: 0,
-        xLeft: 0,
-        xRight: contentW,
+        // v0.10.88 — a cover design's zone narrows the row's box
+        xLeft: row.leftPt != null ? Math.max(0, row.leftPt - mLeft) : 0,
+        xRight: row.rightPt != null ? Math.min(contentW, row.rightPt - mLeft) : contentW,
         yBaseline,
         yTop: yBaseline - ascent,
         yBottom: yBaseline + descent,

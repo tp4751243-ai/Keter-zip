@@ -210,6 +210,9 @@ export interface TitlePagePlanField {
   /** v0.6.0 Part C (§8): drag offset and line height, from the project. */
   xOffsetPt: number;
   lineHeight: number;
+  /** v0.10.88 — the row's own box (a cover design's text zone). */
+  leftPt?: number;
+  rightPt?: number;
   // v0.9.9 — template typography flags (carried in the plan so the
   // canvas fallback can honour them; the native PDF honours uppercase
   // + letter-spacing and renders italic upright — see the note on
@@ -1012,14 +1015,29 @@ export class PdfExporter {
           geometry.pageWidth,
           geometry.pageHeight
         );
-        doc.addImage(
-          cover.customBorderImageDataUrl,
-          fmt as 'PNG' | 'JPEG' | 'SVG',
-          rect.x + frontXOffset,
-          rect.y + bleed,
-          rect.w,
-          rect.h
-        );
+        if (cover.coverDesignId) {
+          // v0.10.88 — a cover design fills the whole front page, out
+          // into the bleed on its outer edges (the spine side of a
+          // wraparound cover stays at the trim).
+          const wrap = cover.coverMode === 'print_wraparound_cover';
+          doc.addImage(
+            cover.customBorderImageDataUrl,
+            fmt as 'PNG' | 'JPEG' | 'SVG',
+            frontXOffset - bleed,
+            0,
+            geometry.pageWidth + (wrap ? bleed : 2 * bleed),
+            mediaH
+          );
+        } else {
+          doc.addImage(
+            cover.customBorderImageDataUrl,
+            fmt as 'PNG' | 'JPEG' | 'SVG',
+            rect.x + frontXOffset,
+            rect.y + bleed,
+            rect.w,
+            rect.h
+          );
+        }
       } catch {
         // An unreadable frame image must not fail the whole export; the
         // title text below still prints.
@@ -1078,31 +1096,44 @@ export class PdfExporter {
           insetMm: cover.borderInsetMm ?? 12,
           ...borderGeom,
         },
-        customBorderImage: null,
+        customBorderImage: cover.customBorderImageDataUrl
+          ? { fileName: cover.customBorderImageName ?? '', dataUrl: cover.customBorderImageDataUrl, persisted: true }
+          : null,
+        coverDesignId: cover.coverDesignId,
       },
       cover.title,
-      geometry.pageHeight
+      geometry.pageHeight,
+      geometry.pageWidth
     );
     const mLeft = frontXOffset + textBlockLeft(geometry);
     const mRight = frontXOffset + textBlockRight(geometry);
     for (const row of rows) {
       if (!row.text.trim()) continue;
-      this.drawAlignedPhrase(
+      // v0.10.88 — a line broken to fit a cover design's zone: one
+      // phrase per line, a line height apart
+      row.text.split('\n').forEach((lineText, li) => this.drawAlignedPhrase(
         doc,
-        row.text,
-        {
-          alignment: row.alignment,
-          leftX: mLeft + row.xOffsetPt,
-          rightX: mRight + row.xOffsetPt,
-          centerX: cx + row.xOffsetPt,
-        },
-        row.yBaselinePt + bleed,
+        lineText,
+        row.leftPt != null && row.rightPt != null
+          ? {
+              alignment: row.alignment,
+              leftX: frontXOffset + row.leftPt + row.xOffsetPt,
+              rightX: frontXOffset + row.rightPt + row.xOffsetPt,
+              centerX: frontXOffset + (row.leftPt + row.rightPt) / 2 + row.xOffsetPt,
+            }
+          : {
+              alignment: row.alignment,
+              leftX: mLeft + row.xOffsetPt,
+              rightX: mRight + row.xOffsetPt,
+              centerX: cx + row.xOffsetPt,
+            },
+        row.yBaselinePt + bleed + li * row.fontSizePt * row.lineHeight,
         mediaH,
         row.fontSizePt,
         row.isBold,
         g(row.colorHex),
         row.fontFamily || 'Frank Ruhl Libre'
-      );
+      ));
     }
 
     // v0.9.9 — template metadata rows (English title, editor,
@@ -1840,7 +1871,7 @@ export class PdfExporter {
     // values, byte for byte.
     const tpTemplate = isTitlePage && tp?.enabled ? resolveTitlePageTemplate(tp) : null;
     const tpStandardRows = isTitlePage && tp?.enabled
-      ? layoutTitlePageFields(tp, headerTitle || 'ספר קודש', geometry.pageHeight)
+      ? layoutTitlePageFields(tp, headerTitle || 'ספר קודש', geometry.pageHeight, geometry.pageWidth)
       : [];
     const titlePage: TitlePagePlanData | undefined =
       isTitlePage && tp?.enabled
@@ -1855,6 +1886,8 @@ export class PdfExporter {
               colorHex: r.colorHex,
               xOffsetPt: r.xOffsetPt,
               lineHeight: r.lineHeight,
+              leftPt: r.leftPt,
+              rightPt: r.rightPt,
             })),
             borderStyleId: effectiveTitlePageBorderStyleId(tp),
             borderThicknessPt: tp.border.thicknessPt,
@@ -2355,13 +2388,15 @@ export class PdfExporter {
         ctx.font = `${row.isBold ? 700 : 400} ${this.ptInCanvasSpace(row.fontSizePt)}px "${family}", "Frank Ruhl Libre", serif`;
         ctx.fillStyle = row.colorHex;
         ctx.textAlign = row.alignment;
+        const rowL = row.leftPt ?? mLeft;
+        const rowR = row.rightPt ?? mRight;
         const x =
           row.alignment === 'center'
-            ? geometry.pageWidth / 2 + (row.xOffsetPt ?? 0)
+            ? (row.leftPt != null && row.rightPt != null ? (rowL + rowR) / 2 : geometry.pageWidth / 2) + (row.xOffsetPt ?? 0)
             : row.alignment === 'right'
-              ? mRight + (row.xOffsetPt ?? 0)
-              : mLeft + (row.xOffsetPt ?? 0);
-        ctx.fillText(row.text, x, row.yBaselinePt);
+              ? rowR + (row.xOffsetPt ?? 0)
+              : rowL + (row.xOffsetPt ?? 0);
+        row.text.split('\n').forEach((lineText, li) => ctx.fillText(lineText, x, row.yBaselinePt + li * row.fontSizePt * (row.lineHeight || 1.2)));
       }
       // v0.9.9 — template metadata rows in the canvas fallback. The
       // canvas CAN honour italic (unlike the native PDF) and
@@ -3393,9 +3428,11 @@ export class PdfExporter {
         const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(row.fontFamily || 'Frank Ruhl Libre');
         PdfNativeTextEngine.setFontSafe(doc, family, row.isBold ? 'bold' : 'normal');
         doc.setFontSize(row.fontSizePt);
+        const rowL = row.leftPt ?? mLeft;
+        const rowR = row.rightPt ?? mRight;
         const x =
-          row.alignment === 'center' ? (mLeft + mRight) / 2 : row.alignment === 'right' ? mRight : mLeft;
-        doc.text(row.text, x, row.yBaselinePt, {
+          row.alignment === 'center' ? (rowL + rowR) / 2 : row.alignment === 'right' ? rowR : rowL;
+        doc.text(row.text.replace(/\n/g, ' '), x, row.yBaselinePt, {
           align: row.alignment,
           renderingMode: 'invisible',
         } as any);

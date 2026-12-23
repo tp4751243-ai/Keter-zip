@@ -35,6 +35,7 @@ import type {
 } from '../types/design-settings';
 import type { ContentUnit } from '../types/typesetter';
 import { DEFAULT_TITLE_PAGE_SETTINGS } from '../types/design-settings';
+import { getCoverDesign, coverZoneRect, type CoverDesign, type CoverZoneRect } from './cover-designs';
 import { ORNAMENT_FRAME_STYLES, isOrnamentFrameStyle, ornamentFrameCommands, tracePathOnCanvas } from './ornament-frames';
 
 /** One border drawing primitive, in normalized 0..1000 x 0..1000 space
@@ -838,6 +839,10 @@ export interface TitlePageFieldRow {
   /** Baseline position, in points from the top of the page. */
   yBaselinePt: number;
   colorHex: string;
+  /** v0.10.88: the row's horizontal box on the page (a cover design's
+   *  text zone), in points from the left edge. Absent = the page margins. */
+  leftPt?: number;
+  rightPt?: number;
 }
 
 const FIELD_COLORS: Record<TitlePageFieldId, string> = {
@@ -861,8 +866,13 @@ const FIELD_COLORS: Record<TitlePageFieldId, string> = {
 export function layoutTitlePageFields(
   settings: TitlePageSettings,
   bookTitle: string,
-  pageHeightPt: number
+  pageHeightPt: number,
+  pageWidthPt?: number
 ): TitlePageFieldRow[] {
+  const design = settings.customBorderImage ? getCoverDesign(settings.coverDesignId) : null;
+  if (design) {
+    return layoutCoverDesignFields(settings, bookTitle, design, pageWidthPt ?? pageHeightPt * 0.7, pageHeightPt);
+  }
   const rows: TitlePageFieldRow[] = [];
   const push = (
     fieldId: TitlePageFieldId,
@@ -934,6 +944,173 @@ export function layoutTitlePageFields(
       colorHex: FIELD_COLORS.publisher,
     });
   }
+  return rows;
+}
+
+/** Break a text into `k` lines of about equal length, at spaces. */
+function splitBalanced(text: string, k: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length < k) return [text];
+  const total = text.length;
+  const out: string[] = [];
+  let cur: string[] = [];
+  let done = 0;
+  for (let i = 0; i < words.length; i++) {
+    cur.push(words[i]);
+    const len = cur.join(' ').length;
+    const left = words.length - i - 1;
+    const target = (total - done) / (k - out.length);
+    if (out.length < k - 1 && left >= k - out.length - 1 && len >= target * 0.9) {
+      out.push(cur.join(' '));
+      done += len + 1;
+      cur = [];
+    }
+  }
+  if (cur.length) out.push(cur.join(' '));
+  return out;
+}
+
+/** Rough advance width of a line of Hebrew text, in points. */
+function estimateLineWidthPt(text: string, fontSizePt: number, bold: boolean): number {
+  return text.length * fontSizePt * (bold ? 0.56 : 0.5);
+}
+
+/**
+ * v0.10.88 — the fields of a cover design, placed in the design's own text
+ * zones: the title in the top plaque (when the design has one), the
+ * publisher and year in the bottom plaque (or at the foot of the main
+ * zone), everything else centred in the main zone. Sizes shrink to fit a
+ * zone's width and height, never grow; drag offsets still apply on top,
+ * and text in a dark zone prints light.
+ */
+function layoutCoverDesignFields(
+  settings: TitlePageSettings,
+  bookTitle: string,
+  design: CoverDesign,
+  pageWidthPt: number,
+  pageHeightPt: number
+): TitlePageFieldRow[] {
+  type Item = { fieldId: TitlePageFieldId; field: TitlePageFieldStyle; text: string; extraIndex?: number };
+  const items: Item[] = [];
+  const add = (fieldId: TitlePageFieldId, field: TitlePageFieldStyle, text: string, extraIndex?: number) => {
+    const t = (text ?? '').trim();
+    if (t) items.push({ fieldId, field, text: t, extraIndex });
+  };
+  add('title', settings.title, settings.title.text || bookTitle);
+  add('subtitle', settings.subtitle, settings.subtitle.text);
+  add('author', settings.author, settings.author.text);
+  add('translator', settings.translator, settings.translator.text);
+  add('volume', settings.volume, settings.volume.text);
+  (settings.extraLines ?? []).slice(0, TITLE_PAGE_MAX_EXTRA_LINES).forEach((line, i) => add('extra', line, line.text, i));
+  add('publisher', settings.publisher, settings.publisher.text);
+  add('year', settings.year, settings.year.text);
+
+  const main = coverZoneRect(design.main, pageWidthPt, pageHeightPt);
+  const top = design.top ? coverZoneRect(design.top, pageWidthPt, pageHeightPt) : null;
+  const bottom = design.bottom ? coverZoneRect(design.bottom, pageWidthPt, pageHeightPt) : null;
+  const isFoot = (id: TitlePageFieldId) => id === 'publisher' || id === 'year';
+  const groups: Array<{ zone: CoverZoneRect; items: Item[]; anchor: 'center' | 'bottom' }> = [];
+  const topItems = top ? items.filter(i => i.fieldId === 'title') : [];
+  const footItems = items.filter(i => isFoot(i.fieldId));
+  const mainItems = items.filter(i => !topItems.includes(i) && !isFoot(i.fieldId));
+  if (top && topItems.length) groups.push({ zone: top, items: topItems, anchor: 'center' });
+  if (bottom) {
+    groups.push({ zone: main, items: mainItems, anchor: 'center' });
+    if (footItems.length) groups.push({ zone: bottom, items: footItems, anchor: 'center' });
+  } else {
+    // No bottom plaque: the foot lines sit at the bottom of the main zone,
+    // the rest centred in what is left above them.
+    groups.push({ zone: main, items: mainItems, anchor: 'center' });
+    if (footItems.length) groups.push({ zone: main, items: footItems, anchor: 'bottom' });
+  }
+
+  const rows: TitlePageFieldRow[] = [];
+  const footBlock = new Map<CoverZoneRect, number>();
+  for (const g of [...groups].sort((a, b) => (a.anchor === 'bottom' ? -1 : 0) - (b.anchor === 'bottom' ? -1 : 0))) {
+    if (!g.items.length) continue;
+    const padX = g.zone.w * 0.05;
+    const padY = Math.min(g.zone.h * 0.06, 14);
+    const innerW = Math.max(20, g.zone.w - 2 * padX);
+    // The space this group may use: a foot block takes the bottom of the
+    // main zone, so the centred block above it gets what is left.
+    const reserved = g.anchor === 'center' ? footBlock.get(g.zone) ?? 0 : 0;
+    const innerH = Math.max(10, g.zone.h - 2 * padY - reserved);
+    const sized = g.items.map(it => {
+      const bold = it.fieldId === 'title';
+      const want = Math.max(6, Math.min(72, it.field.fontSizePt || 12));
+      // A line too long for the zone breaks into two or three balanced
+      // lines before it shrinks much; then it shrinks to the zone width.
+      let lines = [it.text];
+      const fit = (ls: string[]) => Math.min(want, ...ls.map(l => want * (innerW / Math.max(1, estimateLineWidthPt(l, want, bold)))));
+      if (fit(lines) < want * 0.75) {
+        for (const k of [2, 3]) {
+          const split = splitBalanced(it.text, k);
+          if (split.length < k) break;
+          lines = split;
+          if (fit(lines) >= want * 0.75) break;
+        }
+      }
+      const size = Math.max(6, fit(lines));
+      return { it, bold, size, lines };
+    });
+    const lh = (s: { it: Item; size: number; lines: string[] }) =>
+      s.size * Math.max(1, Math.min(2, s.it.field.lineHeight ?? 1.2)) * s.lines.length;
+    const gap = (s: { it: Item }, i: number) =>
+      (i > 0 ? Math.max(0, s.it.field.spaceAbovePt || 0) : 0) + (i < sized.length - 1 ? Math.max(0, s.it.field.spaceBelowPt || 0) : 0);
+    let total = sized.reduce((sum, s, i) => sum + lh(s) + gap(s, i), 0);
+    let gapScale = 1;
+    if (total > innerH) {
+      // First tighten the spacing, then shrink the type.
+      const gaps = sized.reduce((sum, s, i) => sum + gap(s, i), 0);
+      const lines = total - gaps;
+      if (lines < innerH) {
+        gapScale = gaps > 0 ? (innerH - lines) / gaps : 1;
+      } else {
+        gapScale = 0.2;
+        const k = Math.max(0.35, (innerH - gaps * gapScale) / lines);
+        for (const s of sized) s.size = Math.max(6, s.size * k);
+      }
+      total = sized.reduce((sum, s, i) => sum + lh(s) + gap(s, i) * gapScale, 0);
+    }
+    let y: number;
+    if (g.anchor === 'bottom') {
+      y = g.zone.y + g.zone.h - padY - total;
+      footBlock.set(g.zone, total + padY);
+    } else {
+      y = g.zone.y + padY + Math.max(0, (innerH - total) / 2);
+    }
+    sized.forEach((s, i) => {
+      if (i > 0) y += Math.max(0, s.it.field.spaceAbovePt || 0) * gapScale;
+      const lineH = lh(s);
+      const oneLine = lineH / s.lines.length;
+      const baseline = y + (oneLine + s.size * 0.7) / 2;
+      const f = s.it.field;
+      rows.push({
+        fieldId: s.it.fieldId,
+        extraIndex: s.it.extraIndex,
+        // a broken line keeps its breaks ('\n'); the renderers draw each
+        text: s.lines.join('\n'),
+        fontFamily: (f.fontFamily ?? '').trim(),
+        fontSizePt: Math.round(s.size * 10) / 10,
+        isBold: s.bold,
+        alignment: f.alignment || 'center',
+        spaceAbovePt: Math.max(0, f.spaceAbovePt || 0),
+        spaceBelowPt: Math.max(0, f.spaceBelowPt || 0),
+        lineHeight: Math.max(1.0, Math.min(2.0, f.lineHeight ?? 1.2)),
+        xOffsetPt: Math.max(-200, Math.min(200, f.xOffsetPt ?? 0)),
+        yOffsetPt: Math.max(-200, Math.min(200, f.yOffsetPt ?? 0)),
+        yBaselinePt: baseline + Math.max(-200, Math.min(200, f.yOffsetPt ?? 0)),
+        colorHex: g.zone.dark ? '#F6F2E8' : FIELD_COLORS[s.it.fieldId],
+        leftPt: g.zone.x + padX,
+        rightPt: g.zone.x + g.zone.w - padX,
+      });
+      y += lineH;
+      if (i < sized.length - 1) y += Math.max(0, f.spaceBelowPt || 0) * gapScale;
+    });
+  }
+  // Keep the reading order the other renderers expect (title first).
+  const order: TitlePageFieldId[] = ['title', 'subtitle', 'author', 'translator', 'volume', 'extra', 'publisher', 'year'];
+  rows.sort((a, b) => order.indexOf(a.fieldId) - order.indexOf(b.fieldId) || (a.extraIndex ?? 0) - (b.extraIndex ?? 0));
   return rows;
 }
 

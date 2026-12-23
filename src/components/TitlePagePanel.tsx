@@ -11,6 +11,7 @@
  */
 
 import { COVER_ART_STYLES, coverArtDataUrl } from '../engine/cover-art';
+import { CoverDesignGallery } from './CoverDesignGallery';
 import React, { useRef, useState } from 'react';
 import { RangeInput } from './RangeInput';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -174,6 +175,8 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
             dataUrl: prepared.dataUrl,
             persisted: prepared.persisted,
           };
+          // the user's own image is not one of the cover designs
+          delete next.coverDesignId;
         },
         'ייבוא מסגרת מותאמת לעמוד השער'
       );
@@ -211,6 +214,12 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
               template changes only the frame and the per-field typography;
               all text is preserved. Picking a stock frame below clears the
               template. Templates style the INTERIOR title page only. */}
+          {/* v0.10.88 — the cover designs replace the old templates and stock frames */}
+          <div className="space-y-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-2.5">
+            <label className={labelCls}>{t('עיצוב השער')}</label>
+            <CoverDesignGallery titlePage={tp} he={lang !== 'en'} compact onApply={(next, summary) => onUpdateDesignSettings({ ...designSettings, titlePage: next }, summary)} />
+          </div>
+          {false && (
           <div className="space-y-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-2.5">
             <label className={labelCls}>{t('תבנית עמוד שער')}</label>
             <p className="text-[10px] text-[var(--ui-text-secondary)]">
@@ -261,16 +270,17 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
             </button>
             {activeTemplate && (
               <p className="text-[10px] text-[var(--ui-text-secondary)]">
-                {lang === 'en' ? activeTemplate.descriptionEn : activeTemplate.descriptionHe}
+                {lang === 'en' ? activeTemplate?.descriptionEn : activeTemplate?.descriptionHe}
               </p>
             )}
             {activeTemplate?.cautionHe && (
               <p className="text-[10px] text-[var(--ui-warning)]">
-                {lang === 'en' ? activeTemplate.cautionEn : activeTemplate.cautionHe}
+                {lang === 'en' ? activeTemplate?.cautionEn : activeTemplate?.cautionHe}
               </p>
             )}
             {/* v0.10.85 — the two explanation notes are gone (the page was too busy). */}
           </div>
+          )}
 
           {/* Cover mode selector: interior Sha'ar Blat vs wraparound cover */}
           <details open={tp.coverMode === 'print_wraparound_cover'} data-testid="title-page-print-cover" className="space-y-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-2.5">
@@ -773,7 +783,8 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
             )}
           </div>
 
-          {/* Border picker */}
+          {/* Border picker — v0.10.88: the old stock frames are replaced by the cover designs */}
+          {false && (
           <div className="space-y-2">
             <label className={labelCls}>{t('מסגרת')}</label>
             <div className="grid grid-cols-4 gap-2">
@@ -813,6 +824,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
               {lang === 'en' ? (TITLE_PAGE_BORDER_STYLES.find(s => s.id === tp.border.styleId)?.descriptionEn ?? '') : t(TITLE_PAGE_BORDER_STYLES.find(s => s.id === tp.border.styleId)?.descriptionHe ?? '')}
             </p>
           </div>
+          )}
 
           {/* Border controls */}
           <div className="space-y-2">
@@ -951,7 +963,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    update(next => { next.customBorderImage = null; }, 'מסגרת מותאמת הוסרה מעמוד השער')
+                    update(next => { next.customBorderImage = null; delete next.coverDesignId; }, 'מסגרת מותאמת הוסרה מעמוד השער')
                   }
                   className="px-2.5 py-1 rounded-lg border border-[var(--ui-border)] text-[11px] text-[var(--ui-text-primary)] hover:bg-[var(--ui-surface)]"
                 >

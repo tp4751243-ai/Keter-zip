@@ -1080,6 +1080,10 @@ export interface TitlePageSettings {
   /** v0.9.9 (I3): the template's extra metadata fields (English title,
    *  editor, dedication, …). Empty stays empty, never printed. */
   templateMetadata?: TitlePageTemplateMetadata;
+  /** v0.10.88: the chosen cover design (cover-designs.ts). With its
+   *  artwork in `customBorderImage`, the fields are laid out in the
+   *  design's own text zones. Absent = the plain stacked layout. */
+  coverDesignId?: string;
   /** Distinguishes single interior title page (Sha'ar Blat) from wraparound back+spine+front cover */
   coverMode?: TitlePageCoverMode;
   wraparoundCover?: WraparoundCoverSettings;
