@@ -86,7 +86,11 @@ for (const f of files) {
   // third-party packages are scanned for secrets only
   const own = !f.name.includes('node_modules/');
   if (own && /sourceMappingURL=/.test(text)) problems.push(`sourceMappingURL in ${f.name}`);
-  for (const [label, re] of SECRET_PATTERNS) if (re.test(text)) problems.push(`${label} in ${f.name}`);
+  // embedded images (the bundled cover designs are data URLs): their base64
+  // is picture data, not readable text, and by chance can spell a key's
+  // shape ("AIza…") — scan everything around them, not inside them
+  const scanned = text.replace(/data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+/g, 'data:image');
+  for (const [label, re] of SECRET_PATTERNS) if (re.test(scanned)) problems.push(`${label} in ${f.name}`);
   if (own && /\.(c?js|mjs)$/.test(f.name)) {
     for (const t of SOURCE_TELLTALES) if (text.includes(t)) problems.push(`readable source ("${t}") in ${f.name} — obfuscation did not run?`);
   }
