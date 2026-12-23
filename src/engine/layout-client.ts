@@ -37,6 +37,10 @@ interface PoolWorker {
   busy: boolean;
   /** v0.10.66 — this worker's last flowing book, whole (pages it leaves out come from here) */
   lastFlowDoc: BookTypesetDocument | null;
+  /** v0.10.86 — the book (its paragraphs) this worker is laying out now */
+  busyUnits?: unknown;
+  /** v0.10.86 — rejects the job this worker is on (when it is stopped) */
+  abortJob?: (err: Error) => void;
 }
 
 /** v0.10.66 — how long the last layout took and what it re-used (status bar). */
@@ -53,6 +57,8 @@ export interface LayoutTiming {
 }
 
 let pool: PoolWorker[] = [];
+/** v0.10.86 — the paragraphs of the book each worker last received */
+const currentUnitsOf = new WeakMap<PoolWorker, unknown>();
 let poolFontCount = -1;
 let fontBytes: Promise<FontMsg[]> | null = null;
 let nextId = 0;
@@ -142,6 +148,8 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, o
       }
       pw.w.removeEventListener('message', onMsg);
       pw.busy = false;
+      pw.abortJob = undefined;
+      pw.busyUnits = undefined;
       if (m.type !== 'done') {
         reject(new Error(m.message));
         return;
@@ -167,6 +175,11 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, o
     };
     pw.w.addEventListener('message', onMsg);
     pw.busy = true;
+    pw.busyUnits = (msg as { units?: unknown }).units ?? currentUnitsOf.get(pw);
+    pw.abortJob = err => {
+      pw.w.removeEventListener('message', onMsg);
+      reject(err);
+    };
     pw.w.postMessage(flow ? { ...msg, baseOk: pw.lastFlowDoc !== null } : msg);
   });
 }
@@ -190,6 +203,18 @@ export async function layoutInBackground(
       ? splitTalmudIntoAmudim(input.units)
       : null;
   const size = amudim ? poolSize() : 1;
+  // v0.10.86 (the user's document: "if you start a new book in the middle of
+  // a layout the whole program freezes") — a worker still laying out
+  // ANOTHER book is stopped and replaced: the new book used to wait behind
+  // the old one (half a minute on a whole Orach Chaim). The same book
+  // (a redesign) is left to finish: its paragraph cache makes the next
+  // layout quick.
+  pool = pool.map(pw => {
+    if (!pw.busy || pw.busyUnits === input.units) return pw;
+    pw.w.terminate();
+    pw.abortJob?.(new Error('superseded'));
+    return startWorker();
+  });
   const workers = ensurePool(size);
   await Promise.all(workers.map(p => p.ready));
   if (id !== nextId) throw new Error('superseded');
@@ -200,6 +225,7 @@ export async function layoutInBackground(
       pw.w.postMessage({ type: 'input', id, input });
       pw.inputId = id;
     }
+    currentUnitsOf.set(pw, input.units);
   }
 
   if (!amudim) {
