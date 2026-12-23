@@ -1018,8 +1018,17 @@ export class DocxImporter {
       // Split on multiple Dibbur HaMatchil markers if a single unit contains multiple Dibburim
       // (e.g. "ד״ה ...:" or "ד\"ה ... —" or multiple paragraphs/sentences starting with a Dibbur)
       // or highlight the leading Dibbur up to and including the colon ':' or dash '—'
-      const multiDibburRegex = /(?:^|(?<=[.׃]\s+))(ד["״]ה\s+[^:—]{1,40}[:—]|[^.:—]{2,35}[:—])/g;
-      const matches = Array.from(rawText.matchAll(multiDibburRegex));
+      // v0.10.85 (the user's document: "one side regular, the other bold")
+      // — a dibbur opens the unit or follows the colon that ends the comment
+      // before it, and runs to its period / dash. (The old pattern took any
+      // short sentence AFTER a period up to a colon — the END of a comment —
+      // so random sentences came out bold, more in one column than the other.)
+      // A dibbur inside the unit (not at its start) is a "ד״ה …", one opened
+      // by a "(ז)" marker (a plain sentence after a colon is not one).
+      const multiDibburRegex = /(?:^|(?<=[:׃]\s+))((?:\([א-ת"״׳']{1,4}\)\s*)?(?:ד["״]ה\s+[^:.—–]{1,40}[.:—–]|[^.:—–()[\]]{2,40}(?:[.—–]|\s-\s)))/g;
+      const matches = Array.from(rawText.matchAll(multiDibburRegex)).filter(
+        m => (m.index ?? 0) === 0 || /^\(|^ד["״]ה/.test(m[0])
+      );
 
       if (matches.length > 1) {
         const runs: TextRun[] = [];
@@ -1059,10 +1068,13 @@ export class DocxImporter {
         const afterDibbur = rawText.substring(dibburHamatchil.length);
         const punctMatch = afterDibbur.match(/^(\s*[:—.-])/);
         splitIdx = dibburHamatchil.length + (punctMatch ? punctMatch[0].length : 0);
-      } else if (colonIdx > 0 && colonIdx < 45) {
-        splitIdx = colonIdx + 1;
-      } else if (dashIdx > 0 && dashIdx < 45) {
-        splitIdx = dashIdx + 1;
+      } else {
+        // v0.10.85 — the dibbur ends at its FIRST period / colon / dash
+        // (it took the colon even past a period: "ויברך אתם. לפי …:")
+        const m = /^[^.:—–]{2,44}?(?:[.:—–]|\s-\s)/.exec(rawText);
+        if (m) splitIdx = m[0].length;
+        else if (colonIdx > 0 && colonIdx < 45) splitIdx = colonIdx + 1;
+        else if (dashIdx > 0 && dashIdx < 45) splitIdx = dashIdx + 1;
       }
 
       if (splitIdx > 0 && splitIdx < rawText.length) {

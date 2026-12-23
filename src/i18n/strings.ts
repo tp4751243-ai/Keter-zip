@@ -2577,6 +2577,30 @@ export const EN_STRINGS: Record<string, string> = {
   "שדרה": "Spine",
   "כריכה מלאה פעילה": "full cover on",
   // v0.10.84 — English UI audit
+  // v0.10.85
+  "כריכה מלאה לדפוס (מתקדם)": "Full print cover (advanced)",
+  // v0.10.85
+  "אוצריא": "Otzaria",
+  "בכל הספר": "In the whole book",
+  "בעמוד זה": "On this page",
+  "גררו כדי להזיז את תיבת הטקסט": "Drag to move the text box",
+  "גררו למעלה או למטה כדי להזיז את הכותרת העליונה": "Drag up or down to move the running head",
+  "הוספה לספר": "Add to the book",
+  "הורדת הספר נכשלה": "Downloading the book failed",
+  "הזזת הכותרת העליונה": "Move the running head",
+  "הזזת תיבת הטקסט": "Move the text box",
+  "הזזת תיבת טקסט בכל הספר": "Move a text box in the whole book",
+  "הזזת תיבת טקסט בעמוד זה": "Move a text box on this page",
+  "החיפוש נכשל": "The search failed",
+  "הספר יורד ונוסף לרשימת הקבצים כמו קובץ וורד: בחרו את תפקידו (מקור או מפרש) והמשיכו כרגיל.": "The book is downloaded and added to the file list like a Word file: choose its role (source or commentary) and continue as usual.",
+  "חיפוש": "Search",
+  "ייבוא ספר מספריא או מאוצריא": "Import a book from Sefaria or Otzaria",
+  "לא נמצאו ספרים בשם הזה": "No books found by this name",
+  "לחיצה כפולה לעריכת שם המפרש": "Double-click to edit the commentary name",
+  "ספריא": "Sefaria",
+  "עריכת שם המפרש": "Edit the commentary name",
+  "שם המפרש": "Commentary name",
+  "שם הספר, למשל: ברטנורא על משנה ברכות": "Book name, e.g. Bartenura on Mishnah Berakhot",
 };
 
 /**

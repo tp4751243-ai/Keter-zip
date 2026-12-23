@@ -29,6 +29,8 @@ import { SideHeadingsPanel } from './SideHeadingsPanel';
 import { SpecValueControl } from './SpecControls';
 import { NumberField } from './NumberField';
 import { useLanguage } from '../i18n/LanguageContext';
+import { headerOffsetOf } from '../engine/page-variables';
+import { exportStyles, importStyles, stylesFromAny } from '../engine/style-library';
 
 /**
  * v0.10.47 — "עיצוב הספר": every setting of the book.
@@ -284,7 +286,13 @@ export const BookSettingsBrowser: React.FC<{
   wordStylesByRole?: Partial<Record<ContentRole, string[]>>;
   /** v0.10.83 — the language of the book ('yi' / 'he' → right to left). */
   bookLanguage?: string;
-}> = ({ designSettings, onApply, fonts = [], bookTitle, bookTypeLabel, onClose, initialArea = null, initialRole = null, onEditTitlePage, usedRoles = [], wordStylesByRole = {}, bookLanguage }) => {
+  /**
+   * v0.10.85 — shown in the side panel beside the page (opened from the
+   * canvas): the topics are a list one under another, the page stays in
+   * view and shows every change.
+   */
+  docked?: boolean;
+}> = ({ designSettings, onApply, fonts = [], bookTitle, bookTypeLabel, onClose, initialArea = null, initialRole = null, onEditTitlePage, usedRoles = [], wordStylesByRole = {}, bookLanguage, docked = false }) => {
   const { lang, dir } = useLanguage();
   const he = lang !== 'en';
   const toArea = (a: string | null): AreaId | null =>
@@ -296,12 +304,16 @@ export const BookSettingsBrowser: React.FC<{
   const [templates, setTemplates] = useState<DesignTemplate[]>(() => loadTemplates());
   const [templateName, setTemplateName] = useState('');
   const [linkMargins, setLinkMargins] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const noticeTimer = useRef<number | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Docked beside the page: keys belong to the panel only while the
+      // focus is in it (Escape in the page editor must not close it).
+      if (docked && !rootRef.current?.contains(document.activeElement)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         e.stopPropagation();
@@ -315,7 +327,7 @@ export const BookSettingsBrowser: React.FC<{
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, [onClose, docked]);
   useEffect(() => () => { if (noticeTimer.current) window.clearTimeout(noticeTimer.current); }, []);
   useEffect(() => { mainRef.current?.scrollTo(0, 0); }, [area]);
 
@@ -328,8 +340,8 @@ export const BookSettingsBrowser: React.FC<{
 
   /** The styles listed: the main source, every style the text uses, the notes. */
   const styles = useMemo(() => {
-    const set = new Set<ContentRole>(['main_source', ...usedRoles]);
-    if (usedRoles.length === 0) ['primary_comment', 'secondary_comment', 'footnote', 'heading'].forEach(r => set.add(r as ContentRole));
+    // v0.10.85 (the user's document) — only the styles this document uses.
+    const set = new Set<ContentRole>(usedRoles.length ? usedRoles : ['main_source']);
     return STYLE_ORDER.filter(r => set.has(r)).concat([...set].filter(r => !STYLE_ORDER.includes(r)));
   }, [usedRoles]);
 
@@ -541,13 +553,62 @@ export const BookSettingsBrowser: React.FC<{
     );
   };
 
+  // v0.10.85 — save this book's styles / bring styles from another project
+  const stylesFileRef = useRef<HTMLInputElement>(null);
+  const saveStylesFile = () => {
+    const file = exportStyles(designSettings, styles, bookTitle);
+    const blob = new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(bookTitle || 'styles').replace(/[\\/:*?"<>|]+/g, '_')}.tzura-styles.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    flash(he ? `נשמרו ${file.roles.length} סגנונות לקובץ` : `${file.roles.length} styles saved to a file`);
+  };
+  const importStylesFile = async (f: File) => {
+    try {
+      let data: unknown;
+      if (/\.keter$/i.test(f.name)) {
+        const { ProjectPersistenceEngine } = await import('../engine/project-persistence');
+        data = await ProjectPersistenceEngine.deserializeKeterArchive(f);
+      } else {
+        data = JSON.parse(await f.text());
+      }
+      const lib = stylesFromAny(data);
+      if (!lib) { flash(he ? 'בקובץ הזה אין סגנונות' : 'This file has no styles', true); return; }
+      const { settings, applied } = importStyles(designSettings, lib, styles);
+      if (!applied.length) { flash(he ? 'אין בקובץ סגנונות שהספר הזה משתמש בהם' : 'The file has none of the styles this book uses', true); return; }
+      onApply(settings, he ? `ייבוא סגנונות (${applied.length})` : `Import styles (${applied.length})`);
+      flash(he ? `יובאו ${applied.length} סגנונות: ${applied.map(r => styleName(r as ContentRole, he)).join(', ')}` : `Imported ${applied.length} styles: ${applied.map(r => styleName(r as ContentRole, he)).join(', ')}`);
+    } catch (e) {
+      flash((he ? 'הייבוא נכשל: ' : 'Import failed: ') + (e instanceof Error ? e.message : String(e)), true);
+    }
+  };
+  const stylesLibraryPanel = (
+    <Panel
+      title={he ? 'שמירה וייבוא של סגנונות' : 'Save and import styles'}
+      hint={he ? 'שמרו את הסגנונות של הספר לקובץ, או הביאו סגנונות מפרויקט אחר (קובץ סגנונות או פרויקט ‎.keter). מיובאים רק סגנונות שיש בספר הזה.' : 'Save the book\'s styles to a file, or bring styles from another project (a styles file or a .keter project). Only styles this book uses are imported.'}
+      testId="book-design-styles-library"
+    >
+      <div className="flex flex-wrap gap-2">
+        <button type="button" data-testid="book-design-styles-save" onClick={saveStylesFile} className="px-3.5 py-2 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)] text-sm">
+          {he ? 'שמירת הסגנונות לקובץ' : 'Save styles to a file'}
+        </button>
+        <button type="button" data-testid="book-design-styles-import" onClick={() => stylesFileRef.current?.click()} className="px-3.5 py-2 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-hover)] text-sm">
+          {he ? 'ייבוא סגנונות מפרויקט אחר…' : 'Import styles from another project…'}
+        </button>
+        <input ref={stylesFileRef} type="file" accept=".json,.keter" className="hidden" data-testid="book-design-styles-file" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importStylesFile(f); }} />
+      </div>
+    </Panel>
+  );
+
   const stylesArea = () => {
     const sel = styleRole;
     const from = wordStylesByRole[sel] ?? [];
     const dirDefault = bookLanguage === 'en' ? 'ltr' : 'rtl';
     return (
-      <div className="grid gap-3 md:grid-cols-[230px_minmax(0,1fr)]">
-        <nav className={`${card} p-2 h-fit`} aria-label={he ? 'הסגנונות' : 'Styles'} data-testid="book-design-styles-list">
+      <div className={docked ? 'grid gap-3' : 'grid gap-3 md:grid-cols-[230px_minmax(0,1fr)]'}>
+        <nav className={`${card} p-2 h-fit ${docked ? 'flex flex-wrap gap-1' : ''}`} aria-label={he ? 'הסגנונות' : 'Styles'} data-testid="book-design-styles-list">
           {styles.map(r => {
             const st = DesignSettingsEngine.resolveStyle(designSettings, { role: r });
             return (
@@ -557,7 +618,7 @@ export const BookSettingsBrowser: React.FC<{
                 aria-current={r === sel ? 'true' : undefined}
                 data-testid={`book-design-style-${r}`}
                 onClick={() => setStyleRole(r)}
-                className={`w-full text-start px-3 py-2 rounded-lg mb-0.5 ${r === sel ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-selected-text)] font-bold' : 'hover:bg-[var(--ui-surface-hover)]'}`}
+                className={`${docked ? 'w-auto' : 'w-full'} text-start px-3 py-2 rounded-lg mb-0.5 ${r === sel ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-selected-text)] font-bold' : 'hover:bg-[var(--ui-surface-hover)]'}`}
               >
                 <div className="text-sm truncate" style={{ fontFamily: `"${st.character.fontFamily}", serif` }}>{styleName(r, he)}</div>
                 <div className="text-[10.5px] text-[var(--ui-text-muted)] truncate" dir="auto">
@@ -568,6 +629,7 @@ export const BookSettingsBrowser: React.FC<{
           })}
         </nav>
         <div className="min-w-0">
+          {stylesLibraryPanel}
           <Panel
             title={he ? `הסגנון: ${styleName(sel, he)}` : `Style: ${styleName(sel, he)}`}
             hint={
@@ -675,6 +737,13 @@ export const BookSettingsBrowser: React.FC<{
             <Num id="para.spaceBefore" label={he ? 'לפני' : 'Before'} min={0} max={72} />
             <Num id="para.spaceAfter" label={he ? 'אחרי' : 'After'} min={0} max={72} />
           </div>
+          {/* v0.10.85 (the user's document) — a page break before every paragraph of this style (a new chapter on a new page) */}
+          <YesNo
+            id="para.startOnNewPage"
+            label={he ? `כל פסקה בסגנון "${styleName(styleRole, he)}" מתחילה בעמוד חדש` : `Every "${styleName(styleRole, he)}" paragraph starts on a new page`}
+            value={DesignSettingsEngine.resolveStyle(designSettings, { role: styleRole }).paragraph.startOnNewPage === true}
+            onSet={b => onApply(DesignSettingsEngine.updateRoleParagraphStyle(designSettings, styleRole, { startOnNewPage: b }), he ? 'מעבר עמוד לפני הסגנון' : 'Page break before the style')}
+          />
         </Panel>
 
         <Panel title={he ? 'אותיות ושורות' : 'Letters and lines'} testId="book-design-panel-letters">
@@ -776,6 +845,8 @@ export const BookSettingsBrowser: React.FC<{
 
   const headArea = () => (
     <>
+      {/* v0.10.85 (the user's document, item 30) — heading ornaments here too */}
+      <HeadingOrnamentsPanel designSettings={designSettings} onApply={onApply} he={he} />
       <Panel title={he ? 'מספרי העמודים' : 'Page numbers'} testId="book-design-panel-numbers">
         <YesNo id="num.on" label={he ? 'מספרי עמודים בספר' : 'Page numbers in the book'} />
         {read('num.on') !== false && (
@@ -800,6 +871,17 @@ export const BookSettingsBrowser: React.FC<{
                 <SpecValueControl item={getSpecItem('header.font')!} value={read('header.font')} onChange={change} fonts={fonts} testIdPrefix="book-design" roomy />
               </label>
               <Num id="header.size" label={he ? 'גודל ביחס לטקסט' : 'Size vs. the text'} min={50} max={300} step={5} />
+              {/* v0.10.85 (the user's document) — how far the head sits from the text; the head can also be dragged up / down on the page */}
+              <Num
+                id="header.offset"
+                label={he ? 'מרחק נוסף מהטקסט (גם בגרירה על העמוד)' : 'Extra distance from the text (or drag it on the page)'}
+                min={-24}
+                max={72}
+                step={0.5}
+                unit="pt"
+                value={headerOffsetOf(designSettings)}
+                onCommit={n => onApply(DesignSettingsEngine.updatePageElementsSettings(designSettings, { headerOffsetPt: Math.max(-24, Math.min(72, n)) }, 'user'), he ? 'מרחק הכותרת העליונה' : 'Running head distance')}
+              />
               <label className="flex flex-col gap-1 min-w-[180px]">
                 <span className="text-xs text-[var(--ui-text-secondary)]">{he ? 'טקסט קבוע באמצע' : 'Fixed centre text'}</span>
                 <SpecValueControl item={getSpecItem('header.centerText')!} value={read('header.centerText')} onChange={change} testIdPrefix="book-design" roomy />
@@ -890,6 +972,18 @@ export const BookSettingsBrowser: React.FC<{
         <YesNo id="special.toc" label={he ? 'תוכן עניינים בספר' : 'A table of contents in the book'} />
         {read('special.toc') === true && <TocOptionsPanel designSettings={designSettings} onApply={onApply} he={he} />}
       </Panel>
+      {/* v0.10.85 (the user's document) — the indexes really are built: from
+          the book's text on this computer (or by the AI assistant when it
+          has a key), set as pages at the end of the book. */}
+      <Panel
+        title={he ? 'מפתחות' : 'Indexes'}
+        hint={he ? 'המפתחות נבנים מטקסט הספר ומתווספים כעמודים בסוף הספר: מקורות — מראי מקומות בסוגריים; שמות — רבי / רב / ר׳ והשם; עניינים — כותרות הספר.' : 'The indexes are built from the book\'s text and added as pages at the end: sources — references in brackets; names — Rabbi / Rav and the name; topics — the book\'s headings.'}
+        testId="book-design-panel-indexes"
+      >
+        <YesNo id="special.indexSources" label={he ? 'מפתח מקורות' : 'Index of sources'} />
+        <YesNo id="special.indexNames" label={he ? 'מפתח שמות' : 'Index of names'} />
+        <YesNo id="special.indexTopics" label={he ? 'מפתח עניינים' : 'Index of topics'} />
+      </Panel>
       <Panel title={he ? 'תבניות' : 'Templates'} hint={he ? 'שמרו את כל עיצוב הספר (גודל, שוליים, סגנונות, כותרות) כתבנית, והחילו אותה על ספר אחר בלחיצה.' : 'Save the whole design (size, margins, styles, heads) as a template, and apply it to another book in one click.'} testId="book-design-panel-templates">
         <div className="flex flex-wrap gap-2 items-center">
           <input
@@ -955,20 +1049,20 @@ export const BookSettingsBrowser: React.FC<{
   // ------------------------------------------------------------- screens
   const homeView = (
     <div data-testid="book-design-home">
-      <h1 className="text-2xl font-bold text-[var(--ui-text-primary)]">{he ? 'הגדרות הספר' : 'Book settings'}</h1>
-      <p className="text-[var(--ui-text-secondary)] mt-1 mb-5">
+      {!docked && <h1 className="text-2xl font-bold text-[var(--ui-text-primary)]">{he ? 'הגדרות הספר' : 'Book settings'}</h1>}
+      <p className={`text-[var(--ui-text-secondary)] ${docked ? 'text-sm mb-3' : 'mt-1 mb-5'}`}>
         {he ? 'בחרו נושא. לא חייבים לשנות כלום — ברירות המחדל כבר מתאימות לספר.' : 'Pick a topic. You don\'t have to change anything — the defaults already suit the book.'}
       </p>
-      <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(250px,1fr))]">
-        {AREAS.map(a => (
+      <div className={docked ? 'flex flex-col gap-2' : 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(250px,1fr))]'}>
+        {AREAS.map((a, ai) => (
           <button
             key={a.id}
             type="button"
             data-testid={`book-design-area-${a.id}`}
             onClick={() => { setQuery(''); setArea(a.id); }}
-            className={`${card} p-4 text-start flex flex-col gap-2 min-h-[112px] hover:border-[var(--ui-accent)] hover:shadow-[var(--ui-floating-shadow)] transition-all`}
+            className={`${card} ${docked ? 'p-3 min-h-0' : 'p-4 min-h-[112px]'} text-start flex flex-col gap-1.5 hover:border-[var(--ui-accent)] hover:shadow-[var(--ui-floating-shadow)] transition-all`}
           >
-            <b className="text-base text-[var(--ui-text-primary)]">{he ? a.he : a.en}</b>
+            <b className="text-base text-[var(--ui-text-primary)]">{docked && <span className="text-[var(--ui-accent)] me-1.5 tabular-nums">{ai + 1}.</span>}{he ? a.he : a.en}</b>
             <p className="text-sm text-[var(--ui-text-secondary)] leading-relaxed">{he ? a.descHe : a.descEn}</p>
             <span className="mt-auto text-xs text-[var(--ui-accent)] flex items-center gap-1">
               {he ? 'פתיחה' : 'Open'}
@@ -990,7 +1084,7 @@ export const BookSettingsBrowser: React.FC<{
             <Back className="w-4 h-4" />
             {he ? 'כל הנושאים' : 'All topics'}
           </button>
-          <h1 className="text-2xl font-bold text-[var(--ui-text-primary)]">{he ? a.he : a.en}</h1>
+          <h1 className={`${docked ? 'text-lg' : 'text-2xl'} font-bold text-[var(--ui-text-primary)]`}>{he ? a.he : a.en}</h1>
         </div>
         <p className="text-[var(--ui-text-secondary)] mb-4">{he ? a.descHe : a.descEn}</p>
         {area === 'page' && pageArea()}
@@ -1030,17 +1124,20 @@ export const BookSettingsBrowser: React.FC<{
 
   return (
     <div
+      ref={rootRef}
       dir={dir}
-      role="dialog"
-      aria-modal="true"
+      role={docked ? 'complementary' : 'dialog'}
+      aria-modal={docked ? undefined : true}
       aria-label={he ? 'הגדרות הספר' : 'Book settings'}
-      data-testid="book-design"
-      className="fixed inset-0 z-[60] flex flex-col bg-[var(--ui-app-bg)] text-[15px] text-[var(--ui-text-primary)] keter-view-enter"
+      data-testid={docked ? 'book-design-docked' : 'book-design'}
+      className={docked
+        ? 'h-full min-h-0 flex flex-col bg-[var(--ui-app-bg)] text-[14px] text-[var(--ui-text-primary)] border-s border-[var(--ui-border)]'
+        : 'fixed inset-0 z-[60] flex flex-col bg-[var(--ui-app-bg)] text-[15px] text-[var(--ui-text-primary)] keter-view-enter'}
     >
       <BsCtx.Provider value={{ read, change, he }}>
       <header className="flex items-center gap-3 flex-wrap px-4 py-2.5 bg-[var(--ui-surface)] border-b border-[var(--ui-border)]">
         <span className="font-extrabold text-[var(--ui-accent)] text-[17px]">{he ? 'הגדרות הספר' : 'Book settings'}</span>
-        {(bookTitle || bookTypeLabel) && (
+        {!docked && (bookTitle || bookTypeLabel) && (
           <span className="text-[13px] text-[var(--ui-text-secondary)] truncate max-w-[40vw]">
             {[bookTitle, bookTypeLabel].filter(Boolean).join(' · ')}
           </span>
@@ -1056,14 +1153,14 @@ export const BookSettingsBrowser: React.FC<{
             data-testid="book-design-search"
             placeholder={he ? 'חיפוש בכל ההגדרות (Ctrl+K)' : 'Search all settings (Ctrl+K)'}
             aria-label={he ? 'חיפוש בכל ההגדרות' : 'Search all settings'}
-            className="w-[min(260px,60vw)] ps-8 pe-3 py-2 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] text-sm focus:outline-none focus:border-[var(--ui-accent)]"
+            className={`${docked ? 'w-[min(200px,40vw)]' : 'w-[min(260px,60vw)]'} ps-8 pe-3 py-2 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] text-sm focus:outline-none focus:border-[var(--ui-accent)]`}
           />
         </label>
       </header>
 
-      <main ref={mainRef} className="flex-1 overflow-auto px-4 sm:px-5 pt-6 pb-8">
-        <div className={`mx-auto ${area && !q ? 'max-w-[1220px] lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6' : 'max-w-[1000px]'}`}>
-          {area && !q && (
+      <main ref={mainRef} className={`flex-1 overflow-auto ${docked ? 'px-3 pt-3 pb-6' : 'px-4 sm:px-5 pt-6 pb-8'}`}>
+        <div className={`mx-auto ${docked ? '' : area && !q ? 'max-w-[1220px] lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6' : 'max-w-[1000px]'}`}>
+          {area && !q && !docked && (
             <nav aria-label={he ? 'נושאים' : 'Topics'} data-testid="book-design-rail" className="hidden lg:block">
               <div className="sticky top-0 space-y-1">
                 {AREAS.map(x => (

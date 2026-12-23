@@ -53,6 +53,8 @@ export const MG_FIT = {
   minorCommentaryToPasuk: 0.47,
   lineSpacing: 1.22,
   columnGapPt: 10,
+  /** v0.10.85 — the white between the pesukim and Onkelos beside them */
+  onkelosGapPt: 15,
   bandGapPt: 7,
 };
 
@@ -272,7 +274,11 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
       const isRashi = ft ? /רש/.test(ft) : author?.name === 'Rashi' || (!author && (unit.role === 'primary_comment' || unit.role === 'dibbur_hamatchil'));
       band = {
         key,
-        title: ft ?? author?.nameHe ?? ROLE_TITLES[unit.role] ?? 'מפרשים',
+        title: (() => {
+          const imported = ft ?? author?.nameHe ?? ROLE_TITLES[unit.role] ?? 'מפרשים';
+          const own = designSettings?.pageElements?.commentaryTitles;
+          return own?.[key]?.trim() || own?.[imported]?.trim() || imported;
+        })(),
         order: isRashi ? 0 : (ROLE_ORDER[unit.role] ?? 2) + 1,
         firstSeen: order,
         fontFamily: isRashi ? rashiFont : otherFont,
@@ -332,8 +338,13 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
 
   const hasOnkelos = onkelosUnits.length > 0;
   const gap = MG_FIT.columnGapPt;
-  const onkW = hasOnkelos ? Math.round(contentW * (1 - MG_FIT.pasukShare) - gap / 2) : 0;
-  const pasukW = hasOnkelos ? contentW - onkW - gap : contentW;
+  const onkGap = MG_FIT.onkelosGapPt;
+  const onkW = hasOnkelos ? Math.round(contentW * (1 - MG_FIT.pasukShare) - onkGap / 2) : 0;
+  const pasukW = hasOnkelos ? contentW - onkW - onkGap : contentW;
+  // v0.10.85 (the user's document) — Onkelos's title stands on its own row
+  // ABOVE the pesukim and Onkelos, which then start on the same baseline
+  // (the title sat on the first pasuk's line, Onkelos a line lower)
+  const onkTitleH = hasOnkelos ? Math.round((lh(onkSize) + 2) * 10) / 10 : 0;
   const colW = (contentW - gap) / 2;
   const titleSize = (b: Band) => b.sizePt + 1.5;
 
@@ -378,7 +389,7 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
     const pasukPitch = Math.max(lh(pasukSize), requiredPitch(pasukLines));
     const onkPitch = Math.max(lh(onkSize), requiredPitch(onkLines));
     const bandPitch = new Map<string, number>();
-    const topH = to > from ? Math.max(pasukLines.length * pasukPitch, hasOnkelos ? (onkLines.length + 1) * onkPitch : 0) : 0;
+    const topH = to > from ? (onkLines.length ? onkTitleH : 0) + Math.max(pasukLines.length * pasukPitch, onkLines.length * onkPitch) : 0;
     let height = topH;
     const bandLines = new Map<string, TypesetLine[]>();
     for (const b of bands) {
@@ -428,7 +439,7 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
     if (hasOnkelos) {
       let oW = 0;
       for (let k = from; k < to; k++) for (const u of onkByPasuk.get(k) ?? []) oW += natWidth(u, onkSize, onkFont);
-      h = Math.max(h, (Math.ceil(oW / (onkW * 0.98)) + 1) * pitchO);
+      h = onkTitleH + Math.max(h, Math.ceil(oW / (onkW * 0.98)) * pitchO);
     }
     for (const b of bands) {
       let bW = 0;
@@ -527,17 +538,21 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
       out.descent = size * 0.24;
       return centerShortLastLine(out);
     };
-    let y = 0;
+    const hasOnkTitle = hasOnkelos && best.onkLines.length > 0;
+    let y = hasOnkTitle ? onkTitleH : 0;
+    const top0 = y;
     best.pasukLines.forEach(l => {
       if (y + best!.pasukPitch > contentH + 0.5 && sourceLines.length > 0) return;
       sourceLines.push(place(l, pasukX, y, pasukSize, best!.pasukPitch));
       y += best!.pasukPitch;
     });
     let yo = 0;
-    if (hasOnkelos && best.onkLines.length) {
+    if (hasOnkTitle) {
       const title = setLines(engine(onkSize, onkFont).shapeContentUnit({ id: 'onk-title', role: 'verse', rawText: 'אונקלוס', styleName: '', order: 0, hierarchyLevel: 0 } as ContentUnit), onkW, onkSize, onkFont, 'verse', 'onk-title')[0];
-      if (title) extra.push({ ...place(title, onkX, yo, onkSize), alignment: 'center', paragraphAlignment: 'center', isJustified: false, fontWeight: 700 });
-      yo += lh(onkSize);
+      if (title) extra.push({ ...place(title, onkX, 0, onkSize), alignment: 'center', paragraphAlignment: 'center', isJustified: false, fontWeight: 700 });
+      // Onkelos's first line on the first pasuk's baseline
+      const baseOf = (size: number, pitch: number) => Math.max(0, (pitch - lh(size)) / 2) + size * 0.8;
+      yo = top0 + Math.max(0, baseOf(pasukSize, best.pasukPitch) - baseOf(onkSize, best.onkPitch));
       for (const l of best.onkLines) {
         extra.push(place(l, onkX, yo, onkSize, best.onkPitch));
         yo += best.onkPitch;

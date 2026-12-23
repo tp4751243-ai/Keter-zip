@@ -439,6 +439,42 @@ export class PdfNativeTextEngine {
    * - The enclosing `/ActualText` preserves logical Hebrew order for compliant PDF text extraction.
    * - Tracking is applied between clusters while the rendered word stays within `[xLeft, xRight]`.
    */
+  /** v0.10.85 — set a family's style, using its regular face when it has no such style. */
+  public static setFontSafe(doc: jsPDF, family: string, style: 'normal' | 'bold'): void {
+    const styles = ((doc as any).getFontList?.() as Record<string, string[]> | undefined)?.[family] ?? [];
+    doc.setFont(family, styles.includes(style) ? style : 'normal');
+  }
+
+  /**
+   * v0.10.85 — the real advance width (pt) of a word in an embedded font,
+   * from the font's own glyph widths. Header/folio phrases were placed from
+   * a letters×0.52 guess, which spread a two-word head across the page.
+   */
+  public static measureWordPt(doc: jsPDF, text: string, family: string, fontSizePt: number, isBold: boolean): number | null {
+    try {
+      const fam = this.resolveEmbeddedFontFamily(family);
+      const prev = (doc as any).internal.getFont();
+      this.setFontSafe(doc, fam, isBold ? 'bold' : 'normal');
+      const meta = (doc as any).internal.getFont()?.metadata;
+      let w1000 = 0;
+      if (meta && typeof meta.characterToGlyph === 'function') {
+        for (const cl of this.splitHebrewGraphemeClusters(text.replace(/[\u200E\u200F]/g, ''))) {
+          w1000 += meta.widthOfGlyph(meta.characterToGlyph(cl.charCodeAt(0)) || 0) || 0;
+        }
+      }
+      if (prev?.fontName) doc.setFont(prev.fontName, prev.fontStyle);
+      return w1000 > 0 ? (w1000 / 1000) * fontSizePt : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** v0.10.85 — Bidi_Mirrored pairs for glyphs emitted in visual order. */
+  public static mirrorBrackets(text: string): string {
+    const MIRROR: Record<string, string> = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«' };
+    return text.replace(/[()[\]{}<>«»]/g, ch => MIRROR[ch] ?? ch);
+  }
+
   public static drawNativeWord(
     doc: jsPDF,
     options: {
@@ -460,24 +496,40 @@ export class PdfNativeTextEngine {
     if (!cleaned.trim()) return;
 
     const resolvedFamily = this.resolveEmbeddedFontFamily(options.fontFamily);
-    const resolvedStyle: 'normal' | 'bold' = options.isBold ? 'bold' : 'normal';
+    // v0.10.85 — a family with no bold face (an imported font, a bundled
+    // font shipped regular-only): jsPDF would fall back to its built-in
+    // Latin font and the Hebrew came out as "ÕÒÕÑèÐ". Use the regular face
+    // and thicken it (fill + stroke) instead.
+    const styles = ((doc as any).getFontList?.() as Record<string, string[]> | undefined)?.[resolvedFamily] ?? [];
+    const hasBold = styles.includes('bold');
+    const resolvedStyle: 'normal' | 'bold' = options.isBold && hasBold ? 'bold' : 'normal';
+    const syntheticBold = options.isBold && !hasBold;
     doc.setFont(resolvedFamily, resolvedStyle);
     doc.setFontSize(options.fontSizePt);
 
     const fontObj = (doc as any).internal.getFont();
     const meta = fontObj?.metadata;
     if (!meta || typeof meta.characterToGlyph !== 'function') {
+      // Never write Hebrew through a font with no Unicode map: that is the
+      // garbled-letters bug. Fail loudly so the export says which font.
+      if (/[\u0590-\u05FF]/.test(cleaned)) {
+        throw new Error(`ייצוא PDF נכשל: לגופן "${resolvedFamily}" אין מפת תווים עברית מוטמעת.`);
+      }
       const fallbackRgb = this.parseHexColorToRgb01(options.textColorHex || '#121214');
       if (PdfNativeTextEngine.textBlackDocs.has(doc) && this.isNearBlack(fallbackRgb)) doc.setTextColor(0, 0, 0, 1);
       doc.text(cleaned, options.xRight, options.yBaseline, { align: 'right' });
       return;
     }
 
-    const clusters = this.splitHebrewGraphemeClusters(cleaned);
+    // Determine whether this token contains RTL (Hebrew) characters. A token
+    // with no strong letters at all (a lone bracket, punctuation) sits in a
+    // Hebrew line and is RTL too.
+    const isRtlToken = /[\u0590-\u05FF]/.test(cleaned) || !/[A-Za-z0-9\u00C0-\u024F]/.test(cleaned);
+    // v0.10.85 — glyphs go out in visual order, so a bracket in RTL text must
+    // be mirrored (Unicode Bidi_Mirrored): "(ויקרא כב)" printed as ")ויקרא כב(".
+    const visualText = isRtlToken ? this.mirrorBrackets(cleaned) : cleaned;
+    const clusters = this.splitHebrewGraphemeClusters(visualText);
     if (clusters.length === 0) return;
-
-    // Determine whether this token contains RTL (Hebrew) characters
-    const isRtlToken = /[\u0590-\u05FF]/.test(cleaned);
     const tracking1000 = (options.trackingEm ?? 0) * 1000;
     const horizScale =
       options.horizontalScalePercent && options.horizontalScalePercent !== 100
@@ -544,16 +596,16 @@ export class PdfNativeTextEngine {
 
     const streamCmd = [
       `/Span <</ActualText <${actualTextHex}>${visualOnlyMarker}>> BDC`,
-      kOnly ? 'q' : '',
+      kOnly || syntheticBold ? 'q' : '',
       'BT',
       `/${fontObj.id} ${options.fontSizePt.toFixed(2)} Tf`,
       colorCmd,
       `${tzCmd}${startXPt.toFixed(2)} ${pdfY.toFixed(2)} Td`,
-      options.invisible ? '3 Tr' : '',
+      options.invisible ? '3 Tr' : syntheticBold ? `2 Tr ${(options.fontSizePt * 0.035).toFixed(3)} w ${colorCmd.replace(/ (rg|k)$/, (m, op) => (op === 'rg' ? ' RG' : ' K'))}` : '',
       `[${items.join(' ')}] TJ`,
-      options.invisible ? '0 Tr' : '',
+      options.invisible || syntheticBold ? '0 Tr' : '',
       'ET',
-      kOnly ? 'Q' : '',
+      kOnly || syntheticBold ? 'Q' : '',
       'EMC',
     ].join('\n');
 

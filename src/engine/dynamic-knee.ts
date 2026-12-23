@@ -1809,13 +1809,22 @@ export class DynamicKneeEngine {
     // Phase 3: Finish flowing any remaining flanking or lower-wrapping Commentary lines
     // down to `contentHeight` using `spatial.queryAvailableIntervals`!
     let hasLowerSplitZone = false;
+    let fullSpanGapDoneR = false;
+    let lowerSplitMode: null | 'vilna' | 'balanced' = null;
+    let lowerSplitW: { r: number; t: number } | null = null;
+    let fullSpanGapDoneT = false;
 
+    // v0.10.85 (the user's document: commentaries mixed at the foot of a
+    // Shas page) — once one commentary spreads across the full width, the
+    // other sets nothing more below it on this page (it goes on overleaf).
+    let fullSpanR = false;
+    let fullSpanT = false;
     while (
-      (rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight - 0.25) ||
-      (tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight - 0.25)
+      (!fullSpanT && rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight - 0.25) ||
+      (!fullSpanR && tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight - 0.25)
     ) {
-      const rCanRun = rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight - 0.25;
-      const tCanRun = tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight - 0.25;
+      const rCanRun = !fullSpanT && rIdx < structuredRashiWords.length && curRashiY + commentDescent <= contentHeight - 0.25;
+      const tCanRun = !fullSpanR && tIdx < structuredTosafotWords.length && curTosafotY + commentDescent <= contentHeight - 0.25;
       const minActiveY = rCanRun && tCanRun
         ? Math.min(curRashiY, curTosafotY)
         : rCanRun
@@ -1847,7 +1856,29 @@ export class DynamicKneeEngine {
           const usableLowerW = fullIv.width - gutter;
           let rSplitW = Math.max(minCommentW, Math.round(usableLowerW * lowerShareR));
           let tSplitW = Math.max(minCommentW, usableLowerW - rSplitW);
-          if (vilnaShape) {
+          // v0.10.85 (the user's document: "there is no such thing as a full
+          // knee with the other commentary beside it down to the end") —
+          // when the shorter commentary would itself run to the foot of the
+          // page in its own column, the space under the Gemara is shared
+          // by both (they meet in the middle and end together); only a
+          // shorter commentary that ends on this page keeps its column.
+          if (vilnaShape && lowerSplitMode === null) {
+            const rShorter = structuredRashiWords.length - rIdx < structuredTosafotWords.length - tIdx;
+            const w = vilnaFlankW(rShorter ? 'r' : 't');
+            const need = rShorter
+              ? countTrialLines(commentEngine, structuredRashiWords, rIdx, w, 'primary_comment', rashiUnitId, commentLineHeight)
+              : countTrialLines(commentEngine, structuredTosafotWords, tIdx, w, 'secondary_comment', tosafotUnitId, commentLineHeight);
+            const room = Math.floor((contentHeight - (targetY - commentAscent)) / commentLineHeight);
+            lowerSplitMode = need >= room - 1 ? 'balanced' : 'vilna';
+            if (lowerSplitMode === 'balanced') {
+              lowerSplitW = { r: rSplitW, t: tSplitW };
+              editorialDecisions.push('ברך תחתון מאוזן: שני המפרשים ממשיכים עד סוף העמוד, ולכן הם חולקים את הרוחב מתחת לגמרא ונגמרים יחד.');
+            }
+          }
+          if (lowerSplitMode === 'balanced' && lowerSplitW) {
+            rSplitW = lowerSplitW.r;
+            tSplitW = lowerSplitW.t;
+          } else if (vilnaShape) {
             // The longer commentary wraps under the Gemara; the shorter
             // continues straight down in its own column (the width it had
             // beside the Gemara).
@@ -1931,6 +1962,21 @@ export class DynamicKneeEngine {
             commentLineHeight
           );
           const justifiesFullSpan = alreadyFullSpan || trialFullSpanLines >= 2;
+          // v0.10.85 (the user's document: "when Rashi and Tosafot meet
+          // with no knee there is no space between them — you cannot tell
+          // which is which") — a commentary that starts spreading across
+          // the full width right under the other commentary's lines leaves
+          // a clear gap (most of a line) first.
+          if (justifiesFullSpan && !alreadyFullSpan && !fullSpanGapDoneR) {
+            fullSpanGapDoneR = true;
+            const otherBottom = tosafotLines.reduce((m, l) => Math.max(m, (l.yTop ?? l.yBaseline - l.ascent) + l.height), -Infinity);
+            const myTop = curRashiY - commentAscent;
+            if (otherBottom > myTop - commentLineHeight * 1.2) {
+              curRashiY = otherBottom + commentLineHeight * 0.7 + commentAscent;
+              lineCounter++;
+              continue;
+            }
+          }
           const wrapW = justifiesFullSpan ? fullIv.width : prevRWidth;
           const zone: TypesetLine['zoneType'] = justifiesFullSpan
             ? 'lower_full_span'
@@ -1956,6 +2002,7 @@ export class DynamicKneeEngine {
           if (rRes) {
             spatial.registerLine(rRes.line, rLeft, rRight, 'rashi');
             rashiLines.push(rRes.line);
+            if (zone === 'lower_full_span') fullSpanR = true;
             rIdx = rRes.nextWordIndex;
             curRashiY += commentLineHeight + (rRes.line.spaceAfterPt ?? 0);
           } else {
@@ -1975,6 +2022,21 @@ export class DynamicKneeEngine {
             commentLineHeight
           );
           const justifiesFullSpan = alreadyFullSpan || trialFullSpanLines >= 2;
+          // v0.10.85 (the user's document: "when Rashi and Tosafot meet
+          // with no knee there is no space between them — you cannot tell
+          // which is which") — a commentary that starts spreading across
+          // the full width right under the other commentary's lines leaves
+          // a clear gap (most of a line) first.
+          if (justifiesFullSpan && !alreadyFullSpan && !fullSpanGapDoneT) {
+            fullSpanGapDoneT = true;
+            const otherBottom = rashiLines.reduce((m, l) => Math.max(m, (l.yTop ?? l.yBaseline - l.ascent) + l.height), -Infinity);
+            const myTop = curTosafotY - commentAscent;
+            if (otherBottom > myTop - commentLineHeight * 1.2) {
+              curTosafotY = otherBottom + commentLineHeight * 0.7 + commentAscent;
+              lineCounter++;
+              continue;
+            }
+          }
           const wrapW = justifiesFullSpan ? fullIv.width : prevTWidth;
           const zone: TypesetLine['zoneType'] = justifiesFullSpan
             ? 'lower_full_span'
@@ -2000,6 +2062,7 @@ export class DynamicKneeEngine {
           if (tRes) {
             spatial.registerLine(tRes.line, tLeft, tRight, 'tosafot');
             tosafotLines.push(tRes.line);
+            if (zone === 'lower_full_span') fullSpanT = true;
             tIdx = tRes.nextWordIndex;
             curTosafotY += commentLineHeight + (tRes.line.spaceAfterPt ?? 0);
           } else {

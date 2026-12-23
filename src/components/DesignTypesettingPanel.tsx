@@ -213,7 +213,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
   // "Gemara and commentaries" are no longer offered as tabs; a request for
   // either opens Quick-Tune. The settings themselves are unchanged.
   const requestedTab = onMainTabChange ? activeMainTab : internalTab;
-  const currentTab: InspectorMainTab = HIDDEN_INSPECTOR_TABS.has(requestedTab) || requestedTab === 'quick_tune' ? 'typography' : requestedTab;
+  const currentTab: InspectorMainTab = HIDDEN_INSPECTOR_TABS.has(requestedTab) || requestedTab === 'quick_tune' || requestedTab === 'features' ? 'typography' : requestedTab;
   const setTab = (t: InspectorMainTab) => {
     setInternalTab(t);
     if (onMainTabChange) onMainTabChange(t);
@@ -437,8 +437,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
     { id: 'footnotes', label: t("הערות שוליים"), icon: FileText },
     // v0.5.0 (Title Page / Shaar Blat builder).
     { id: 'title_page', label: t("עמוד שער"), icon: BookOpen },
-    // v0.10.35 — the book's feature strings (add / remove / type).
-    { id: 'features', label: t("תכונות הספר"), icon: Sparkles },
+    // v0.10.85 (the user's document) — "תכונות הספר" is no longer offered.
   ];
 
   // v0.5.0 (integrator — simplification): one plain sentence under the tab
@@ -4587,7 +4586,7 @@ export const DesignTypesettingPanel: React.FC<DesignTypesettingPanelProps> = ({
           />
         )}
 
-        {currentTab === 'features' && (
+        {(currentTab as InspectorMainTab) === 'features' && (
           <FeatureStringsEditor designSettings={designSettings} onApply={(next, summary) => applyWithHardRuleGuard(next, summary)} />
         )}
 

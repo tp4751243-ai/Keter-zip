@@ -809,6 +809,8 @@ export interface AutoLayoutDecision extends RecipeSuggestion {
   /** The one clear line shown to the user after import. */
   lineHe: string;
   lineEn: string;
+  /** v0.10.85 — decided by the book named in the files' titles (the files win over the card). */
+  fromTitle?: boolean;
 }
 
 /** Minimum score for a confident (non-fallback) recipe choice. */
@@ -1043,6 +1045,46 @@ export interface AutoLayoutImportInfo {
 }
 
 /** Classify + decide for an import (pure — no settings needed). */
+/**
+ * v0.10.85 (the user's document: "the software still does not detect from
+ * the Word files which template the project belongs to") — the book named
+ * in each file's own title. Sefaria-style exports open with the book's
+ * name ("משנה ברכות", "ברטנורא על משנה ברכות", "טורי זהב על שולחן ערוך
+ * אורח חיים", "יכין ברכות"); the base book after "על" decides, else the
+ * book / commentator named. Each file votes; the main text's file counts
+ * double. Returns null when no title names a known kind of book.
+ */
+const TITLE_KINDS: Array<{ recipeId: string; he: string; en: string; re: RegExp }> = [
+  { recipeId: 'shulchan-aruch', he: 'שולחן ערוך', en: 'Shulchan Aruch', re: /שו(?:ל)?חן\s*ערוך|שו["״]ע|אורח\s*חיים|יורה\s*דעה|אבן\s*העזר|חושן\s*משפט|מגן\s*אברהם|טורי\s*זהב|\bט["״]ז\b|באר\s*הגולה|באר\s*היטב|ביאור\s*הגר["״]א|משנה\s*ברורה|שערי\s*תשובה|פרי\s*מגדים|ש["״]ך|סמ["״]ע|קיצור\s*שולחן/ },
+  { recipeId: 'mishnah-classic', he: 'משנה', en: 'Mishnah', re: /(?:^|\s|על\s)משנה\s+(?!ברורה|תורה|למלך)|ברטנורא|ברטנורה|הרע["״]ב|תוספות\s*יום\s*טוב|תוי["״]ט|^יכין|^בועז|תפארת\s*ישראל|מלאכת\s*שלמה|קהתי|משניות/ },
+  { recipeId: 'talmud-bavli', he: 'גמרא', en: 'Gemara', re: /תלמוד\s*בבלי|גמרא|מסכת\s|רש["״]י\s+על\s+(?!בראשית|שמות|ויקרא|במדבר|דברים|התורה)|תוספות\s+על\s|מהרש["״]א|רי["״]ף|רא["״]ש\s+על|דף\s+[א-ת]{1,3}[.:]/ },
+  { recipeId: 'mikraot-gedolot', he: 'מקראות גדולות', en: 'Mikraot Gedolot', re: /(?:^|\s)(?:בראשית|שמות|ויקרא|במדבר|דברים)(?:\s|$)|אונקלוס|תרגום|חומש|תורה\s*שבכתב|אבן\s*עזרא|רמב["״]ן\s+על|ספורנו|אור\s*החיים/ },
+];
+export function detectBookKindFromTitles(units: ContentUnit[]): { recipeId: string; he: string; en: string; votes: number } | null {
+  const titleOf = new Map<string, string>();
+  for (const u of units) {
+    const k = String(u.importFileIndex ?? 0);
+    if (titleOf.has(k)) continue;
+    const text = (u.rawText ?? '').replace(/[\u0591-\u05C7]/g, '').trim();
+    if (!text) continue;
+    if (u.role === 'chapter' || u.role === 'heading' || u.role === 'main_source') titleOf.set(k, text.slice(0, 80));
+  }
+  const mainFile = String(units.find(u => u.role === 'main_source')?.importFileIndex ?? 0);
+  const votes = new Map<string, number>();
+  for (const [k, title] of titleOf) {
+    // the base book after "על" decides ("רש״י על בראשית" is a Chumash)
+    const base = title.match(/\sעל\s+(.+)$/)?.[1];
+    const probe = base ?? title;
+    const kind = TITLE_KINDS.find(t => t.re.test(probe)) ?? (base ? TITLE_KINDS.find(t => t.re.test(title)) : undefined);
+    if (kind) votes.set(kind.recipeId, (votes.get(kind.recipeId) ?? 0) + (k === mainFile ? 2 : 1));
+  }
+  let best: { recipeId: string; votes: number } | null = null;
+  for (const [recipeId, v] of votes) if (!best || v > best.votes) best = { recipeId, votes: v };
+  if (!best) return null;
+  const kind = TITLE_KINDS.find(t => t.recipeId === best!.recipeId)!;
+  return { recipeId: kind.recipeId, he: kind.he, en: kind.en, votes: best.votes };
+}
+
 export function classifyForImport(
   units: ContentUnit[],
   links: RavTextLink[],
@@ -1051,6 +1093,24 @@ export function classifyForImport(
   const classification = classifyDocument(units, links, opts);
   const hasTzenerene = units.some(u => u.yiddishKind === 'tzenerene');
   let decision = decideAutoLayout(classification);
+  // v0.10.85 — the book named in the files' titles decides the template
+  const named = detectBookKindFromTitles(units);
+  if (named && named.recipeId !== decision.recipeId && !hasTzenerene) {
+    const recipe = getRecipeByIdLocal(named.recipeId);
+    if (recipe) {
+      decision = {
+        recipeId: recipe.id,
+        layoutType: recipe.layoutType,
+        confidence: 0.92,
+        reasons: [`The file title names a ${named.en} book`],
+        reasonsHe: [`כותרת הקובץ מציינת ספר ${named.he}`],
+        isFallback: false,
+        lineHe: `עומד כ${named.he} — לפי כותרת הקובץ`,
+        lineEn: `Laid out as ${named.en} — from the file title`,
+        fromTitle: true,
+      };
+    }
+  }
   if (hasTzenerene && decision.recipeId !== 'tzenerene') {
     const recipe = getRecipeByIdLocal('tzenerene')!;
     decision = {
@@ -1100,6 +1160,7 @@ export function constrainDecisionToSeferType(
   const m = classification.markers;
   const clearlyTalmud = (m.dafHeadings ?? 0) >= 2 || ((m.talmudUnits ?? 0) >= 3 && classification.tierCounts.tosafot_outer > 0);
   const clearlyChumash = (m.torahBook ?? 0) > 0 && (m.sofPasukUnits ?? 0) >= 10 && (m.dafHeadings ?? 0) === 0;
+  if (decision.fromTitle) return decision;
   if ((decidedType === 'talmud' && clearlyTalmud) || (decidedType === 'chumash' && clearlyChumash)) {
     return {
       ...decision,

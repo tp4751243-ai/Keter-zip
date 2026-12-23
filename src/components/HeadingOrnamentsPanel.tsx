@@ -20,11 +20,20 @@ const POSITIONS: Array<{ v: HeadingOrnamentRule['position']; he: string; en: str
   { v: 'below', he: 'מתחת לכותרת', en: 'Below the heading' },
   { v: 'chapter_end', he: 'בסוף כל פרק', en: 'At the end of each chapter' },
 ];
-const ORNAMENTS = BUILTIN_ORNAMENTS.filter(o => o.id === 'orn-vilna-crown' || o.id === 'orn-sugya-diamond');
+// v0.10.85 (the user's document, item 30) — every original divider the app
+// draws can go with a heading (it was two).
 const ORN_LABEL: Record<string, [string, string]> = {
   'orn-vilna-crown': ['כתר (פס עם קשת)', 'Crown banner'],
   'orn-sugya-diamond': ['יהלום (מפריד)', 'Diamond flourish'],
+  'orn-siman-scroll': ['מגילה (מסגרת סימן)', 'Scroll'],
+  'orn-header-bar': ['פס דק מסולסל', 'Thin flourish bar'],
+  'orn-hadran-finial': ['חותם סיום', 'Closing finial'],
+  'orn-tp-leaf-divider': ['עלים', 'Leaves'],
+  'orn-tp-ring-divider': ['טבעות', 'Rings'],
+  'orn-tp-pearl-curl': ['סלסול ופנינה', 'Curl and pearl'],
+  'orn-tp-knot-curl': ['קשר וסלסול', 'Knot and curl'],
 };
+const ORNAMENTS = BUILTIN_ORNAMENTS.filter(o => o.id in ORN_LABEL);
 
 export const HeadingOrnamentsPanel: React.FC<{
   designSettings: ProfessionalDesignSettings;

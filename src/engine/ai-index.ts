@@ -227,3 +227,98 @@ export function buildAiIndexPages(
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// v0.10.85 (the user's document: "check that the indexes of topics, names and
+// sources work") — indexes built on this computer, with no AI key: the
+// index toggles in the book settings now produce real index pages.
+//   sources  — citations in brackets that open with a known book name
+//              ("(ויקרא כב)", "(ברכות ב.)", "(רמב״ם הלכות שבת ה)");
+//   names    — "רבי / רב / ר׳ / רבן / רבינו" and the name after it;
+//   subjects — the book's headings (chapter, heading, siman …) and the
+//              pages they open on.
+// The AI builder (above) stays the richer option when a key is set.
+
+const SOURCE_BOOKS = [
+  'בראשית', 'שמות', 'ויקרא', 'במדבר', 'דברים', 'יהושע', 'שופטים', 'שמואל', 'מלכים', 'ישעיה', 'ישעיהו', 'ירמיה', 'ירמיהו', 'יחזקאל',
+  'הושע', 'יואל', 'עמוס', 'עובדיה', 'יונה', 'מיכה', 'נחום', 'חבקוק', 'צפניה', 'חגי', 'זכריה', 'מלאכי', 'תהלים', 'תהילים', 'משלי', 'איוב',
+  'שיר השירים', 'רות', 'איכה', 'קהלת', 'אסתר', 'דניאל', 'עזרא', 'נחמיה', 'דברי הימים',
+  'ברכות', 'פאה', 'דמאי', 'כלאים', 'שביעית', 'תרומות', 'מעשרות', 'מעשר שני', 'חלה', 'ערלה', 'ביכורים', 'שבת', 'עירובין', 'פסחים', 'שקלים',
+  'יומא', 'סוכה', 'ביצה', 'ראש השנה', 'תענית', 'מגילה', 'מועד קטן', 'חגיגה', 'יבמות', 'כתובות', 'נדרים', 'נזיר', 'סוטה', 'גיטין', 'קידושין',
+  'בבא קמא', 'בבא מציעא', 'בבא בתרא', 'סנהדרין', 'מכות', 'שבועות', 'עדויות', 'עבודה זרה', 'אבות', 'הוריות', 'זבחים', 'מנחות', 'חולין',
+  'בכורות', 'ערכין', 'תמורה', 'כריתות', 'מעילה', 'תמיד', 'מידות', 'קינים', 'כלים', 'אהלות', 'נגעים', 'פרה', 'טהרות', 'מקואות', 'נדה',
+  'מכשירין', 'זבים', 'טבול יום', 'ידים', 'עוקצין',
+  'רמב"ם', 'רמב״ם', 'שו"ע', 'שו״ע', 'שולחן ערוך', 'טור', 'מדרש רבה', 'בראשית רבה', 'ויקרא רבה', 'תנחומא', 'ספרי', 'ספרא', 'מכילתא', 'זוהר', 'ירושלמי', 'תוספתא',
+];
+const SOURCE_RE = new RegExp(`^(?:עי'|ע'|וע'|ועי'|ראה|כמ"ש|במס'|מס'|מסכת|פ'|פרק)?\\s*(${SOURCE_BOOKS.map(b => b.replace(/["״]/g, '["״]')).join('|')})(?=[\\s,.:]|$)([^()]{0,30})$`);
+const NAME_RE = /(?:^|[\s(])[וד]?(רבי|רבן|רבינו|רב|ר['׳])\s+([א-ת][א-ת"״׳']{1,12})(?:\s+(בן|בר)\s+([א-ת][א-ת"״׳']{1,12}))?/g;
+const NAME_STOP = new Set(['אמר', 'אומר', 'הוא', 'היה', 'לא', 'כי', 'אם', 'גם', 'על', 'של', 'את', 'זה', 'כל', 'מה', 'ולא', 'אבל', 'וכו', "וכו'", 'פליג', 'סבר', 'דאמר']);
+const HEADING_ROLES = new Set(['chapter', 'heading', 'subheading', 'siman', 'main_title']);
+
+function normalizeSource(book: string, rest: string): string {
+  const b = book.replace(/"/g, '״');
+  const loc = rest.replace(/[\s,]+/g, ' ').trim().split(' ').slice(0, 3).join(' ').replace(/[:.]$/, m => m);
+  return (loc ? `${b} ${loc}` : b).trim();
+}
+
+/** Builds an index on this computer (no AI). */
+export function buildLocalIndex(kind: AiIndexKind, pages: PageTypesetResult[]): AiIndex {
+  const found = new Map<string, string[]>();
+  const order: string[] = [];
+  const add = (term: string, label: string) => {
+    const t = term.replace(/\s+/g, ' ').trim();
+    if (!t) return;
+    let list = found.get(t);
+    if (!list) { list = []; found.set(t, list); }
+    if (!list.includes(label)) list.push(label);
+  };
+  for (const p of pages) {
+    const f = p as PageTypesetResult & { isFrontMatter?: boolean; isTitlePage?: boolean; aiIndexKind?: string };
+    if (f.isFrontMatter || f.isTitlePage || f.aiIndexKind) continue;
+    const label = pageLabel(p);
+    order.push(label);
+    if (kind === 'subjects') {
+      const all = [p.sourceLines, p.column2Lines, p.rashiLines, p.tosafotLines, p.tertiaryLines].flatMap(l => l ?? []);
+      for (const line of all) {
+        if (!HEADING_ROLES.has(String((line as { role?: string }).role))) continue;
+        const t = line.words.filter(w => !w.isSpace).map(w => w.text).join(' ').trim();
+        if (t && t.length <= 60) add(t, label);
+      }
+      continue;
+    }
+    const text = pageText(p);
+    if (kind === 'sources') {
+      for (const m of text.matchAll(/\(([^()\n]{2,48})\)/g)) {
+        const sm = SOURCE_RE.exec(m[1].trim());
+        if (sm) add(normalizeSource(sm[1], sm[2] ?? ''), label);
+      }
+    } else {
+      for (const m of text.matchAll(NAME_RE)) {
+        if (NAME_STOP.has(m[2])) continue;
+        const title = m[1].startsWith('ר') && m[1].length <= 2 ? 'רבי' : m[1];
+        add(m[3] ? `${title} ${m[2]} ${m[3]} ${m[4]}` : `${title} ${m[2]}`, label);
+      }
+    }
+  }
+  const entries = [...found.entries()]
+    .map(([term, ps]) => ({ term, pages: ps.sort((a, b) => order.indexOf(a) - order.indexOf(b)) }))
+    .sort((a, b) => a.term.localeCompare(b.term, 'he'));
+  return { kind, title: AI_INDEX_TITLES[kind], entries, generatedAt: Date.now() };
+}
+
+/** The indexes the book's settings ask for (built locally when none was built). */
+export function requestedIndexes(s: ProfessionalDesignSettings | undefined, bodyPages: PageTypesetResult[]): AiIndex[] {
+  const stored = getAiIndexes(s).filter(i => i.entries.length > 0);
+  const spec = (s?.bookSpec ?? {}) as Record<string, unknown>;
+  const want: Array<[AiIndexKind, string]> = [['sources', 'special.indexSources'], ['subjects', 'special.indexTopics'], ['names', 'special.indexNames']];
+  const out: AiIndex[] = [];
+  for (const [kind, id] of want) {
+    const have = stored.find(i => i.kind === kind);
+    if (have) out.push(have);
+    else if (spec[id] === true) {
+      const local = buildLocalIndex(kind, bodyPages);
+      if (local.entries.length) out.push(local);
+    }
+  }
+  return out;
+}

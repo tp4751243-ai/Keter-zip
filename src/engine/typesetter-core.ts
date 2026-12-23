@@ -325,6 +325,19 @@ export class TypesetterEngine {
       if (/\s$/.test(runs[p].text) || runs[p].footnoteMarker !== undefined) continue;
       runTokens[p][runTokens[p].length - 1] += cur.shift()!;
     }
+    // v0.10.85 (the user's document: a lone ":" under the column) — a run
+    // that opens with punctuation only (the closing colon in a run of its
+    // own, after a space) joins the word before it: punctuation never
+    // stands on a line by itself.
+    for (let rIdx = 1; rIdx < runs.length; rIdx++) {
+      const cur = runTokens[rIdx];
+      if (!cur.length || !/^[:;,.!?׃\u05C3\u05C0)\]״"'⁝]+$/.test(cur[0])) continue;
+      if (runs[rIdx].footnoteMarker !== undefined) continue;
+      let p = rIdx - 1;
+      while (p >= 0 && runTokens[p].length === 0) p--;
+      if (p < 0 || runs[p].footnoteMarker !== undefined) continue;
+      runTokens[p][runTokens[p].length - 1] += cur.shift()!;
+    }
     // v0.10.49 — book-level text rules (all off unless the book sets them).
     const rules = this.textRulesFor(unit, runTokens.flat());
 

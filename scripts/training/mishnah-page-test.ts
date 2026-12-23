@@ -159,8 +159,24 @@ check('the L: pages set the Mishnah in a column with Bartenura beside it', lPage
   const main = p.sourceLines.filter(l => l.role === 'main_source');
   const side = p.rashiLines.filter(l => (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.4);
   const mTop = Math.min(...main.map(l => l.yTop!)), mBot = Math.max(...main.map(l => l.yBottom!));
-  return side.length >= 3 && side.every(l => l.yTop! >= mTop - 30 && l.yBottom! <= mBot + 20) && main.every(l => (l.xLeft ?? 0) > cw * 0.3);
+  // (v0.10.85: the side column runs a little past the Mishnah's foot, so the full measure keeps clear of it)
+  return side.length >= 3 && side.every(l => l.yTop! >= mTop - 30 && l.yBottom! <= mBot + 32) && main.every(l => (l.xLeft ?? 0) > cw * 0.3);
 }), `${lPages.length} L pages`);
+// v0.10.85 (the user's document) — the Mishnah and Bartenura start on the same
+// baseline (Bartenura's title above, not on the Mishnah's first line); white
+// between the Mishnah and the commentary beside it and under it
+const lInfo = lPages.map(p => {
+  const main = p.sourceLines.filter(l => l.role === 'main_source');
+  const side = p.rashiLines.filter(l => (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.4).sort((a, b) => a.yBaseline - b.yBaseline);
+  const wide = p.rashiLines.filter(l => (l.xRight ?? 0) - (l.xLeft ?? 0) > cw * 0.95).sort((a, b) => a.yBaseline - b.yBaseline);
+  const m0 = main.sort((a, b) => a.yBaseline - b.yBaseline)[0];
+  const mBot = Math.max(...main.map(l => l.yBottom!));
+  const colGap = Math.min(...main.map(l => l.xLeft ?? 0)) - Math.max(...side.map(l => l.xRight ?? 0));
+  return { dBase: Math.abs((side[0]?.yBaseline ?? 0) - (m0?.yBaseline ?? 0)), colGap, below: wide.length ? wide[0].yTop! - mBot : 99 };
+});
+check('the L: Mishnah and Bartenura start on the same baseline', lInfo.every(i => i.dBase < 0.6), lInfo.map(i => i.dBase.toFixed(1)).join(','));
+check('the L: white between the Mishnah and Bartenura beside it (≥ 15pt)', lInfo.every(i => i.colGap >= 15), lInfo.map(i => i.colGap.toFixed(1)).join(','));
+check('the L: white between the Mishnah and Bartenura under it (≥ 5pt)', lInfo.every(i => i.below >= 5), lInfo.map(i => i.below.toFixed(1)).join(','));
 check('the L: under the Mishnah, Bartenura goes on full width', lPages.some(p => p.rashiLines.some(l => (l.xRight ?? 0) - (l.xLeft ?? 0) > cw * 0.95)));
 const offL = applyRecipeToSettingsById('mishnah-classic', base)!;
 offL.pageElements = { ...offL.pageElements, mishnahLShape: false };

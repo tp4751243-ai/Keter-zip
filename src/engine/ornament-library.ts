@@ -724,7 +724,7 @@ export class OrnamentLibraryEngine {
 
     ctx.save();
     ctx.strokeStyle = '#1E1B18';
-    ctx.fillStyle = '#FCFAF5';
+    ctx.fillStyle = '#FFFFFF';
     ctx.lineWidth = 1.0;
 
     if (box.styleId === 'simple_frame') {
@@ -812,7 +812,7 @@ export class OrnamentLibraryEngine {
     const rgb = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(strokeHex);
     const [r, g, b] = rgb ? [parseInt(rgb[1], 16), parseInt(rgb[2], 16), parseInt(rgb[3], 16)] : [30, 27, 24];
 
-    doc.setFillColor(252, 250, 245);
+    doc.setFillColor(255, 255, 255);
     doc.setDrawColor(r, g, b);
     doc.setLineWidth(1.0);
     doc.rect(x, y, w, h, 'FD');

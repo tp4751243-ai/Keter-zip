@@ -88,7 +88,8 @@ import { FrameContextMenu, FrameContextMenuState, pageElementAt } from './compon
 import type { SettingsAreaId } from './engine/settings-areas';
 import { findOversetUnits } from './engine/overset';
 import { applyTrimToSettings } from './engine/book-sizes';
-import { applyPageVariables } from './engine/page-variables';
+import { applyHeaderOffset, applyPageVariables, headerOffsetOf } from './engine/page-variables';
+import { addTextBoxOffset, applyTextBoxOffsets, textBoxOffsetsOf, type TextBoxStream } from './engine/text-box-offsets';
 import { makePageLock, locksSupported, type PageLock } from './engine/page-locks';
 import { lineInfoFor } from './engine/line-info';
 import { computeThreadLinks, createFrameBox, FrameToolId, PolygonVariant } from './engine/frame-tools';
@@ -155,7 +156,7 @@ import { DocxImporter } from './engine/docx-importer';
 import { buildBackOfTitlePage, buildTitlePageResult } from './engine/toc-engine';
 import { buildCustomFrontPages, getFrontPages } from './engine/front-pages';
 import { bookTocEntries, buildBookTocPages, getBookToc } from './engine/book-toc-pages';
-import { buildAiIndex, buildAiIndexPages, getAiIndexes, pageLabel, withAiIndex, type AiIndexKind } from './engine/ai-index';
+import { buildAiIndex, buildAiIndexPages, buildLocalIndex, getAiIndexes, pageLabel, requestedIndexes, withAiIndex, type AiIndexKind } from './engine/ai-index';
 import { askAi, hasActiveAiKey } from './engine/ai-providers';
 import { seferTypeForLayout, seferTypeForRecipe, type SeferType } from './engine/sefer-type';
 import { PdfExporter } from './engine/pdf-exporter';
@@ -204,7 +205,7 @@ const FontScannerPanel = lazy(() =>
   import('./components/FontScannerPanel').then(m => ({ default: m.FontScannerPanel })),
 );
 
-type RightDrawerMode = 'design' | 'ai' | null;
+type RightDrawerMode = 'design' | 'ai' | 'settings' | null;
 
 const DEFAULT_BERAKHOT_LINKS: RavTextLink[] = [
   {
@@ -535,6 +536,8 @@ export default function App() {
   const [isBookDesignOpen, setIsBookDesignOpen] = useState<boolean>(false);
   // v0.10.63 (item 18) — the area Book Design opens on (from a page element).
   const [bookDesignArea, setBookDesignArea] = useState<SettingsAreaId | null>(null);
+  /** v0.10.85 — bumps each time the docked settings are opened (remounts on the asked area). */
+  const [bookDesignOpenSeq, setBookDesignOpenSeq] = useState(0);
   // v0.10.57 (client item 13) — Advanced mode (frame/shape drawing) is no
   // longer offered; the flag stays so the code paths behind it remain.
   const [advancedUi, setAdvancedUi] = useState<boolean>(false);
@@ -1100,6 +1103,46 @@ export default function App() {
     [designSettings, handleUpdateDesignSettings, t]
   );
 
+  // v0.10.85 (the user's document) — the running head dragged up / down on
+  // the page: one setting for the whole book (the head settings show it).
+  const handleHeaderOffsetDrag = useCallback(
+    (deltaUpPt: number) => {
+      if (!designSettings) return;
+      const cur = headerOffsetOf(designSettings);
+      const nextOff = Math.max(-24, Math.min(72, Math.round((cur + deltaUpPt) * 2) / 2));
+      const next = DesignSettingsEngine.updatePageElementsSettings(designSettings, { headerOffsetPt: nextOff }, 'user');
+      handleUpdateDesignSettings(next, t('הזזת הכותרת העליונה'));
+    },
+    [designSettings, handleUpdateDesignSettings, t]
+  );
+
+  // v0.10.85 (the user's document, item 27) — a text box dragged on the
+  // page: on this page only, or on every page of the book
+  const handleMoveTextBox = useCallback(
+    (stream: TextBoxStream, dxPt: number, dyPt: number, scope: { pageIndex: number } | 'all') => {
+      if (!designSettings || (!dxPt && !dyPt)) return;
+      const nextOffsets = addTextBoxOffset(textBoxOffsetsOf(designSettings), stream, { dxPt, dyPt }, scope);
+      const next = DesignSettingsEngine.updatePageElementsSettings(designSettings, { textBoxOffsets: nextOffsets } as Parameters<typeof DesignSettingsEngine.updatePageElementsSettings>[1], 'user');
+      handleUpdateDesignSettings(next, scope === 'all' ? t('הזזת תיבת טקסט בכל הספר') : t('הזזת תיבת טקסט בעמוד זה'));
+    },
+    [designSettings, handleUpdateDesignSettings, t]
+  );
+
+  // v0.10.85 (the user's document) — a commentary title renamed on the page
+  const handleEditCommentaryTitle = useCallback(
+    (bandKey: string, title: string) => {
+      if (!designSettings) return;
+      const cur = designSettings.pageElements?.commentaryTitles ?? {};
+      if ((cur[bandKey] ?? '') === title) return;
+      const nextTitles = { ...cur };
+      if (title) nextTitles[bandKey] = title;
+      else delete nextTitles[bandKey];
+      const next = DesignSettingsEngine.updatePageElementsSettings(designSettings, { commentaryTitles: nextTitles }, 'user');
+      handleUpdateDesignSettings(next, t('עריכת שם המפרש'));
+    },
+    [designSettings, handleUpdateDesignSettings, t]
+  );
+
   // v0.6.0 Part C (§8): drag a title-page field to a new position on the
   // title page (PageCanvas overlay). The offsets persist in the project
   // JSON (titlePage.<field>.xOffsetPt / yOffsetPt) and the shared layout
@@ -1375,7 +1418,8 @@ export default function App() {
     // text), after the title page and before the body: no head, no folio.
     const frontSpecs = getFrontPages(designSettings);
     // v0.10.61 (client item 44) — AI-built indexes, set after the body.
-    const aiIndexes = getAiIndexes(designSettings).filter(i => i.entries.length > 0);
+    // v0.10.85 — plus the indexes the settings ask for, built on this computer
+    const aiIndexes = requestedIndexes(designSettings, body.pages);
     // v0.10.70 — the book's own table of contents, laid out as pages
     const bookToc = designSettings ? getBookToc(designSettings) : null;
     const tocEntries = bookToc && designSettings ? bookTocEntries(body.pages, designSettings, documentTitle, contentUnits) : [];
@@ -1484,7 +1528,9 @@ export default function App() {
       const balanced = wholeBookBalancingPass(bookDoc.pages, lockedPageMap.size ? { frozenPages: new Set(lockedPageMap.keys()) } : {});
       const withBreaks = applyBreakInstructions(balanced.pages, breakInstructions, contentUnits);
       // v0.10.64 — running heads from headings, section numbering
-      return applyPageVariables(withBreaks.pages, designSettings, contentUnits);
+      // v0.10.85 — the running head's offset (head settings / dragging it)
+      // v0.10.85 — text boxes moved on the page (one page or the whole book)
+      return applyTextBoxOffsets(applyHeaderOffset(applyPageVariables(withBreaks.pages, designSettings, contentUnits), designSettings), designSettings);
     } catch {
       return bookDoc.pages;
     }
@@ -1505,9 +1551,12 @@ export default function App() {
     async (kind: AiIndexKind): Promise<{ ok: boolean; entries?: number; error?: string }> => {
       if (aiIndexProgress) return { ok: false, error: 'busy' };
       if (!hasActiveAiKey()) {
-        showToast(t('כדי לבנות מפתח, הגדר מפתח AI (Gemini, Claude או OpenAI) בהגדרות ה־AI'), 'error');
-        setIsGeminiKeyModalOpen(true);
-        return { ok: false, error: 'no_ai_key' };
+        // v0.10.85 — no AI key: build the index on this computer
+        const index = buildLocalIndex(kind, displayPages);
+        lastActionLabelRef.current = { label: `מפתח: ${index.title}`, key: `ai-index-${kind}-${Date.now()}`, coalesce: false };
+        setDesignSettings(prev => withAiIndex(prev, index, kind));
+        showToast(tf('{title} נבנה — {count} ערכים', { title: t(index.title), count: index.entries.length }), index.entries.length ? 'success' : 'warning');
+        return { ok: true, entries: index.entries.length };
       }
       setAiIndexProgress({ kind, done: 0, total: 1 });
       try {
@@ -2023,7 +2072,7 @@ export default function App() {
   const bookStyleInfo = useMemo(() => {
     const roles: ContentRole[] = [];
     const wordStyles: Partial<Record<ContentRole, string[]>> = {};
-    if (!isBookDesignOpen) return { roles, wordStyles };
+    if (!isBookDesignOpen && rightDrawerMode !== 'settings') return { roles, wordStyles };
     for (const u of contentUnits) {
       if (!roles.includes(u.role)) roles.push(u.role);
       const ws = u.styleName?.trim();
@@ -2033,7 +2082,7 @@ export default function App() {
       }
     }
     return { roles, wordStyles };
-  }, [isBookDesignOpen, contentUnits]);
+  }, [isBookDesignOpen, rightDrawerMode, contentUnits]);
 
   const handleImportUnits = useCallback(
     (units: ContentUnit[], title: string, links?: RavTextLink[], autoLayout?: AutoLayoutImportInfo, setup?: ChosenSetup) => {
@@ -4241,6 +4290,16 @@ export default function App() {
   );
 
   // Helper to toggle on-demand right drawer ('design' | 'ai')
+  // v0.10.85 (the user's document) — from the canvas the book settings open
+  // in the side panel beside the page (a list of topics one under another,
+  // each opening the same settings), so every change shows on the page.
+  const openBookSettingsDocked = (area: SettingsAreaId | null) => {
+    setIsBookDesignOpen(false);
+    setBookDesignArea(area);
+    setBookDesignOpenSeq(n => n + 1);
+    setRightDrawerMode('settings');
+  };
+
   const toggleRightDrawer = (mode: 'design' | 'ai', tab?: InspectorMainTab) => {
     // v0.10.83 (the user's document, C1/C4) — one way into the settings:
     // the book settings, arranged by paragraph styles. Only the title page
@@ -4248,9 +4307,7 @@ export default function App() {
     if (mode === 'design' && tab !== 'title_page' && tab !== 'rav_text') {
       const area: SettingsAreaId | null =
         tab === 'page_geometry' ? 'page' : tab === 'typography' ? 'text' : tab === 'paragraph' ? 'para' : tab === 'footnotes' ? 'notes' : null;
-      setRightDrawerMode(null);
-      setBookDesignArea(area);
-      setIsBookDesignOpen(true);
+      openBookSettingsDocked(area);
       return;
     }
     if (tab) {
@@ -4402,9 +4459,10 @@ export default function App() {
     const present = new Set<string>();
     for (const u of contentUnits) if (u.role) present.add(u.role);
     const all: SemanticStyleRole[] = ['main_title', 'subtitle', 'chapter', 'heading', 'subheading', 'siman', 'seif', 'main_source', 'regular_paragraph', 'introduction', 'verse', 'bold_special', 'primary_comment', 'secondary_comment', 'tertiary_comment', 'footnote', 'side_note', 'quote'];
-    const known = all.filter(r => r in designSettings.roleStyles || present.has(r));
+    // v0.10.85 (the user's document) — only the styles this document uses.
+    const known = all.filter(r => present.has(r));
     for (const r of present) if (!known.includes(r as SemanticStyleRole) && r in designSettings.roleStyles) known.push(r as SemanticStyleRole);
-    return [...known.filter(r => present.has(r)), ...known.filter(r => !present.has(r))];
+    return known;
   }, [contentUnits, designSettings.roleStyles]);
   // v0.10.83 (B3) — picking a paragraph style for the selected paragraph
   // gives it that style (its role), so the book is laid out again with it.
@@ -4420,7 +4478,7 @@ export default function App() {
     handleChangeUnitRole(selectedUnit.id, roleKey as ContentUnit['role']);
     showToast(t('סגנון הפסקה הוחלף — הספר מעומד מחדש'), 'success');
   };
-  const openStylesInBookSettings = () => { setBookDesignArea('text'); setIsBookDesignOpen(true); };
+  const openStylesInBookSettings = () => openBookSettingsDocked('text');
   const dockPanelBodies: Partial<Record<import('./engine/workspace-layout').PanelId, React.ReactNode>> = {
     paragraph_styles: (
       <div className="text-xs space-y-1">
@@ -4541,7 +4599,7 @@ export default function App() {
         onToggleNavigator={() => setIsNavigatorOpen(!isNavigatorOpen)}
         isInspectorOpen={rightDrawerMode === 'design'}
         onToggleInspector={() => toggleRightDrawer('design')}
-        onOpenBookSettings={() => { setBookDesignArea(null); setIsBookDesignOpen(true); }}
+        onOpenBookSettings={() => (rightDrawerMode === 'settings' ? setRightDrawerMode(null) : openBookSettingsDocked(null))}
         onToggleTypeTool={layoutType !== 'custom_layout' && !advancedUi ? () => handleFrameToolChange(activeTool === 'type' ? 'select' : 'type') : undefined}
         typeToolActive={activeTool === 'type'}
         isAiDrawerOpen={rightDrawerMode === 'ai'}
@@ -4806,7 +4864,9 @@ export default function App() {
             {/* v0.7.0 Part 2 (M3) — frame tools toolbar. */}
             {/* v0.10.47 — drawing frames is for custom layouts; simple mode
                 hides the row elsewhere (the text tool moves to the tool row). */}
-            {(layoutType === 'custom_layout' || advancedUi) && (
+            {/* v0.10.85 (the user's document) — the frame tools row is
+                gone in every situation, custom layouts included. */}
+            {false && (
             <FrameToolsToolbar
               activeTool={activeTool}
               onToolChange={handleFrameToolChange}
@@ -5031,6 +5091,9 @@ export default function App() {
               onCustomLayoutBoxesChange={handleCustomLayoutBoxesChange}
               onHeaderTitleChange={handleHeaderTitleChange}
               onRunningHeaderPartChange={handleRunningHeaderPartChange}
+              onHeaderOffsetDrag={handleHeaderOffsetDrag}
+              onEditCommentaryTitle={handleEditCommentaryTitle}
+              onMoveTextBox={handleMoveTextBox}
               onInlineFormatChange={(unitId, patch) => {
                 const character: {
                   fontSizePt?: number;
@@ -5072,7 +5135,7 @@ export default function App() {
                   const u = contentUnits.find(x => x.id === contextMenu.unitId);
                   if (u) void navigator.clipboard?.writeText(u.rawText).catch(() => undefined);
                 }}
-                onEditDesign={area => { setBookDesignArea((area || null) as SettingsAreaId | null); setIsBookDesignOpen(true); }}
+                onEditDesign={area => openBookSettingsDocked((area || null) as SettingsAreaId | null)}
                 onDeleteUnit={() => {
                   if (!contextMenu.unitId) return;
                   setContentUnits(prev => prev.filter(u => u.id !== contextMenu.unitId));
@@ -5176,6 +5239,30 @@ export default function App() {
                 onClose={() => setRightDrawerMode(null)}
                 onStartEditUnit={unitId => setEditingUnitId(unitId)}
                 onAutoCenterBlockGenuine={handleAutoCenterSelectedBlock}
+              />
+            </div>
+          )}
+
+          {rightDrawerMode === 'settings' && (
+            <div
+              style={{ width: `${Math.max(rightDockWidth, 460)}px` }}
+              className="h-full min-h-0 shrink-0 z-30 shadow-[var(--ui-floating-shadow)] overflow-hidden"
+            >
+              <BookSettingsBrowser
+                key={`docked-${bookDesignOpenSeq}`}
+                docked
+                designSettings={designSettings}
+                onApply={(next, summary) => handleUpdateDesignSettings(next, summary)}
+                fonts={[...new Set([...availableFonts.map(f => f.family), ...getFontLibraryFamilies()])]}
+                bookTitle={documentTitle}
+                bookTypeLabel={layoutDisplayLabel(designSettings, lang)}
+                onClose={() => { setRightDrawerMode(null); setBookDesignArea(null); }}
+                initialArea={bookDesignArea}
+                initialRole={selectedUnit?.role ?? null}
+                onEditTitlePage={() => { setBookDesignArea(null); setActiveWorkMode('edit'); setCurrentPageIndex(0); setInspectorMainTab('title_page'); setRightDrawerMode('design'); }}
+                usedRoles={bookStyleInfo.roles}
+                wordStylesByRole={bookStyleInfo.wordStyles}
+                bookLanguage={layoutType === 'yiddish_sefer' ? 'yi' : 'he'}
               />
             </div>
           )}

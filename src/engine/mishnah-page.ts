@@ -71,8 +71,21 @@ export const MISHNAH_FIT = {
   /** the L: the Mishnah column's share of the measure (Bartenura beside it) */
   lMishnahShare: 0.62,
   bandGapPt: 7,
+  /**
+   * v0.10.85 (the user's document) — the white between the Mishnah and the
+   * commentary beside it, and under it (it touched the Mishnah before), as
+   * a share of the Mishnah's type size.
+   */
+  lColumnGapToMain: 1.25,
+  lGapBelowToMain: 0.6,
 };
 
+/**
+ * v0.10.85 (the user's document: "pages are left with empty space — this is
+ * illegal") — a page less full than this takes the next mishnah with the
+ * start of its commentaries (the rest goes on overleaf). Was 0.75.
+ */
+const MISHNAH_UNDERFULL = 0.93;
 const NIKUD = /[\u0591-\u05C7]/g;
 const COMMENT_ROLES = new Set([
   'primary_comment', 'secondary_comment', 'tertiary_comment', 'dibbur_hamatchil',
@@ -359,7 +372,11 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
       const role = c.unit.role === 'dibbur_hamatchil' ? 'primary_comment' : c.unit.role;
       band = {
         key: c.fileKey,
-        title: fileTitle.get(c.fileKey) ?? (role === 'footnote' ? 'הערות' : 'מפרשים'),
+        title: (() => {
+          const imported = fileTitle.get(c.fileKey) ?? (role === 'footnote' ? 'הערות' : 'מפרשים');
+          const own = designSettings?.pageElements?.commentaryTitles;
+          return own?.[c.fileKey]?.trim() || own?.[imported]?.trim() || imported;
+        })(),
         byline: fileByline.get(c.fileKey),
         wide: false,
         role,
@@ -413,8 +430,17 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
     engine(size, family)
       .typesetShapedWords(words, width, role, unitId, leadPt, true)
       .map(l => ({ ...l, unitBoundaryAfter: false, fontSizePt: size, fontFamily: family, role }));
-  const textLine = (text: string, size: number, family: string, width: number, id: string): TypesetLine | undefined =>
-    setLines(shapeText(id, text, size, family), width, size, family, 'heading', id, lh(size))[0];
+  // v0.10.85 — a title or author line is never cut: when it does not fit
+  // its measure on one line, it is set a little smaller until it does
+  const textLine = (text: string, size: number, family: string, width: number, id: string): TypesetLine | undefined => {
+    let sz = size;
+    for (let i = 0; i < 8; i++) {
+      const ls = setLines(shapeText(id, text, sz, family), width, sz, family, 'heading', id, lh(sz));
+      if (ls.length <= 1 || i === 7) return ls[0];
+      sz = r1(sz * 0.93);
+    }
+    return undefined;
+  };
 
   const gap = MISHNAH_FIT.columnGapPt;
   const halfW = (contentW - gap) / 2;
@@ -425,7 +451,9 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
   // under it, as the user asked ("bartenura like an L shape around the
   // mishna, then the rest under that")
   const lMishnahW = Math.round(contentW * MISHNAH_FIT.lMishnahShare);
-  const lSideW = contentW - lMishnahW - gap;
+  const lGap = Math.max(gap, r1(mainSize * MISHNAH_FIT.lColumnGapToMain));
+  const lGapBelow = r1(mainSize * MISHNAH_FIT.lGapBelowToMain);
+  const lSideW = contentW - lMishnahW - lGap;
   const lOn = designSettings?.pageElements?.mishnahLShape !== false && lSideW >= 90;
   const wideBand = bands.find(b => b.wide);
 
@@ -584,7 +612,10 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
         // v0.10.77 — the side column runs down to the Mishnah's foot (one
         // part line more rather than one short), so the lines under the
         // Mishnah go on at the next row with no wider gap where they widen
-        const rows = Math.ceil((m.h - bandHead(wideBand) + MISHNAH_FIT.bandGapPt) / widePitch - 0.25);
+        // v0.10.85 — the side column starts on the Mishnah's first line (its
+        // title above both), and runs a little past the Mishnah's foot, so
+        // the full-measure lines keep clear of the Mishnah
+        const rows = Math.ceil((m.h + lGapBelow) / widePitch - 0.25);
         const narrow = bandLinesOf(wideBand, wideWords, lSideW, wideKey);
         // only when Bartenura fills the column beside the Mishnah (and the
         // words come back one for one — then the rest can be set under it)
@@ -600,9 +631,10 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
         main = fromL.main;
         sideLines = fromL.side;
         underLines = fromL.under;
-        const sideH = bandHead(wideBand) - MISHNAH_FIT.bandGapPt + sideLines.length * widePitch;
-        height = topHeadH + Math.max(main.h, sideH) + underLines.length * widePitch;
-        minHeight = topHeadH + Math.max(main.h, sideH) + Math.min(3, underLines.length) * widePitch;
+        const sideH = sideLines.length * widePitch;
+        const lead = Math.max(topHeadH, bandHead(wideBand) - MISHNAH_FIT.bandGapPt);
+        height = lead + Math.max(main.h, sideH) + underLines.length * widePitch;
+        minHeight = lead + Math.max(main.h, sideH) + Math.min(3, underLines.length) * widePitch;
       } else {
         underLines = fullLines;
         height = topHeadH + main.h + bandHead(wideBand) + fullLines.length * widePitch;
@@ -643,7 +675,7 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
         const next = measure(cursor, to + 1);
         // the whole run fits, or the page is still under three quarters
         // full and the next mishnah with the start of its comments fits
-        const fits = next.height <= contentH || (best.height < contentH * 0.75 && next.minHeight <= contentH);
+        const fits = next.height <= contentH || (best.height < contentH * MISHNAH_UNDERFULL && next.minHeight <= contentH);
         if (!fits) break;
         best = next;
         to++;
@@ -674,10 +706,11 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
       if (!l) return;
       into.push({ ...place(l, x, y, size, lh(size)), alignment: 'center', paragraphAlignment: 'center', isJustified: false, extraSpacePerWord: 0, fontWeight: weight, role, ...(unitId ? { unitId, words: l.words.map(w => ({ ...w, unitId, role })) } : {}) });
     };
-    const heads = (k: number, x: [number, number], y: number): number => {
+    const heads = (k: number, x: [number, number], y: number, perekX: [number, number] = x): number => {
       for (const h of before.get(k) ?? []) {
         const size = h.kind === 'masechet' ? masechetSize : perekSize;
-        centered(sourceLines, textLine(h.text, size, mainFont, x[1] - x[0], `mishnah-head-${h.unitId}`), x, y, size, 800, h.kind === 'perek' ? 'chapter' : 'heading', h.unitId);
+        const hx = h.kind === 'perek' ? perekX : x;
+        centered(sourceLines, textLine(h.text, size, mainFont, hx[1] - hx[0], `mishnah-head-${h.unitId}`), hx, y, size, 800, h.kind === 'perek' ? 'chapter' : 'heading', h.unitId);
         y += lh(size) + (h.kind === 'masechet' ? 4 : 2);
       }
       return before.has(k) ? y + 3 : y;
@@ -695,7 +728,17 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
     // the head names the perek of the page's first mishnah; a page that
     // carries commentary only, the perek of the mishnah it goes on with
     runningPerek = to > cursor ? mishnahPerek[cursor] : mishnahPerek[Math.max(0, cursor - 1)];
-    if (best.topHeadH > 0) y = heads(cursor, full, y);
+    // v0.10.85 (the user's document) — in the L the perek title stands over
+    // the Mishnah column and the commentary's title over its column, on one
+    // row, so the Mishnah and the commentary start on the same line
+    const pageTop = y;
+    if (best.topHeadH > 0) y = heads(cursor, full, y, best.L ? mainX : full);
+    let lTitleTop = y;
+    if (best.L && wideBand) {
+      const T = bandHead(wideBand) - MISHNAH_FIT.bandGapPt;
+      y = pageTop + Math.max(best.topHeadH, T);
+      lTitleTop = y - T;
+    }
     const blockTop = y;
     for (const [k0, k1] of runsOf(cursor, to)) {
       if (mainCarry.length) {
@@ -736,7 +779,10 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
       let under = best.underLines;
       if (best.L) {
         const sideX: [number, number] = [0, lSideW];
-        let ys = titleAndByline(sideX, blockTop);
+        titleAndByline(sideX, lTitleTop);
+        // the first commentary line on the Mishnah's first baseline
+        const baseOf = (size: number, pt: number) => Math.max(0, (pt - size * 1.25) / 2) + size * 0.8;
+        let ys = blockTop + Math.max(0, baseOf(mainSize, best.mainPitch) - baseOf(b.sizePt, pitch));
         for (const l of best.sideLines) {
           rashiLines.push(place(l, sideX, ys, b.sizePt, pitch));
           ys += pitch;
@@ -744,7 +790,7 @@ export function paginateMishnah(input: MishnahPageInput): BookTypesetDocument {
         used = wordsIn(best.sideLines);
         // the side column's next row; only if the Mishnah still runs lower
         // does the full measure wait for it, by whole rows
-        while (ys < y - 0.25 * pitch) ys += pitch;
+        while (ys < y + lGapBelow - 0.25 * pitch) ys += pitch;
         y = ys;
       } else if (y + bandHead(b) + pitch <= contentH + 0.5) {
         y = titleAndByline(full, y + MISHNAH_FIT.bandGapPt);

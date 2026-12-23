@@ -19,8 +19,8 @@
  * - When no worker can start, the promise rejects and the caller lays the
  *   book out on the main thread as before.
  */
-import type { BookTypesetDocument } from '../types/typesetter';
-import { splitTalmudIntoAmudim, type PaginationInput } from './pagination-engine';
+import type { BookTypesetDocument, PageTypesetResult } from '../types/typesetter';
+import { amudPagesUnderFull, splitTalmudIntoAmudim, type PaginationInput } from './pagination-engine';
 import { isTalmudFolio } from './sefer-type';
 import { KETER_EMBEDDED_FONTS, PdfNativeTextEngine } from './pdf-native-text-engine';
 import { registeredFontBinaries, registeredFontCount } from './font-library';
@@ -123,11 +123,19 @@ type WorkerTiming = Omit<LayoutTiming, 'totalMs' | 'workers'>;
 function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, onFraction?: (fraction: number) => void): Promise<{ doc: BookTypesetDocument; timing?: WorkerTiming }> {
   const flow = !msg.amudSubset;
   return new Promise((resolve, reject) => {
+    // v0.10.85 — a big book arrives in slices of pages before 'done'
+    const sliced: Array<PageTypesetResult | undefined> = [];
+    let gotSlices = false;
     const onMsg = (e: MessageEvent) => {
       const m = e.data;
       if (m?.id !== id || m?.chunk !== msg.chunk) return;
       if (m.type === 'progress') {
         onFraction?.(m.fraction as number);
+        return;
+      }
+      if (m.type === 'pages') {
+        gotSlices = true;
+        (m.pages as PageTypesetResult[]).forEach((p, k) => (sliced[(m.start as number) + k] = p));
         return;
       }
       pw.w.removeEventListener('message', onMsg);
@@ -137,6 +145,7 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, o
         return;
       }
       let doc = m.doc as BookTypesetDocument;
+      if (gotSlices) doc = { ...doc, pages: doc.pages.map((p, i) => sliced[i] ?? p) };
       const reused = (m.reused ?? []) as number[];
       if (reused.length) {
         // v0.10.66 — pages the worker left out are the same as last time
@@ -233,7 +242,16 @@ export async function layoutInBackground(
   };
   await Promise.all(workers.map((_, wi) => runWorker(wi)));
   if (id !== nextId) throw new Error('superseded');
-  const doc = joinShares(done as BookTypesetDocument[]);
+  let doc = joinShares(done as BookTypesetDocument[]);
+  // v0.10.85 (the user's document) — amudim that leave pages half empty:
+  // the whole book flows page after page instead
+  if (input.designSettings?.ravText?.amudPerPage !== true && amudPagesUnderFull(doc.pages)) {
+    const r = await runOnWorker(workers[0], { type: 'layout', id, chunk: 0, forceFlow: true }, id, f => {
+      if (id === nextId) onFraction?.(f);
+    });
+    if (id !== nextId) throw new Error('superseded');
+    doc = r.doc;
+  }
   const ms = Math.round(performance.now() - t0);
   return { doc, ms, timing: { totalMs: ms, ...agg, pagesSent: doc.pages.length, pagesKept: 0, workers: size } };
 }

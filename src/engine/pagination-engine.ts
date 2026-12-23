@@ -316,6 +316,45 @@ export function bodyIndexOfAmud(key: string, startDaf = 2, startAmud: 'a' | 'b' 
   return idx >= 0 ? idx : null;
 }
 
+/**
+ * v0.10.85 — one amud per page leaves a page (not the book's last) less
+ * than 80% full: the book should flow instead (no half-empty pages).
+ */
+export function amudPagesUnderFull(pages: PageTypesetResult[], minFill = 0.8): boolean {
+  return pages.slice(0, -1).some(pg => {
+    const g = pg.geometry;
+    const h = g ? g.pageHeight - g.marginTop - g.marginBottom : 0;
+    if (h <= 0) return false;
+    let bottom = 0;
+    for (const k of ['sourceLines', 'rashiLines', 'tosafotLines', 'tertiaryLines', 'marginLines'] as const) {
+      for (const l of pg[k] ?? []) bottom = Math.max(bottom, l.yBottom ?? l.yBaseline + (l.descent ?? 0));
+    }
+    return bottom / h < minFill;
+  });
+}
+
+/** v0.10.85 — paragraphs of punctuation only ("׃", ":", "⁝") join the paragraph before them (same role). */
+export function mergePunctuationOnlyUnits(units: ContentUnit[]): ContentUnit[] {
+  const PUNCT_ONLY = /^[\s:;,.׃\u05C3\u05C0⁝·*]+$/;
+  if (!units.some(u => u.rawText && PUNCT_ONLY.test(u.rawText))) return units;
+  const out: ContentUnit[] = [];
+  const lastByRole = new Map<string, number>();
+  for (const u of units) {
+    if (u.rawText && PUNCT_ONLY.test(u.rawText)) {
+      const at = lastByRole.get(u.role);
+      if (at !== undefined) {
+        const prev = out[at];
+        const mark = u.rawText.replace(/\s+/g, '');
+        out[at] = { ...prev, rawText: prev.rawText.replace(/\s+$/, '') + mark, textRuns: prev.textRuns?.length ? [...prev.textRuns.slice(0, -1), { ...prev.textRuns[prev.textRuns.length - 1], text: prev.textRuns[prev.textRuns.length - 1].text.replace(/\s+$/, '') + mark }] : prev.textRuns };
+        continue;
+      }
+    }
+    lastByRole.set(u.role, out.length);
+    out.push(u);
+  }
+  return out;
+}
+
 export class PaginationEngine {
   /**
    * v0.8.0 Part C (§1): roles that flow in the rav-text SOURCE stream.
@@ -389,7 +428,11 @@ export class PaginationEngine {
       // v0.10.49 — the book's footnote mark style (off unless set)
       // v0.10.64 — heading ornaments: room made by the heading's spacing
       const ornamentRoom = withOrnamentRoom(input.designSettings);
-      const layoutInput = ornamentRoom === input.designSettings ? input : { ...input, designSettings: ornamentRoom };
+      // v0.10.85 (the user's document: a lone ":" / "⁝" under a column) — a
+      // paragraph that is punctuation only joins the paragraph before it
+      const units0 = mergePunctuationOnlyUnits(input.units);
+      const input1 = units0 === input.units ? input : { ...input, units: units0 };
+      const layoutInput = ornamentRoom === input.designSettings ? input1 : { ...input1, designSettings: ornamentRoom };
       const doc = applyNoteNumbering(
         // v0.10.54 — a column's short last line on a page, when its text
         // goes on over the page, is spread to the full width
@@ -753,11 +796,22 @@ export class PaginationEngine {
             // one that still does not fit keeps the book's size and
             // continues on the next page.
             let part = layAmud(1);
-            for (const f of [0.97, 0.94, 0.91]) {
+            for (const f of [0.97, 0.94, 0.91, 0.88, 0.85]) {
               if (part.pages.length <= 1) break;
               const tighter = layAmud(f);
               if (tighter.pages.length < part.pages.length) part = tighter;
               if (tighter.pages.length <= 1) break;
+            }
+            // v0.10.85 (the user's document: "rav-text pages must not end
+            // half empty") — an amud that leaves its page short is set a
+            // little larger (at most 15%) until it fills the page
+            if (part.pages.length === 1 && amudPagesUnderFull([...part.pages, part.pages[0]], 0.92)) {
+              for (const f of [1.04, 1.08, 1.12, 1.15]) {
+                const larger = layAmud(f);
+                if (larger.pages.length !== 1) break;
+                part = larger;
+                if (!amudPagesUnderFull([...larger.pages, larger.pages[0]], 0.92)) break;
+              }
             }
 
             part.pages.forEach((pg, k) => {
@@ -768,7 +822,24 @@ export class PaginationEngine {
             pages.push(...part.pages);
             if (!first) first = part;
           });
-          doc = first ? { ...(first as BookTypesetDocument), pages, totalPages: pages.length } : this.paginateRavText(title, layoutType, [], geometry, contentWidth, contentHeight, effectiveSourceFontSize, effectiveCommentaryFontSize, kneeSettings, enableOrnaments, [], [], [], rulesConfig, designSettings);
+          // v0.10.85 (the user's document) — an amud that leaves its page
+          // (or its overflow page) far from full makes the book flow as one
+          // stream instead: no page ends half empty. The Vilna replica
+          // (ravText.amudPerPage = true) keeps one amud per page.
+          const amudMode = designSettings?.ravText?.amudPerPage;
+          const underFull = !subset && amudMode !== true && amudPagesUnderFull(pages);
+          if (first && (!underFull && amudMode !== false)) {
+            doc = { ...(first as BookTypesetDocument), pages, totalPages: pages.length };
+            break;
+          }
+          if (!first) {
+            doc = this.paginateRavText(title, layoutType, [], geometry, contentWidth, contentHeight, effectiveSourceFontSize, effectiveCommentaryFontSize, kneeSettings, enableOrnaments, [], [], [], rulesConfig, designSettings);
+            break;
+          }
+          // flow: the amud headings are not text (they named the pages)
+          const inAmud = new Set(amudim.flatMap(g => g.units.map(x => x.id)));
+          const headingIds = new Set(units.filter(u => !inAmud.has(u.id)).map(u => u.id));
+          doc = this.paginateRavText(title, layoutType, units.filter(u => !headingIds.has(u.id)), geometry, contentWidth, contentHeight, effectiveSourceFontSize, effectiveCommentaryFontSize, kneeSettings, enableOrnaments, effectiveRavLinks, userSuppliedOrnaments, userOrnamentRules, rulesConfig, designSettings);
           break;
         }
         doc = this.paginateRavText(
@@ -883,9 +954,14 @@ export class PaginationEngine {
         ...(pg.column2Lines ?? []),
         ...(pg.sideNoteLines ?? []),
         ...(pg.tertiaryLines ?? []),
+        // v0.10.85 — the Shulchan Aruch page sets its commentaries in the
+        // margin stream (34,000 units of a whole Orach Chaim were reported
+        // lost, and the report was carried to the window with the book)
+        ...(pg.marginLines ?? []),
       ];
       const placedUnitIds = new Set<string>();
       for (const pg of doc.pages) {
+        for (const id of (pg as { absorbedUnitIds?: string[] }).absorbedUnitIds ?? []) placedUnitIds.add(id);
         for (const l of allPageLines(pg)) {
           if (l.unitId) placedUnitIds.add(l.unitId);
           for (const w of l.words ?? []) {
@@ -3909,10 +3985,23 @@ export class PaginationEngine {
     // paginateSingleColumn.) A unit never straddles a segment boundary,
     // because segments split exactly at unit starts.
     const forceBreakIds = TypesettingRulesEngine.forcePageBreakUnitIds(rulesConfig);
+    // v0.10.85 (the user's document) — a style set to start on a new page
+    // (e.g. every chapter) breaks the page here too, not only in one column.
+    const styleBreakCache = new Map<string, boolean>();
+    const startsNewPageByStyle = (ln: TypesetLine): boolean => {
+      if (!designSettings) return false;
+      const key = `${ln.role}|${ln.unitId}`;
+      let v = styleBreakCache.get(key);
+      if (v === undefined) {
+        v = DesignSettingsEngine.resolveStyle(designSettings, { role: ln.role, unitId: ln.unitId }).paragraph.startOnNewPage === true;
+        styleBreakCache.set(key, v);
+      }
+      return v;
+    };
     const segmentStarts: number[] = [0];
     for (let i = 1; i < allLines.length; i++) {
       const ln = allLines[i];
-      if (ln.unitId && forceBreakIds.has(ln.unitId) && allLines[i - 1].unitId !== ln.unitId) {
+      if (ln.unitId && allLines[i - 1].unitId !== ln.unitId && (forceBreakIds.has(ln.unitId) || startsNewPageByStyle(ln))) {
         segmentStarts.push(i);
       }
     }

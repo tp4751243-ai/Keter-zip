@@ -55,7 +55,7 @@ import { TypesetterEngine } from './typesetter-core';
 import { detectCommentator } from './auto-layout';
 import { hebrewNumeralBare, parseHebrewNumeral } from './hebrew-numerals';
 import { requiredPitch } from './ink-clearance';
-import { centerShortLastLine, evenLineCount } from './column-balance';
+import { centerShortLastLine, evenLineCount, wordsOfLines } from './column-balance';
 import { fillByRebalancing } from './line-fill';
 import { reportLayoutProgress } from './layout-progress';
 
@@ -425,9 +425,11 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       const ft = unit.importFileIndex !== undefined ? fileTitle.get(unit.importFileIndex) : undefined;
       const title = ft ?? author?.nameHe ?? (unit.role === 'footnote' ? 'הערות' : unit.role === 'side_note' ? 'מקורות' : 'מפרשים');
       const kind = unit.role === 'side_note' && !ft && !author ? 'margin' : halachaBandKind(title, unit.role);
+      // v0.10.85 — the user's own name for this commentary (renamed on the page)
+      const own = designSettings?.pageElements?.commentaryTitles;
       band = {
         key,
-        title,
+        title: own?.[key]?.trim() || own?.[title]?.trim() || title,
         kind,
         firstSeen: order,
         fontFamily: kind === 'major' ? rashiFont : otherFont,
@@ -859,7 +861,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
         if (!sp) return;
         const tx = sp.narrow.length ? sideX(i) : belowX(sp, i);
         let ys = top;
-        centered(textLine(sp.band.title, titleOf(sp.band), mainFont, tx[1] - tx[0], `side-title-${sp.band.key}`), tx, ys, titleOf(sp.band));
+        centered(textLine(sp.band.title, titleOf(sp.band), mainFont, tx[1] - tx[0], `band-title-${sp.band.key}`), tx, ys, titleOf(sp.band));
         ys += sp.th;
         let used = 0;
         for (const l of sp.narrow) {
@@ -983,6 +985,29 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     return l;
   };
 
+  /** v0.10.85 — a pair whose longer commentary runs on under the shorter one, across the full width. */
+  interface PairKnee {
+    longKey: string;
+    shortKey: string;
+    /** rows side by side (the shorter one's line count) */
+    sideRows: number;
+    /** the longer one's lines after the side rows, set at the full width */
+    full: TypesetLine[];
+  }
+  const pairKneeOf = (a: Band, b: Band, bandLines: Map<string, TypesetLine[]>, bandPitch: Map<string, number>): PairKnee | null => {
+    const la = bandLines.get(a.key)!;
+    const lb = bandLines.get(b.key)!;
+    if (Math.abs(la.length - lb.length) < 2) return null;
+    const [L, S] = la.length > lb.length ? [a, b] : [b, a];
+    const longLines = bandLines.get(L.key)!;
+    const sideRows = bandLines.get(S.key)!.length;
+    if (sideRows < 1) return null;
+    const rest = longLines.slice(sideRows);
+    const full = setLines(wordsOfLines(rest), contentW, L.sizePt, L.fontFamily, rest[0].role, rest[0].unitId ?? L.key);
+    void bandPitch;
+    return { longKey: L.key, shortKey: S.key, sideRows, full };
+  };
+
   interface Measured {
     mainLines: TypesetLine[];
     mainPitch: number;
@@ -992,6 +1017,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     bandLines: Map<string, TypesetLine[]>;
     bandPitch: Map<string, number>;
     height: number;
+    pairKnees: Map<string, PairKnee>;
   }
   const carry = new Map<string, TypesetLine[]>();
   const simanBlockH = (k: number) => {
@@ -1028,6 +1054,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     // pushes the page): count only what fits beside the main text.
     const bandLines = new Map<string, TypesetLine[]>();
     const bandPitch = new Map<string, number>();
+    const pairKnees = new Map<string, PairKnee>();
     const linesOf = (b: Band, width: number, split = false) => {
       const us: ContentUnit[] = [];
       for (let k = from; k < to; k++) us.push(...(b.bySeif.get(k) ?? []));
@@ -1055,7 +1082,13 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       } else {
         const ha = bandLines.get(a.key)!.length * bandPitch.get(a.key)!;
         const hb = bandLines.get(b.key)!.length * bandPitch.get(b.key)!;
-        height += SA_FIT.bandGapPt + Math.max(lh(titleSize(a)), lh(titleSize(b))) + Math.max(ha, hb);
+        // v0.10.85 (the user's document: "Taz and Magen Avraham must end
+        // together; when one is longer, make a knee") — the longer one runs
+        // on under the shorter one across the full width.
+        const knee = pairKneeOf(a, b, bandLines, bandPitch);
+        if (knee) pairKnees.set(a.key, knee);
+        const kneeH = knee ? knee.sideRows * Math.max(bandPitch.get(a.key)!, bandPitch.get(b.key)!) + knee.full.length * bandPitch.get(knee.longKey)! : Math.max(ha, hb);
+        height += SA_FIT.bandGapPt + Math.max(lh(titleSize(a)), lh(titleSize(b))) + kneeH;
       }
     }
     for (const b of [...majorBands, ...footerBands]) {
@@ -1063,7 +1096,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       if (!ls.length) continue;
       height += SA_FIT.bandGapPt + lh(titleSize(b)) + Math.ceil(ls.length / 2) * bandPitch.get(b.key)!;
     }
-    return { mainLines: all, mainPitch, titles, marginLines, marginPitch, bandLines, bandPitch, height };
+    return { mainLines: all, mainPitch, titles, marginLines, marginPitch, bandLines, bandPitch, height, pairKnees };
   };
 
   // ── paginate ──────────────────────────────────────────────────────
@@ -1203,6 +1236,38 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       centered(textLine(b.title, titleSize(b), b.fontFamily, halfW, `band-title-${b.key}`), [0, halfW], y, titleSize(b));
       y += tl;
       let yEnd = y;
+      const knee = best.pairKnees.get(a.key);
+      if (knee) {
+        // side by side for the shorter one's rows, then the longer one
+        // across the full width under both (a knee): they end together
+        const rowPitch = Math.max(pa, pb);
+        const fitRows = Math.max(0, Math.floor((contentH - y) / rowPitch));
+        const sideRows = Math.min(fitRows, knee.sideRows);
+        for (const [band, x] of [[a, [contentW - halfW, contentW]], [b, [0, halfW]]] as Array<[Band, [number, number]]>) {
+          const lines = best.bandLines.get(band.key)!;
+          lines.slice(0, sideRows).forEach((l, j) => extra.push(place(l, x, y + j * rowPitch, band.sizePt, rowPitch)));
+          if (band.key === knee.shortKey && sideRows < lines.length) carry.set(band.key, lines.slice(sideRows));
+        }
+        let yy = y + sideRows * rowPitch;
+        const longBand = knee.longKey === a.key ? a : b;
+        const longLines = best.bandLines.get(knee.longKey)!;
+        if (sideRows < knee.sideRows) {
+          // the page ended beside the shorter one: the rest of the longer one carries on at its column width
+          if (sideRows < longLines.length) carry.set(knee.longKey, longLines.slice(sideRows));
+        } else {
+          const pitchL = best.bandPitch.get(knee.longKey)!;
+          const fitFull = Math.max(0, Math.floor((contentH - yy) / pitchL));
+          const takeFull = Math.min(fitFull, knee.full.length);
+          knee.full.slice(0, takeFull).forEach((l, j) => extra.push(place(l, [0, contentW], yy + j * pitchL, longBand.sizePt, pitchL)));
+          yy += takeFull * pitchL;
+          if (takeFull < knee.full.length) {
+            const rest = knee.full.slice(takeFull);
+            carry.set(knee.longKey, setLines(wordsOfLines(rest), halfW, longBand.sizePt, longBand.fontFamily, rest[0].role, rest[0].unitId ?? knee.longKey));
+          }
+        }
+        y = yy;
+        continue;
+      }
       for (const [band, x, pitch] of [[a, [contentW - halfW, contentW], pa], [b, [0, halfW], pb]] as Array<[Band, [number, number], number]>) {
         const lines = best.bandLines.get(band.key)!;
         const fit = Math.max(0, Math.floor((contentH - y) / pitch));

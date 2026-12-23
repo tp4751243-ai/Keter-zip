@@ -41,7 +41,7 @@ import { setLayoutProgressSink } from './layout-progress';
 type InMessage =
   | { type: 'fonts'; fonts: Array<{ family: string; weight?: string; data: ArrayBuffer }> }
   | { type: 'input'; id: number; input: PaginationInput }
-  | { type: 'layout'; id: number; chunk?: number; amudSubset?: string[]; input?: PaginationInput; baseOk?: boolean };
+  | { type: 'layout'; id: number; chunk?: number; amudSubset?: string[]; input?: PaginationInput; baseOk?: boolean; forceFlow?: boolean };
 
 // v0.10.66 — the last flowing layout this worker sent (page signatures)
 let lastFlow: { settingsKey: string; sigs: string[] } | null = null;
@@ -68,7 +68,9 @@ function shareGlyphArrays(doc: BookTypesetDocument): void {
       for (const l of ls) {
         for (const w of l.words) {
           if (!w.glyphs || w.glyphs.length === 0) continue;
-          const key = JSON.stringify(w.glyphs);
+          // v0.10.85 — a cheap key (the shaping inputs), not the whole glyph
+          // array as JSON (9 s on a whole Orach Chaim)
+          const key = `${l.fontFamily ?? ''}|${w.fontSizePt ?? l.fontSizePt ?? ''}|${w.fontWeight ?? (w.isBold ? 7 : 4)}|${w.glyphs.length}|${w.text}`;
           const prev = seen.get(key);
           if (prev) (w as { glyphs: unknown }).glyphs = prev;
           else seen.set(key, w.glyphs);
@@ -105,8 +107,12 @@ scope.onmessage = async (e: MessageEvent<InMessage>) => {
   if (msg.type === 'layout') {
     const t0 = performance.now();
     try {
-      const base = msg.input ?? (currentInput && currentInput.id === msg.id ? currentInput.input : null);
-      if (!base) throw new Error('layout worker: no book for this request');
+      const base0 = msg.input ?? (currentInput && currentInput.id === msg.id ? currentInput.input : null);
+      if (!base0) throw new Error('layout worker: no book for this request');
+      // v0.10.85 — a Talmud book whose amudim leave pages half empty flows
+      const base = msg.forceFlow && base0.designSettings
+        ? { ...base0, designSettings: { ...base0.designSettings, ravText: { ...(base0.designSettings.ravText ?? {}), amudPerPage: false } } as PaginationInput['designSettings'] }
+        : base0;
       paragraphLineCacheStats(true);
       // v0.10.81 — a long book tells the window how far it has got
       setLayoutProgressSink(fraction => scope.postMessage({ type: 'progress', id: msg.id, chunk: msg.chunk, fraction }));
@@ -139,6 +145,17 @@ scope.onmessage = async (e: MessageEvent<InMessage>) => {
         lastFlow = { settingsKey, sigs };
       }
       shareGlyphArrays(out);
+      // v0.10.85 (the user's document: "the program froze and closed") — a
+      // big book is sent in slices of pages: the window takes each slice in
+      // its own short task (one message of a whole 500-page book kept the
+      // window busy for seconds, long enough to look frozen)
+      const SLICE = 24;
+      if (out.pages.length > SLICE * 2) {
+        for (let start = 0; start < out.pages.length; start += SLICE) {
+          scope.postMessage({ type: 'pages', id: msg.id, chunk: msg.chunk, start, pages: out.pages.slice(start, start + SLICE) });
+        }
+        out = { ...out, pages: new Array(out.pages.length).fill(null) as typeof out.pages };
+      }
       scope.postMessage({
         type: 'done', id: msg.id, chunk: msg.chunk, doc: out, reused, ms: Math.round(performance.now() - t0),
         timing: { layoutMs, paragraphsReused: para.hits, paragraphsLaidOut: para.misses, pagesSent: doc.pages.length - reused.length, pagesKept: reused.length },

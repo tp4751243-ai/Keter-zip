@@ -164,7 +164,9 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     if (isHead) inFrontMatter = isFront || (inFrontMatter && u.role !== 'heading' && u.role !== 'chapter');
     // (the reprinted שער goes on with the title block above it; the
     // הסכמות and the הקדמה, and the book after them, start new pages)
-    const breakHere = isHead && ((isFront && plain(u.rawText) !== 'שער') || (wasFront && !inFrontMatter)) && items.length > 0;
+    // v0.10.85 (the user's document) — or the paragraph's style starts on a new page (e.g. every chapter)
+    const styleBreak = !!input.designSettings && DesignSettingsEngine.resolveStyle(input.designSettings, { role: u.role, unitId: u.id }).paragraph.startOnNewPage === true;
+    const breakHere = ((isHead && ((isFront && plain(u.rawText) !== 'שער') || (wasFront && !inFrontMatter))) || styleBreak) && items.length > 0;
     // The הקדמה and the הסכמות are set in ONE full-width column on pages of
     // their own, under a large centred title (the user's Kedushat Levi
     // prints), even in a two-column sefer.

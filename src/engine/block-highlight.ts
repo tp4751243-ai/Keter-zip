@@ -41,6 +41,13 @@ export interface BlockRectPx {
  * PageCanvas's `renderLine` geometry exactly (same right-offset rules per
  * layout/role, same first-line + right/left indents, same top/height).
  */
+/** v0.10.85 — the line's distance from the content area's right edge, in points (no indents). */
+export function lineRightOffsetPt(line: TypesetLine, geometry: PageGeometry, knee: DynamicKneeContour, layoutType: BookLayoutType): number {
+  const r = lineBlockRectPx(line, geometry, knee, layoutType, 1);
+  const firstIndentPt = line.firstLineIndentPt ?? line.firstLineIndent ?? 0;
+  return r.rightPx - ((line.rightIndentPt ?? 0) + firstIndentPt);
+}
+
 export function lineBlockRectPx(
   line: TypesetLine,
   geometry: PageGeometry,

@@ -5,6 +5,7 @@ import { DocxImporter, flagUncertainMatches, describeConfidence, type DocxImport
 import { classifyForImport, type AutoLayoutImportInfo } from '../engine/auto-layout';
 import { linkByDafHeadings, linkChumashCommentaries, looksLikeChumash } from '../engine/chumash-linker';
 import { isShulchanAruchBook } from '../engine/shulchan-aruch';
+import { searchOnlineLibrary, fetchOnlineBookAsDocx, type OnlineBookHit, type OnlineLibrary } from '../engine/online-library';
 import { analyzeImportedDocx, formatPreviewCounts, type DocxPreviewStats } from '../engine/docx-semantics';
 // v0.9.8 Phase 3 — CommentaryLinkerEngine: the new fuzzy dibbur linker
 // runs over the old linker's output and the merge keeps the
@@ -255,6 +256,40 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
   const idCounterRef = useRef(0);
   const parsedCacheRef = useRef(new Map<string, DocxImportResult>());
   const [extraSlots, setExtraSlots] = useState<WizardSlot[]>([]);
+  // v0.10.85 (the user's document, item 29) — books from Sefaria / Otzaria
+  const [libSource, setLibSource] = useState<OnlineLibrary>('otzaria');
+  const [libQuery, setLibQuery] = useState('');
+  const [libHits, setLibHits] = useState<OnlineBookHit[] | null>(null);
+  const [libBusy, setLibBusy] = useState<string | null>(null);
+  const [libError, setLibError] = useState<string | null>(null);
+  const runLibrarySearch = async () => {
+    if (!libQuery.trim()) return;
+    setLibBusy('search');
+    setLibError(null);
+    try {
+      setLibHits(await searchOnlineLibrary(libSource, libQuery));
+    } catch (e) {
+      setLibError(`${t('החיפוש נכשל')}: ${String((e as Error)?.message ?? e)}`);
+      setLibHits(null);
+    } finally {
+      setLibBusy(null);
+    }
+  };
+  const addLibraryBook = async (hit: OnlineBookHit) => {
+    setLibBusy(hit.id);
+    setLibError(null);
+    try {
+      const file = await fetchOnlineBookAsDocx(hit);
+      // in the slot wizard the book goes into the first empty slot
+      const free = slots.find(sl => !filesList.some(e => e.slotKey === sl.key));
+      if (slots.length > 0) handleFilesAdded([file], free?.key ?? slots[slots.length - 1].key);
+      else handleFilesAdded([file]);
+    } catch (e) {
+      setLibError(`${t('הורדת הספר נכשלה')}: ${String((e as Error)?.message ?? e)}`);
+    } finally {
+      setLibBusy(null);
+    }
+  };
   const [filePreviews, setFilePreviews] = useState<Record<string, DocxPreviewStats>>({});
   // v0.9.9 — the slot matrix is the override when given, else the
   // archetype's own slots (unchanged behaviour for the modal hub).
@@ -951,6 +986,73 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
         </span>
       </label>
       )}
+
+      {/* v0.10.85 — pull a book from Sefaria or Otzaria (becomes a file in the list) */}
+      <details data-testid={`${testIdPrefix}-online-library`} className={`rounded-xl border border-[var(--ui-border,#d6d0c4)] p-3 ${tone.text}`}>
+        <summary className="cursor-pointer select-none text-sm font-semibold">{t('ייבוא ספר מספריא או מאוצריא')}</summary>
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {(['otzaria', 'sefaria'] as OnlineLibrary[]).map(src => (
+              <label key={src} className="flex cursor-pointer items-center gap-1">
+                <input
+                  type="radio"
+                  name={`${testIdPrefix}-lib-source`}
+                  data-testid={`${testIdPrefix}-lib-${src}`}
+                  checked={libSource === src}
+                  onChange={() => {
+                    setLibSource(src);
+                    setLibHits(null);
+                  }}
+                />
+                {src === 'otzaria' ? t('אוצריא') : t('ספריא')}
+              </label>
+            ))}
+          </div>
+          <form
+            className="flex gap-2"
+            onSubmit={e => {
+              e.preventDefault();
+              void runLibrarySearch();
+            }}
+          >
+            <input
+              dir="rtl"
+              data-testid={`${testIdPrefix}-lib-query`}
+              value={libQuery}
+              onChange={e => setLibQuery(e.target.value)}
+              placeholder={t('שם הספר, למשל: ברטנורא על משנה ברכות')}
+              className="min-w-0 flex-1 rounded-md border border-[var(--ui-border,#d6d0c4)] bg-white px-2 py-1 text-sm text-black"
+            />
+            <button type="submit" data-testid={`${testIdPrefix}-lib-search`} disabled={libBusy !== null} className="rounded-md bg-amber-700 px-3 py-1 text-sm font-bold text-white disabled:opacity-50">
+              {libBusy === 'search' ? <Loader2 className="h-4 w-4 animate-spin" /> : t('חיפוש')}
+            </button>
+          </form>
+          {libError && <div className="text-xs text-red-700">{libError}</div>}
+          {libHits && libHits.length === 0 && <div className={`text-xs ${tone.muted}`}>{t('לא נמצאו ספרים בשם הזה')}</div>}
+          {libHits && libHits.length > 0 && (
+            <ul data-testid={`${testIdPrefix}-lib-results`} className="max-h-56 space-y-1 overflow-y-auto text-sm">
+              {libHits.map(hit => (
+                <li key={hit.id} className="flex items-center justify-between gap-2 rounded px-1 py-0.5 hover:bg-black/5">
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold">{hit.title}</span>
+                    {hit.category && <span className={`block truncate text-[11px] ${tone.muted}`}>{hit.category}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid={`${testIdPrefix}-lib-add`}
+                    disabled={libBusy !== null}
+                    onClick={() => void addLibraryBook(hit)}
+                    className="shrink-0 rounded border border-amber-700 px-2 py-0.5 text-xs font-bold text-amber-800 disabled:opacity-50"
+                  >
+                    {libBusy === hit.id ? <Loader2 className="h-3 w-3 animate-spin" /> : t('הוספה לספר')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className={`text-[11px] ${tone.muted}`}>{t('הספר יורד ונוסף לרשימת הקבצים כמו קובץ וורד: בחרו את תפקידו (מקור או מפרש) והמשיכו כרגיל.')}</div>
+        </div>
+      </details>
 
       {/* Uploaded Files Table (generic mode — slot files render inside their slots) */}
       {!archetype && filesList.length > 0 && (

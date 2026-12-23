@@ -1,9 +1,11 @@
 import { columnRuleSegments } from '../engine/prose-columns';
+import type { TextBoxStream } from '../engine/text-box-offsets';
 import { footnoteSeparatorPrimitives } from '../engine/footnote-separator';
 import { pageDecorations, plaqueSvgMarkup, headBandSvgMarkup, headRuleSvgMarkup, DIVIDER_COLOR } from '../engine/page-decorations';
 import { OrnamentLibraryEngine } from '../engine/ornament-library';
 import { openingBoxCommands, openingBoxFontPt } from '../engine/ornament-frames';
 import { isTalmudFolio } from '../engine/sefer-type';
+import { headerOffsetOf } from '../engine/page-variables';
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { PdfExporter } from '../engine/pdf-exporter';
 import {
@@ -207,6 +209,15 @@ interface PageCanvasProps {
   }) => void;
   /** The running-header title (book title) is editable on the page. */
   onHeaderTitleChange?: (text: string) => void;
+  /**
+   * v0.10.85 (the user's document) — the running head is dragged up / down
+   * only; called on release with how far it moved, in points (positive = up).
+   */
+  onHeaderOffsetDrag?: (deltaUpPt: number) => void;
+  /** v0.10.85 — a commentary's title on the page (e.g. "יכין ברכות") was edited */
+  onEditCommentaryTitle?: (bandKey: string, title: string) => void;
+  /** v0.10.85 — a text box (a whole stream) dragged on the page: this page or the whole book */
+  onMoveTextBox?: (stream: TextBoxStream, dxPt: number, dyPt: number, scope: { pageIndex: number } | 'all') => void;
   /** Edit semantic parts of the Vilna running header (masechet, perek number, perek title). */
   onRunningHeaderPartChange?: (patch: {
     masechetName?: string;
@@ -371,6 +382,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onCustomLayoutBoxesChange,
   onHeaderTitleChange,
   onRunningHeaderPartChange,
+  onHeaderOffsetDrag,
+  onEditCommentaryTitle,
+  onMoveTextBox,
   onPageSplitRequest,
   onAddBreakInstruction,
   pageBackground,
@@ -829,6 +843,45 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     vertexIndex?: number;
   } | null>(null);
   const [editingHeaderSlot, setEditingHeaderSlot] = useState<'header' | 'vilna' | 'footer' | null>(null);
+  // v0.10.85 — dragging the running head up / down (screen px while dragging)
+  const [headDragDy, setHeadDragDy] = useState(0);
+  const headDragRef = useRef<{ startY: number; moved: boolean } | null>(null);
+  const startHeadDrag = (e: React.PointerEvent) => {
+    if (!onHeaderOffsetDrag || e.button !== 0) return;
+    headDragRef.current = { startY: e.clientY, moved: false };
+    const move = (ev: PointerEvent) => {
+      const d = headDragRef.current;
+      if (!d) return;
+      const dy = ev.clientY - d.startY;
+      if (!d.moved && Math.abs(dy) < 4) return;
+      d.moved = true;
+      setHeadDragDy(dy);
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const d = headDragRef.current;
+      headDragRef.current = null;
+      setHeadDragDy(0);
+      if (d?.moved) {
+        const deltaUpPt = Math.round((-(ev.clientY - d.startY) / scale) * 2) / 2;
+        if (deltaUpPt) onHeaderOffsetDrag(deltaUpPt);
+        // swallow the click that follows a drag
+        const stop = (ce: MouseEvent) => { ce.stopPropagation(); ce.preventDefault(); window.removeEventListener('click', stop, true); };
+        window.addEventListener('click', stop, true);
+        setTimeout(() => window.removeEventListener('click', stop, true), 0);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  // v0.10.85 (the user's document: "the commentary titles cannot be
+  // edited") — double-click a commentary title to rename it in place
+  const [titleEdit, setTitleEdit] = useState<{ key: string; text: string; left: number; top: number; width: number; height: number } | null>(null);
+  const commitTitleEdit = (t: { key: string; text: string } | null) => {
+    setTitleEdit(null);
+    if (t && onEditCommentaryTitle) onEditCommentaryTitle(t.key, t.text.trim());
+  };
   const [editingVilnaTarget, setEditingVilnaTarget] = useState<{
     part: 'perekTitle' | 'perekNumber' | 'masechet' | 'title';
     initialText: string;
@@ -1085,6 +1138,83 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     return out;
   }, [hoveredUnitId, selectedUnitId, linkedUnitIds, blockBoxPx, pageLinesByUnit, units]);
   // ── end v0.5.0 Part B (Module 4) ────────────────────────────────────────────
+
+  // ── v0.10.85 (the user's document, items 26–27): text boxes ───────────────
+  // Every stream on the page is one text box. Selecting text shows its box;
+  // a double-click anywhere in the box (also between lines) edits the text
+  // in place; the grip on the box drags it, on this page or in every page.
+  const streamLines = useMemo((): Array<[TextBoxStream, TypesetLine[]]> => [
+    ['source', sourceLines],
+    ['column2', column2Lines ?? []],
+    ['rashi', rashiLines],
+    ['tosafot', tosafotLines],
+    ['margin', (typesetResult.marginLines ?? []).filter(l => !l.unitId?.startsWith('band-title-'))],
+    ['tertiary', tertiaryLines ?? []],
+    ['footnote', footnoteLines],
+  ], [sourceLines, column2Lines, rashiLines, tosafotLines, typesetResult.marginLines, tertiaryLines, footnoteLines]);
+  const activeTextBox = useMemo(() => {
+    const unitId = selectedUnitId ?? null;
+    if (!unitId) return null;
+    for (const [stream, lines] of streamLines) {
+      if (!lines.some(l => l.unitId === unitId)) continue;
+      // the margin stream of a halacha / mishnah page holds several boxes:
+      // only the lines of the same role belong to this one
+      const role = lines.find(l => l.unitId === unitId)?.role;
+      const own = stream === 'margin' ? lines.filter(l => l.role === role) : lines;
+      const box = unionBlockBoxPx(own.filter(l => l.words?.length), geometry, knee, layoutType, scale);
+      if (!box) return null;
+      return { stream, box, lines: own };
+    }
+    return null;
+  }, [selectedUnitId, streamLines, geometry, knee, layoutType, scale]);
+  const [boxDrag, setBoxDrag] = useState<{ stream: TextBoxStream; dx: number; dy: number } | null>(null);
+  const [boxMovePrompt, setBoxMovePrompt] = useState<{ stream: TextBoxStream; dx: number; dy: number } | null>(null);
+  const tierStyle = (stream: TextBoxStream): React.CSSProperties | undefined => {
+    const d = boxDrag?.stream === stream ? boxDrag : boxMovePrompt?.stream === stream ? boxMovePrompt : null;
+    return d ? { transform: `translate(${d.dx}px, ${d.dy}px)` } : undefined;
+  };
+  const startBoxDrag = (e: React.PointerEvent, stream: TextBoxStream) => {
+    if (!onMoveTextBox || e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    setBoxMovePrompt(null);
+    const move = (ev: PointerEvent) => setBoxDrag({ stream, dx: ev.clientX - x0, dy: ev.clientY - y0 });
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setBoxDrag(null);
+      const dx = ev.clientX - x0;
+      const dy = ev.clientY - y0;
+      if (Math.abs(dx) + Math.abs(dy) >= 3) setBoxMovePrompt({ stream, dx, dy });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const commitBoxMove = (scope: 'page' | 'all') => {
+    const m = boxMovePrompt;
+    setBoxMovePrompt(null);
+    if (!m || !onMoveTextBox) return;
+    onMoveTextBox(m.stream, Math.round((m.dx / scale) * 2) / 2, Math.round((m.dy / scale) * 2) / 2, scope === 'all' ? 'all' : { pageIndex: typesetResult.pageIndex });
+  };
+  /** a double-click on the box (between lines too): edit the nearest line's text in place */
+  const editInTextBox = (e: React.MouseEvent, lines: TypesetLine[]) => {
+    const host = (e.currentTarget as HTMLElement).parentElement;
+    if (!host) return;
+    const yPt = (e.clientY - host.getBoundingClientRect().top) / scale;
+    let best: TypesetLine | null = null;
+    for (const l of lines) {
+      if (!l.unitId || l.role === 'continuation') continue;
+      if (!best || Math.abs(l.yBaseline - yPt) < Math.abs(best.yBaseline - yPt)) best = l;
+    }
+    if (!best?.unitId) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onSelectUnit?.(best.unitId);
+    onFrameToolChange?.('type');
+    onStartEditUnit?.(best.unitId);
+  };
 
   // ── v0.9.8 Phase 5: "Show Anchor Links" overlay ─────────────────────────
   // The connectors are built from the REAL paginated lines
@@ -2124,6 +2254,15 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       <div
         key={keyRepeat ? `${lineKey}#${keyRepeat}` : lineKey}
         data-line-role={line.role}
+        onDoubleClickCapture={e => {
+          if (!onEditCommentaryTitle || !line.unitId?.startsWith('band-title-')) return;
+          e.stopPropagation();
+          e.preventDefault();
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const text = line.words.filter(w => !w.isSpace).map(w => w.text).join(' ');
+          setTitleEdit({ key: line.unitId.slice('band-title-'.length), text, left: r.left, top: r.top, width: Math.max(160, r.width), height: Math.max(24, r.height) });
+        }}
+        title={line.unitId?.startsWith('band-title-') && onEditCommentaryTitle ? t('לחיצה כפולה לעריכת שם המפרש') : undefined}
         // v0.5.0 Part B (Module 4): hover targets the whole SECTION.
         // Entering any line of a section highlights the section's single
         // bounding box (see `blockOverlays`); the word spans below no
@@ -2724,6 +2863,25 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           : 'flex-1 bg-[var(--ui-workspace-bg)]'
       } flex flex-col overflow-hidden relative transition-colors duration-150`}
     >
+      {titleEdit && (
+        <input
+          autoFocus
+          dir="rtl"
+          data-testid="commentary-title-input"
+          aria-label={t('שם המפרש')}
+          value={titleEdit.text}
+          onChange={e => setTitleEdit({ ...titleEdit, text: e.target.value })}
+          onKeyDown={e => {
+            e.stopPropagation();
+            if (e.key === 'Enter') commitTitleEdit(titleEdit);
+            else if (e.key === 'Escape') setTitleEdit(null);
+          }}
+          onBlur={() => commitTitleEdit(titleEdit)}
+          onFocus={e => e.currentTarget.select()}
+          className="fixed z-[60] rounded border-2 border-[var(--ui-accent,#2563eb)] bg-white px-2 text-center font-bold text-black shadow-lg outline-none"
+          style={{ left: titleEdit.left, top: titleEdit.top - 2, width: titleEdit.width, height: titleEdit.height + 4 }}
+        />
+      )}
       {/* Scrollable & Pannable Viewport Container */}
       <div
         ref={viewportRef}
@@ -2964,14 +3122,16 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                         key={`vh-${ii}-${wi}`}
                         data-testid={it.kind === 'folio' ? 'vilna-header-folio' : 'vilna-header-title'}
                         className={`absolute text-[#1E1C1A] whitespace-nowrap ${
-                          isEditableVilnaTitle
-                            ? `pointer-events-auto ${activeFrameTool === 'type' ? 'cursor-text' : 'cursor-default'}`
+                          isEditableVilnaTitle || onHeaderOffsetDrag
+                            ? `pointer-events-auto ${activeFrameTool === 'type' ? 'cursor-text' : onHeaderOffsetDrag ? 'cursor-ns-resize' : 'cursor-default'}`
                             : 'pointer-events-none'
                         }`}
+                        title={onHeaderOffsetDrag ? t('גררו למעלה או למטה כדי להזיז את הכותרת העליונה') : undefined}
+                        onPointerDown={startHeadDrag}
                         style={{
                           left: `${w.xLeft * scale}px`,
                           width: `${(w.xRight - w.xLeft) * scale}px`,
-                          top: `${(it.yBaseline - it.fontSizePt * 0.82) * scale}px`,
+                          top: `${(it.yBaseline - it.fontSizePt * 0.82) * scale + headDragDy}px`,
                           fontSize: `${it.fontSizePt * scale}px`,
                           lineHeight: 1,
                           fontWeight: it.fontWeight,
@@ -3071,11 +3231,12 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             {showHeaderBand && !isTitlePage && !vilnaHeader && (
               <div
                 data-element="head"
+                onPointerDown={startHeadDrag}
                 className={`absolute flex items-end pb-1 text-[#1E1C1A] ${
                   showTopHeaderLine && showHeaderDividerRule ? 'border-b-2 border-[#2A2622]/75' : ''
                 }`}
                 style={{
-                  top: `${marginT * 0.36}px`,
+                  top: `${marginT * 0.36 - headerOffsetOf(typesetResult.designSettings) * scale + headDragDy}px`,
                   right: `${marginIn}px`,
                   left: `${marginOut}px`,
                   height: `${marginT * 0.48}px`,
@@ -3845,7 +4006,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   })}
                 </svg>
               )}
-              <div data-tier="source" className="absolute inset-0 z-20 pointer-events-none">
+              <div data-tier="source" className="absolute inset-0 z-20 pointer-events-none" style={tierStyle('source')}>
                 {sourceLines.map(line => renderLine(line, 'src'))}
               </div>
               {/* v0.10.34 — the optional rule between the two columns
@@ -3862,23 +4023,23 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   />
                 ))}
               {column2Lines && (
-                <div data-tier="column2" className="absolute inset-0 z-20 pointer-events-none">
+                <div data-tier="column2" className="absolute inset-0 z-20 pointer-events-none" style={tierStyle('column2')}>
                   {column2Lines.map(line => renderLine(line, 'col2'))}
                 </div>
               )}
-              <div data-tier="rashi" className="absolute inset-0 z-20 pointer-events-none">
+              <div data-tier="rashi" className="absolute inset-0 z-20 pointer-events-none" style={tierStyle('rashi')}>
                 {rashiLines.map(line => renderLine(line, 'rashi'))}
               </div>
-              <div data-tier="tosafot" className="absolute inset-0 z-20 pointer-events-none">
+              <div data-tier="tosafot" className="absolute inset-0 z-20 pointer-events-none" style={tierStyle('tosafot')}>
                 {tosafotLines.map(line => renderLine(line, 'tosafot'))}
               </div>
               {typesetResult.marginLines && typesetResult.marginLines.length > 0 && (
-                <div data-tier="margin" className="absolute inset-0 z-20 pointer-events-none">
+                <div data-tier="margin" className="absolute inset-0 z-20 pointer-events-none" style={tierStyle('margin')}>
                   {typesetResult.marginLines.map(line => renderLine(line, 'margin'))}
                 </div>
               )}
               {tertiaryLines && tertiaryLines.length > 0 && (
-                <div data-tier="tertiary" className="absolute inset-0 z-20 pointer-events-none">
+                <div data-tier="tertiary" className="absolute inset-0 z-20 pointer-events-none" style={tierStyle('tertiary')}>
                   {tertiaryLines.map(line => renderLine(line, 'tertiary'))}
                 </div>
               )}
@@ -4068,6 +4229,70 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   are gone. Pointer-events-none: it never blocks clicks,
                   caret placement or text selection. The chip names the
                   section (role + line count). */}
+              {activeTextBox && !titleEdit && (
+                <>
+                  <div
+                    data-testid="text-box-hit"
+                    aria-hidden="true"
+                    className="absolute z-[4]"
+                    style={{
+                      top: `${activeTextBox.box.topPx - 4}px`,
+                      right: `${activeTextBox.box.rightPx - 4}px`,
+                      width: `${activeTextBox.box.widthPx + 8}px`,
+                      height: `${activeTextBox.box.bottomPx - activeTextBox.box.topPx + 8}px`,
+                      ...tierStyle(activeTextBox.stream),
+                    }}
+                    onDoubleClick={e => editInTextBox(e, activeTextBox.lines)}
+                  />
+                  <div
+                    data-testid="text-box-frame"
+                    data-stream={activeTextBox.stream}
+                    aria-hidden="true"
+                    className="absolute pointer-events-none z-[6] border border-[#2F6FD6]/60"
+                    style={{
+                      top: `${activeTextBox.box.topPx - 4}px`,
+                      right: `${activeTextBox.box.rightPx - 4}px`,
+                      width: `${activeTextBox.box.widthPx + 8}px`,
+                      height: `${activeTextBox.box.bottomPx - activeTextBox.box.topPx + 8}px`,
+                      ...tierStyle(activeTextBox.stream),
+                    }}
+                  >
+                    {onMoveTextBox && activeTextBox.stream !== 'margin' && (
+                      <button
+                        type="button"
+                        data-testid="text-box-grip"
+                        title={t('גררו כדי להזיז את תיבת הטקסט')}
+                        aria-label={t('הזזת תיבת הטקסט')}
+                        onPointerDown={e => startBoxDrag(e, activeTextBox.stream)}
+                        onClick={e => e.stopPropagation()}
+                        className="pointer-events-auto absolute -top-3 -left-3 flex h-6 w-6 cursor-move items-center justify-center rounded-full border border-[#2F6FD6] bg-white text-[12px] leading-none text-[#2F6FD6] shadow"
+                      >
+                        ✥
+                      </button>
+                    )}
+                  </div>
+                  {boxMovePrompt && boxMovePrompt.stream === activeTextBox.stream && (
+                    <div
+                      data-testid="text-box-move-scope"
+                      dir={lang === 'en' ? 'ltr' : 'rtl'}
+                      className="absolute z-[70] flex items-center gap-1 rounded-md border border-[var(--ui-border,#ccc)] bg-white p-1 text-[12px] shadow-lg"
+                      style={{ top: `${activeTextBox.box.topPx + boxMovePrompt.dy - 40}px`, right: `${activeTextBox.box.rightPx - boxMovePrompt.dx}px` }}
+                      onClick={e => e.stopPropagation()}
+                      onMouseDown={e => e.stopPropagation()}
+                    >
+                      <button type="button" data-testid="text-box-move-page" className="rounded bg-[#2F6FD6] px-2 py-1 font-bold text-white" onClick={() => commitBoxMove('page')}>
+                        {t('בעמוד זה')}
+                      </button>
+                      <button type="button" data-testid="text-box-move-all" className="rounded border border-[#2F6FD6] px-2 py-1 font-bold text-[#2F6FD6]" onClick={() => commitBoxMove('all')}>
+                        {t('בכל הספר')}
+                      </button>
+                      <button type="button" data-testid="text-box-move-cancel" className="rounded px-2 py-1 text-gray-600" onClick={() => setBoxMovePrompt(null)}>
+                        {t('ביטול')}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
               {blockOverlays.map(({ unitId, kind, box, role, lineCount }) => (
                 <div
                   key={`block-outline-${kind}-${unitId}`}
@@ -4142,7 +4367,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   })()}
                   {/* v0.8.0 Part C (§9): footnotes live in their own
                       z-10 tier container, below the body tiers. */}
-                  <div data-tier="footnotes" className="absolute inset-0 z-10 pointer-events-none">
+                  <div data-tier="footnotes" className="absolute inset-0 z-10 pointer-events-none" style={tierStyle('footnote')}>
                     {footnoteLines.map(line => renderLine(line, 'fn'))}
                   </div>
                 </>

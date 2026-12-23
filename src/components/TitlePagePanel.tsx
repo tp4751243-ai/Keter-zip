@@ -269,18 +269,12 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                 {lang === 'en' ? activeTemplate.cautionEn : activeTemplate.cautionHe}
               </p>
             )}
-            {activeTemplate && (
-              <p className="text-[10px] text-[var(--ui-text-secondary)]">
-                {t('התבנית מגדירה את מסגרת השער. בחירת מסגרת אחרת למטה מבטלת את התבנית.')}
-              </p>
-            )}
-            <p className="text-[10px] text-[var(--ui-text-secondary)]">
-              {t('שער פנימי בלבד — התבניות מעצבות את עמוד השער הפנימי. כריכה מלאה לדפוס דורשת מפרט דפוס (שדרה, בליד, גב) ואינה כריכה מוכנה לדפוס.')}
-            </p>
+            {/* v0.10.85 — the two explanation notes are gone (the page was too busy). */}
           </div>
 
           {/* Cover mode selector: interior Sha'ar Blat vs wraparound cover */}
-          <div className="space-y-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-2.5">
+          <details open={tp.coverMode === 'print_wraparound_cover'} data-testid="title-page-print-cover" className="space-y-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-2.5">
+            <summary className="cursor-pointer text-[11px] font-semibold text-[var(--ui-text-secondary)]">{t('כריכה מלאה לדפוס (מתקדם)')}</summary>
             <label className={labelCls}>{t('סוג השער / כריכה')}</label>
             <div className="grid grid-cols-2 gap-1.5">
               <button
@@ -449,7 +443,7 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                 </div>
               );
             })()}
-          </div>
+          </details>
 
           {/* Text fields */}
           <div className="space-y-3">
@@ -632,8 +626,9 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                     </div>
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
+                <div className="grid grid-cols-1 gap-2">
+                  {/* v0.10.85 — the title page background follows the template / book page colour. */}
+                  <div className="hidden">
                     <label className={labelCls}>{t('רקע עמוד השער')}</label>
                     <select
                       value={templateMetadata.backgroundOverride ?? ''}

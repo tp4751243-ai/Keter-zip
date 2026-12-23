@@ -5,6 +5,7 @@
  * typography with full Nikud, Taamim, Noto Rashi Hebrew font, and mathematical word spacing justification.
  */
 
+import { headerOffsetOf } from './page-variables';
 import { coverArtDataUrl, getRasterizedCoverArt, rasterizeCoverArt, type CoverArtOptions, type CoverArtRow } from './cover-art';
 import { columnRuleSegments } from './prose-columns';
 import { isTalmudFolio } from './sefer-type';
@@ -326,6 +327,19 @@ export interface PdfPageRenderPlan {
 }
 
 export class PdfExporter {
+  /**
+   * v0.10.85 — the paper colour of the export: the book's chosen page
+   * background, else white. (Before, every page was filled cream #FCFAF5
+   * even when the user set a white page.)
+   */
+  private static paperRgb: [number, number, number] = [255, 255, 255];
+  public static setPaperColor(hex?: string): void {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    PdfExporter.paperRgb = m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [255, 255, 255];
+  }
+  private static paperHex(): string {
+    return '#' + PdfExporter.paperRgb.map(v => v.toString(16).padStart(2, '0')).join('');
+  }
   /**
    * Convert Arabic number to traditional Hebrew numeral (Gematria)
    * e.g., 1 -> א׳, 2 -> ב׳, 15 -> ט״ו, 16 -> ט״ז, 50 -> נ׳
@@ -892,7 +906,7 @@ export class PdfExporter {
       ? [255, 255, 255]
       : bg === 'warm'
         ? [245, 237, 220]
-        : [252, 250, 245];
+        : PdfExporter.paperRgb;
     doc.setFillColor(...bgFill);
     doc.rect(0, 0, mediaW, mediaH, 'F');
     if (artStyle) {
@@ -1231,7 +1245,7 @@ export class PdfExporter {
     const mRight = textBlockRight(geometry) + bleed;
     const mTop = geometry.marginTop + bleed;
 
-    doc.setFillColor(...(blackOnly ? ([255, 255, 255] as [number, number, number]) : ([252, 250, 245] as [number, number, number])));
+    doc.setFillColor(...(blackOnly ? ([255, 255, 255] as [number, number, number]) : PdfExporter.paperRgb));
     doc.rect(0, 0, mediaW, mediaH, 'F');
     this.drawTrimCropMarks(doc, mediaW, mediaH, bleed, blackOnly ? [150, 150, 150] : [153, 148, 142]);
 
@@ -1643,7 +1657,15 @@ export class PdfExporter {
         const lineRightX =
           line.xRight !== undefined ? mLeft + line.xRight : sourceRight - line.xStart;
         const fontSize = isChapterHeading ? 16.0 : 14.5;
-        const fontWeight = isChapterHeading ? 700 : 600;
+        // v0.10.85 (the user's document: "bold on one page, regular on the
+        // other") — the heavier Gemara weight is for a Talmud page only; a
+        // Mishnah / custom page sets its main text in the style's weight
+        // (it came out bold on pages that took this branch)
+        const fontWeight = isChapterHeading
+          ? 700
+          : isTalmudFolio(designSettings, layoutType)
+            ? 600
+            : (designSettings?.roleStyles?.main_source?.character?.fontWeight ?? 400);
         planLines.push(
           buildLineCommand(line, lineRightX, mTop + line.yBaseline, sourceFont, fontSize, fontWeight, isChapterHeading)
         );
@@ -2011,7 +2033,7 @@ export class PdfExporter {
     const w = Math.max(24, box.xRight - box.xLeft);
     const h = Math.max(18, box.yBottom - box.yTop);
     ctx.save();
-    ctx.fillStyle = '#FCFAF5';
+    ctx.fillStyle = PdfExporter.paperHex();
     ctx.fillRect(x, y, w, h);
     drawOrnamentCommandsOnCanvas(ctx, openingBoxCommands(box.styleId, x, y, w, h, thicknessPt), '#1E1B18', Math.max(0.4, thicknessPt));
     if (box.text && box.text.trim()) {
@@ -2108,7 +2130,7 @@ export class PdfExporter {
       if (lineCmd.transitionMarkerStyle === 'boxed') {
         ctx.strokeStyle = '#1E1B18';
         ctx.lineWidth = 0.7;
-        ctx.fillStyle = '#FCFAF5';
+        ctx.fillStyle = PdfExporter.paperHex();
         ctx.fillRect(mX - 2, lineCmd.yBaseline - mSize - 1, mW + 4, mSize + 4);
         ctx.strokeRect(mX - 2, lineCmd.yBaseline - mSize - 1, mW + 4, mSize + 4);
       }
@@ -2260,6 +2282,7 @@ export class PdfExporter {
     ctx.fillRect(0, 0, geometry.pageWidth, geometry.pageHeight);
 
     const mTop = geometry.marginTop;
+    const headY = mTop - 18 - headerOffsetOf(page.designSettings);
     const mBottom = geometry.pageHeight - geometry.marginBottom;
     const mLeft = textBlockLeft(geometry);
     const mRight = textBlockRight(geometry);
@@ -2475,7 +2498,7 @@ export class PdfExporter {
         ctx.font = `${s.fontWeight} ${this.ptInCanvasSpace(s.fontSizePt)}px ${headerFontStack}`;
         ctx.fillStyle = s.colorHex;
         ctx.textAlign = s.alignMode;
-        ctx.fillText(s.text, s.anchorX, mTop - 18);
+        ctx.fillText(s.text, s.anchorX, headY);
       }
 
       // Ornamental header divider rule (v0.9.8 Phase 5: its own toggle —
@@ -2508,15 +2531,15 @@ export class PdfExporter {
         ctx.fillText(folioLabel, mRight, mBottom + 16);
       } else if (renderPlan.folioNumberPosition === 'top_center' && !renderPlan.showRunningHeader) {
         ctx.textAlign = 'center';
-        ctx.fillText(folioLabel, geometry.pageWidth / 2, mTop - 18);
+        ctx.fillText(folioLabel, geometry.pageWidth / 2, headY);
       } else if (renderPlan.folioNumberPosition === 'top_inside') {
         // v0.3.0 (Module C) — 6th position: top, binding (inside) side.
         const inside = this.folioInsideAnchor(geometry.isVerso, mLeft, mRight);
         ctx.textAlign = inside.align;
-        ctx.fillText(folioLabel, inside.x, mTop - 18);
+        ctx.fillText(folioLabel, inside.x, headY);
       } else {
         ctx.textAlign = 'right';
-        ctx.fillText(folioLabel, mRight, mTop - 18);
+        ctx.fillText(folioLabel, mRight, headY);
       }
     }
 
@@ -2795,6 +2818,7 @@ export class PdfExporter {
     // The plan is solved in trim-box coordinates; shift it by the bleed so
     // the trim box sits centred inside the expanded media box.
     const renderPlan = this.shiftRenderPlan(this.buildPageRenderPlan(page), bleedPt, bleedPt);
+    PdfExporter.setPaperColor(page.designSettings?.pageBackground?.color);
     const pageW = geometry.pageWidth;
     const pageH = geometry.pageHeight;
     const mediaW = pageW + 2 * bleedPt;
@@ -2815,6 +2839,8 @@ export class PdfExporter {
     }
 
     const mTop = geometry.marginTop + bleedPt;
+    // v0.10.85 — the running head's baseline, moved by the book's head offset
+    const headY = mTop - 18 - headerOffsetOf(page.designSettings);
     const mBottom = pageH + bleedPt - geometry.marginBottom;
     const mLeft = textBlockLeft(geometry) + bleedPt;
     const mRight = textBlockRight(geometry) + bleedPt;
@@ -2822,7 +2848,7 @@ export class PdfExporter {
     const contentH = mBottom - mTop;
 
     // 1. Holy-book parchment background (#FCFAF5); plain white for black-only press output.
-    doc.setFillColor(...(blackOnly ? ([255, 255, 255] as [number, number, number]) : ([252, 250, 245] as [number, number, number])));
+    doc.setFillColor(...(blackOnly ? ([255, 255, 255] as [number, number, number]) : PdfExporter.paperRgb));
     doc.rect(0, 0, mediaW, mediaH, 'F');
     this.drawTrimCropMarks(doc, mediaW, mediaH, bleedPt, grgb(153, 148, 142));
 
@@ -2843,7 +2869,11 @@ export class PdfExporter {
       const words = phrase.trim().split(/\s+/).filter(Boolean);
       if (words.length === 0) return;
       const gapPt = fontSize * 0.28;
-      const wordWidths = words.map(w => Math.max(fontSize * 0.6, PdfNativeTextEngine.stripNikud(w).length * fontSize * 0.52));
+      const wordWidths = words.map(
+        w =>
+          PdfNativeTextEngine.measureWordPt(doc, w, fontFamily, fontSize, isBold) ??
+          Math.max(fontSize * 0.6, PdfNativeTextEngine.stripNikud(w).length * fontSize * 0.52)
+      );
       const totalSpan =
         wordWidths.reduce((s, w) => s + w, 0) + Math.max(0, words.length - 1) * gapPt;
 
@@ -2928,7 +2958,10 @@ export class PdfExporter {
       const gapPt = fontSize * 0.28;
       return (
         words.reduce(
-          (s, w) => s + Math.max(fontSize * 0.6, PdfNativeTextEngine.stripNikud(w).length * fontSize * 0.52),
+          (s, w) =>
+            s +
+            (PdfNativeTextEngine.measureWordPt(doc, w, headerFontFamily, fontSize, true) ??
+              Math.max(fontSize * 0.6, PdfNativeTextEngine.stripNikud(w).length * fontSize * 0.52)),
           0
         ) + Math.max(0, words.length - 1) * gapPt
       );
@@ -2947,7 +2980,7 @@ export class PdfExporter {
           s.text,
           s.alignMode,
           s.anchorX,
-          mTop - 18,
+          headY,
           s.fontSizePt,
           s.fontWeight >= 600,
           s.colorHex,
@@ -2987,13 +3020,13 @@ export class PdfExporter {
       } else if (renderPlan.folioNumberPosition === 'bottom_outside') {
         drawHeaderOrFolioPhrase(folioLabel, 'right', mRight, mBottom + 16, hdrFontPt, true, '#2C2A29');
       } else if (renderPlan.folioNumberPosition === 'top_center' && !renderPlan.showRunningHeader) {
-        drawHeaderOrFolioPhrase(folioLabel, 'center', mediaW / 2, mTop - 18, hdrFontPt, true, '#2C2A29');
+        drawHeaderOrFolioPhrase(folioLabel, 'center', mediaW / 2, headY, hdrFontPt, true, '#2C2A29');
       } else if (renderPlan.folioNumberPosition === 'top_inside') {
         // v0.3.0 (Module C) — 6th position: top, binding (inside) side.
         const inside = this.folioInsideAnchor(geometry.isVerso, mLeft, mRight);
-        drawHeaderOrFolioPhrase(folioLabel, inside.align, inside.x, mTop - 18, hdrFontPt, true, '#2C2A29');
+        drawHeaderOrFolioPhrase(folioLabel, inside.align, inside.x, headY, hdrFontPt, true, '#2C2A29');
       } else {
-        drawHeaderOrFolioPhrase(folioLabel, 'right', mRight, mTop - 18, hdrFontPt, true, '#2C2A29');
+        drawHeaderOrFolioPhrase(folioLabel, 'right', mRight, headY, hdrFontPt, true, '#2C2A29');
       }
     }
 
@@ -3141,7 +3174,7 @@ export class PdfExporter {
         const ob = renderPlan.openingWordBox;
         const bw = Math.max(24, ob.xRight - ob.xLeft);
         const bh = Math.max(18, ob.yBottom - ob.yTop);
-        const bg = grgb(252, 250, 245);
+        const bg = grgb(...PdfExporter.paperRgb);
         doc.setFillColor(bg[0], bg[1], bg[2]);
         doc.rect(ob.xLeft, ob.yTop, bw, bh, 'F');
         drawOrnamentCommandsOnPdf(
@@ -3264,7 +3297,7 @@ export class PdfExporter {
           const mXLeft = afterLast ? lastWord.xLeft - 3 - mW : firstWord.xRight + 3;
           if (lineCmd.transitionMarkerStyle === 'boxed') {
             doc.setDrawColor(30, 27, 24);
-            doc.setFillColor(252, 250, 245);
+            doc.setFillColor(...PdfExporter.paperRgb);
             doc.setLineWidth(0.7);
             doc.rect(mXLeft - 2, lineCmd.yBaseline - mSize - 1, mW + 4, mSize + 4, 'FD');
           }
@@ -3333,7 +3366,7 @@ export class PdfExporter {
     for (const line of plan.lines) {
       for (const word of line.words) {
         const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(word.fontFamily);
-        doc.setFont(family, word.isBold ? 'bold' : 'normal');
+        PdfNativeTextEngine.setFontSafe(doc, family, word.isBold ? 'bold' : 'normal');
         doc.setFontSize(word.fontSizePt);
         // Use jsPDF's Unicode text path for the hidden layer rather than custom glyph IDs.
         // This gives PDF readers a normal ToUnicode mapping for searching/copying Hebrew.
@@ -3358,7 +3391,7 @@ export class PdfExporter {
       const mRight = textBlockRight(page.geometry);
       for (const row of plan.titlePage.rows) {
         const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(row.fontFamily || 'Frank Ruhl Libre');
-        doc.setFont(family, row.isBold ? 'bold' : 'normal');
+        PdfNativeTextEngine.setFontSafe(doc, family, row.isBold ? 'bold' : 'normal');
         doc.setFontSize(row.fontSizePt);
         const x =
           row.alignment === 'center' ? (mLeft + mRight) / 2 : row.alignment === 'right' ? mRight : mLeft;
@@ -3371,7 +3404,7 @@ export class PdfExporter {
       for (const mRow of plan.titlePage.metadataRows ?? []) {
         if (!mRow.text.trim()) continue;
         const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(mRow.fontFamily || 'Frank Ruhl Libre');
-        doc.setFont(family, mRow.isBold ? 'bold' : 'normal');
+        PdfNativeTextEngine.setFontSafe(doc, family, mRow.isBold ? 'bold' : 'normal');
         doc.setFontSize(mRow.smallCaps ? mRow.fontSizePt * 0.85 : mRow.fontSizePt);
         const x =
           mRow.alignment === 'center' ? (mLeft + mRight) / 2 : mRow.alignment === 'right' ? mRight : mLeft;
@@ -3390,7 +3423,7 @@ export class PdfExporter {
     if (plan.michtavBox) {
       const mb = plan.michtavBox;
       const family = PdfNativeTextEngine.resolveEmbeddedFontFamily('Frank Ruhl Libre');
-      doc.setFont(family, 'bold');
+      PdfNativeTextEngine.setFontSafe(doc, family, 'bold');
       doc.setFontSize(Math.max(10, (mb.yBottom - mb.yTop) * 0.4));
       doc.text(mb.text, (mb.xLeft + mb.xRight) / 2, (mb.yTop + mb.yBottom) / 2, {
         align: 'center',
@@ -3496,6 +3529,7 @@ export class PdfExporter {
     // v0.5.0 (Title Page): an in-doc title page is a portrait sheet too.
     const hasInDocTitlePage = bodyPages[0]?.isTitlePage === true;
     const firstSheetW = cover || tocPages.length > 0 || hasInDocTitlePage ? mediaW : spreadW;
+    PdfExporter.setPaperColor(bookDoc.pages[0]?.designSettings?.pageBackground?.color);
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'pt',
@@ -3722,6 +3756,7 @@ export class PdfExporter {
       bleedPt
     );
 
+    PdfExporter.setPaperColor(bookDoc.pages[0]?.designSettings?.pageBackground?.color);
     const doc = new jsPDF({
       orientation: firstCoverDims.widthPt > firstCoverDims.heightPt ? 'landscape' : 'portrait',
       unit: 'pt',
@@ -3801,11 +3836,7 @@ export class PdfExporter {
       addPdfPage(mediaW, mediaH);
       onProgress?.(i + 1, totalPages);
       // v0.10.83 — the book's page background, when it picked one
-      const bgColor = pageWithSettings.designSettings?.pageBackground?.color;
-      if (bgColor && /^#[0-9a-f]{6}$/i.test(bgColor) && bgColor.toLowerCase() !== '#ffffff') {
-        doc.setFillColor(bgColor);
-        doc.rect(0, 0, mediaW, mediaH, 'F');
-      }
+      PdfExporter.setPaperColor(pageWithSettings.designSettings?.pageBackground?.color);
       this.renderPageToPdfNative(doc, pageWithSettings, { bleedPt, colorMode: opts.colorMode });
       applyWatermark(mediaW, mediaH);
     }
@@ -3846,7 +3877,11 @@ export class PdfExporter {
     }
 
     const imageXObjects = (raw.match(/\/Subtype\s*\/Image\b/g) ?? []).length;
-    if (imageXObjects > 0 && !allowRasterPages) {
+    // v0.10.85 — a picture on a page (the title page's art or frame, an
+    // ornament, an imported image) is deliberate and its page text stays
+    // vector. Only a file where every page is a picture means the pages
+    // were flattened — that still fails closed.
+    if (imageXObjects >= Math.max(2, expectedPages) && !allowRasterPages) {
       throw new Error(
         'ייצוא PDF בוטל: זוהו תמונות מוטמעות בעמודים. נדרש PDF וקטורי, לא עמודים שטוחים כתמונות.'
       );
@@ -3895,6 +3930,7 @@ export class PdfExporter {
     // Ensure the exact bundled fonts are ready before Canvas measures or paints any text.
     await this.ensureCanvasFontsLoaded();
 
+    PdfExporter.setPaperColor(bookDoc.pages[0]?.designSettings?.pageBackground?.color);
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'pt',

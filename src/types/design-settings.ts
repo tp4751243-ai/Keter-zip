@@ -587,6 +587,24 @@ export interface PageElementsDesignSettings {
   /** v0.10.70 — split head: the topic (perek / parsha) size ÷ the title size (default 1; the one-column reference 0.85). */
   headTopicScale?: number;
   /**
+   * v0.10.85 (the user's document) — how far the running head sits above
+   * where the layout puts it, in points (negative = closer to the text).
+   * Set in the head settings or by dragging the head up / down on the page.
+   * Unset = a small default gap (the user found the head too tight).
+   */
+  headerOffsetPt?: number;
+  /**
+   * v0.10.85 (the user's document: "the commentary titles cannot be
+   * edited") — a commentary's title on the page by its file key (or by its
+   * imported title), e.g. { "b": "יכין" }. Empty = the imported title.
+   */
+  commentaryTitles?: Record<string, string>;
+  /** v0.10.85 — text boxes (streams) moved on the page; see engine/text-box-offsets.ts */
+  textBoxOffsets?: {
+    all?: Record<string, { dxPt: number; dyPt: number }>;
+    pages?: Record<string, Record<string, { dxPt: number; dyPt: number }>>;
+  };
+  /**
    * v0.10.70 — a rule under the running head (the user's one-column
    * reference: a thin line across the text block with a small diamond in
    * the middle). Absent / 'none' = no rule.
@@ -1168,6 +1186,13 @@ export interface RavTextDesignSettings {
   sectionMarkerScale?: number;
   /** v0.10.52 — keep quotes, ? ! and dashes in the Gemara text, and dashes in Rashi / Tosafot (default false: removed, as in the printed Shas). */
   allowModernPunctuation?: boolean;
+  /**
+   * v0.10.85 (the user's document: "rav-text pages must not end half
+   * empty; compute the whole book") — one amud per page only when every
+   * amud fills its page; otherwise the book flows page after page.
+   * true = always one amud per page (the Vilna replica); false = always flow.
+   */
+  amudPerPage?: boolean;
   /**
    * v0.8.0 Part C (§7): centred decorative Michtav box above the Gemara
    * on the first Vilna page. Off by default (existing books unchanged);

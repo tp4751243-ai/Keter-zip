@@ -140,7 +140,11 @@ pages.forEach(p => {
 });
 check('C3', headBad.length === 0, headBad.slice(0, 4).join(' | ') || `e.g. "${pages[0]?.vilnaHeader?.items.find(i => i.kind === 'title')?.words.map(w => w.text).reverse().join(' ')}"`);
 
-const noPasukTop = pages.filter(p => p.chumashFirstPasuk !== undefined && !(p.sourceLines.length && Math.min(...p.sourceLines.map(l => l.yTop ?? 0)) < 1));
+// (v0.10.85, the user's document: Onkelos's title has its own row above the
+//  pesukim and Onkelos, which start on one baseline — the block may open
+//  with that row)
+const onkTitleRow = (p: PageTypesetResult) => Math.max(0, ...p.sourceLines.filter(l => l.unitId === 'onk-title').map(l => (l.yBottom ?? 0) + 3), ...((p as any).rashiLines ?? []).concat((p as any).tosafotLines ?? [], (p as any).tertiaryLines ?? []).filter((l: any) => l.unitId === 'onk-title').map((l: any) => (l.yBottom ?? 0) + 3));
+const noPasukTop = pages.filter(p => p.chumashFirstPasuk !== undefined && !(p.sourceLines.length && Math.min(...p.sourceLines.filter(l => l.unitId !== 'onk-title').map(l => l.yTop ?? 0)) < 1 + Math.max(onkTitleRow(p), 14)));
 check('C4', noPasukTop.length === 0, `pages not starting with a pasuk: ${noPasukTop.map(p => p.bodyPageIndex).join(',') || 'none'}`);
 
 const contentW = (p: PageTypesetResult) => p.geometry.pageWidth - p.geometry.marginInside - p.geometry.marginOutside;

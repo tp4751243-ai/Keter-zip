@@ -134,3 +134,32 @@ export function applyPageVariables(
     return next;
   });
 }
+
+/** v0.10.85 — the default extra room above the text block for the running head (pt). */
+export const DEFAULT_HEADER_OFFSET_PT = 3;
+
+export function headerOffsetOf(settings: ProfessionalDesignSettings | undefined): number {
+  const v = settings?.pageElements?.headerOffsetPt;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(-24, Math.min(72, v)) : DEFAULT_HEADER_OFFSET_PT;
+}
+
+/**
+ * v0.10.85 (the user's document) — moves every page's running head up (or
+ * down) by the book's head offset. Only up / down; the head never goes past
+ * the paper's edge (one head size from the top).
+ */
+export function applyHeaderOffset(pages: PageTypesetResult[], settings: ProfessionalDesignSettings | undefined): PageTypesetResult[] {
+  const off = headerOffsetOf(settings);
+  if (!off) return pages;
+  return pages.map(page => {
+    const vh = page.vilnaHeader;
+    if (!vh || page.isTitlePage || !vh.items?.length) return page;
+    return {
+      ...page,
+      vilnaHeader: {
+        ...vh,
+        items: vh.items.map(it => ({ ...it, yBaseline: Math.max(it.fontSizePt * 1.05, it.yBaseline - off) })),
+      },
+    };
+  });
+}
