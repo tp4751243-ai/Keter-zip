@@ -238,6 +238,31 @@ const withChalon = (strict: boolean) => {
   });
   check('a page with notes never leaves its left column empty while text remains', emptyLeft.length === 0, `${emptyLeft.length} of ${bodyPages.length} pages`);
 }
+// v0.10.90 — paragraphs that START in the left column bring their own
+// notes: the left column used to stop after a few lines (the right one was
+// already filled down to the old foot). Both columns end level.
+{
+  const FILLER3 = 'ונראה לפרש על פי מה שכתוב בספרי קודש כי כל העולמות מקבלים שפע מהבורא יתברך והבן';
+  const kl: ContentUnit[] = [];
+  let q = 0;
+  const put = (role: ContentUnit['role'], rawText: string, extra: Partial<ContentUnit> = {}) =>
+    kl.push({ id: `m${q}`, role, rawText, styleName: role, order: q++, hierarchyLevel: 2, language: 'he', ...extra } as ContentUnit);
+  for (let pi = 0; pi < 30; pi++) {
+    put('main_source', Array.from({ length: 3 + (pi % 3) }, () => FILLER3).join(', ') + ':');
+    const anchor = `m${q - 1}`;
+    if (pi % 2) for (let f = 0; f < 3; f++) put('footnote', `${pi * 3 + f + 1}. ` + Array.from({ length: 2 }, () => FILLER3).join(' '), { footnoteAnchorUnitId: anchor });
+  }
+  quiet();
+  const doc = PaginationEngine.paginateDocument({ title: 'ספר הזכירות', layoutType: 'two_column', units: kl, geometry: base().pageLayout.geometry, designSettings: base() });
+  console.log = log;
+  const body = doc.pages.filter(p => !p.isTitlePage && p.sourceLines.length).slice(0, -1);
+  const uneven = body.filter(p => {
+    const ls = [...p.sourceLines, ...(p.column2Lines ?? [])].filter(l => (l.xRight ?? 0) - (l.xLeft ?? 0) < cw * 0.6);
+    const foot = (side: 'R' | 'L') => Math.max(0, ...ls.filter(l => (side === 'R' ? (l.xLeft ?? 0) >= mid - 1 : (l.xRight ?? cw) <= mid + 1)).map(l => l.yBottom ?? l.yBaseline));
+    return Math.abs(foot('R') - foot('L')) > 2 * 17;
+  });
+  check('both columns end level on pages whose left column brings notes', uneven.length === 0, `${uneven.length} of ${body.length} pages uneven`);
+}
 
 // ── items 13/14: Shulchan Aruch — each commentary its own mark; the space between commentaries
 {

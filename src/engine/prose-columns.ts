@@ -233,6 +233,19 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     else if (last && last.kind === 'span' && kind === 'span') last.lines.push(...lines);
     else items.push({ kind, lines });
   }
+  // v0.10.89 (the user's Kedushat Levi) — a section heading imported from
+  // Word as a plain paragraph ("זכירת המן": one short centred line) keeps
+  // with the text after it, as a heading does; it was left alone at a
+  // column's foot with its section beginning on the next page.
+  const linesOfUnit = new Map<string, number>();
+  for (const it of items) for (const l of it.lines) if (l.unitId) linesOfUnit.set(l.unitId, (linesOfUnit.get(l.unitId) ?? 0) + 1);
+  const headish = (l: TypesetLine | undefined): boolean => {
+    if (!l) return false;
+    if (isHeadLine(l)) return true;
+    if (!l.unitId || linesOfUnit.get(l.unitId) !== 1) return false;
+    const centred = l.paragraphAlignment === 'center' || l.alignment === 'center';
+    return centred && l.words.filter(w => !w.isSpace && w.text.trim()).length <= 8;
+  };
 
   if (!sawFront || !bookStarted) frontUnitIds.clear();
 
@@ -403,7 +416,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           const h = lineH(rest[k], k, rest);
           const nextH = k + 1 < rest.length ? lineH(rest[k + 1], k + 1, rest) : 0;
           if (y + h > avail() + 0.01) break;
-          if (isHeadLine(rest[k]) && k + 1 < rest.length && y + h + nextH > avail() + 0.01 && placed.length > 0) break;
+          if (headish(rest[k]) && k + 1 < rest.length && y + h + nextH > avail() + 0.01 && placed.length > 0) break;
           if (pageChapter === undefined) pageChapter = chapterOfUnit.get(rest[k].unitId);
           if (startsUnit(item, lineIdx + k)) commitFootnotes(rest[k].unitId);
           placed.push(place(rest[k], 0, contentW, y));
@@ -547,7 +560,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         }
         // widow / orphan: nudge the split by one line when it helps
         const bad = (k: number) =>
-          (k > 0 && k < rest.length && isHeadLine(rest[k - 1])) || // heading at col foot
+          (k > 0 && k < rest.length && headish(rest[k - 1])) || // heading at col foot
           (k > 0 && k < rest.length && startUnit(k - 1) && !startUnit(k)) || // orphan at col foot
           (k < rest.length && k > 0 && !startUnit(k) && (k + 1 === rest.length || startUnit(k + 1))) || // widow at col head
           chalonHead(k); // a chalon split by the column break
@@ -555,7 +568,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         // a heading never ends a column; a lone first / last line moves
         // only when the columns still end level (v0.10.77) — unless the
         // strict setting is on, or the break would split a chalon
-        const headAtFoot = (k0: number) => (k0 > 0 && k0 < rest.length && isHeadLine(rest[k0 - 1])) || strictWidows || chalonHead(k0);
+        const headAtFoot = (k0: number) => (k0 > 0 && k0 < rest.length && headish(rest[k0 - 1])) || strictWidows || chalonHead(k0);
         if (bad(k)) {
           for (const d of [1, -1, 2, -2]) {
             const kk = k + d;
@@ -595,7 +608,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           for (let i = rest.length - 1; i >= 0 && groups.length < 8; ) {
             let j = i;
             while (j > 0 && rest[j - 1].unitId === rest[i].unitId) j--;
-            if (!isHeadLine(rest[j])) groups.push([j, i + 1]);
+            if (!headish(rest[j])) groups.push([j, i + 1]);
             i = j - 1;
           }
           let done = false;
@@ -649,10 +662,11 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           }
           return k;
         };
+        const sumUp = (a0: number, b0: number) => { let h = 0; for (let i = a0; i < b0; i++) h += hs[i]; return h; };
         const cols = (nudge: boolean) => {
         let kR = fill(0, nk => roomFor(nk));
         // a heading never ends a column: it moves with its text
-        while (kR > 1 && kR < rest.length && isHeadLine(rest[kR - 1])) kR--;
+        while (kR > 1 && kR < rest.length && headish(rest[kR - 1])) kR--;
         // orphan at the right column foot → move it over
         if (nudge && kR > 1 && kR < rest.length && startUnit(kR - 1) && !startUnit(kR)) kR--;
         // widow at the left column head → pull one more line back
@@ -669,20 +683,57 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           kR--;
           rightH = rightSpanH(kR);
         }
-        let kL = kR;
-        {
+        const leftFill = (kr: number, rh: number) => {
+          let k2 = kr;
           let h = 0;
-          while (kL < rest.length) {
-            const nextBottom = h + hs[kL];
-            const ascDesc = (rest[kL].ascent || (rest[kL].fontSizePt ?? input.fontSize) * 0.8) + (rest[kL].descent || (rest[kL].fontSizePt ?? input.fontSize) * 0.25);
+          while (k2 < rest.length) {
+            const nextBottom = h + hs[k2];
+            const ascDesc = (rest[k2].ascent || (rest[k2].fontSizePt ?? input.fontSize) * 0.8) + (rest[k2].descent || (rest[k2].fontSizePt ?? input.fontSize) * 0.25);
             const effBottom = Math.max(nextBottom, h + ascDesc);
-            const rLim = roomFor(kL + 1);
-            if (effBottom > rLim + 0.01 || rightH > rLim + 0.01) break;
+            const rLim = roomFor(k2 + 1);
+            if (effBottom > rLim + 0.01 || rh > rLim + 0.01) break;
             h = nextBottom;
-            kL++;
+            k2++;
+          }
+          return k2;
+        };
+        let kL = leftFill(kR, rightH);
+        // v0.10.89 (the user's Kedushat Levi, ספר הזכירות) — the notes of
+        // the paragraphs that start in the LEFT column raise the foot of
+        // both columns; the right column, filled first, was then too tall
+        // and the left one stopped after a few lines (half a column empty).
+        // Lines move over from the right column until both fit above the
+        // notes: the split that sets the most text, with level columns.
+        const lineH = lead || 14;
+        if (kL < rest.length && sumUp(kR, kL) < rightH - 2 * lineH) {
+          let bestR = kR;
+          let bestL = kL;
+          let bestDiff = rightH - sumUp(kR, kL);
+          for (let t = kR - 1; t >= 1 && kR - t <= 80; t--) {
+            if (headish(rest[t - 1]) || chalonHead(t)) continue;
+            if (nudge && startUnit(t - 1) && !startUnit(t)) continue;
+            if (nudge && t > 1 && !startUnit(t) && (t + 1 === rest.length || startUnit(t + 1))) continue;
+            const rh = rightSpanH(t);
+            if (rh > roomFor(t) + 0.01) continue;
+            let l = leftFill(t, rh);
+            while (l > t + 1 && l < rest.length && headish(rest[l - 1])) l--;
+            const diff = Math.abs(rh - sumUp(t, l));
+            // the columns must end level (within a line and a half)
+            if (diff <= lineH * 1.5 + 0.01 && (diff < bestDiff - 0.5 || (l > bestL && diff <= bestDiff + 0.5))) {
+              bestR = t;
+              bestL = l;
+              bestDiff = diff;
+            }
+            // the right column is already shorter than the left one
+            if (rh < sumUp(t, l) - lineH * 2) break;
+          }
+          if (bestR !== kR) {
+            kR = bestR;
+            rightH = rightSpanH(kR);
+            kL = bestL;
           }
         }
-        while (kL > kR + 1 && kL < rest.length && isHeadLine(rest[kL - 1])) kL--;
+        while (kL > kR + 1 && kL < rest.length && headish(rest[kL - 1])) kL--;
         if (nudge && kL > kR + 1 && kL < rest.length && startUnit(kL - 1) && !startUnit(kL)) kL--;
         if (nudge && kL > kR + 2 && kL < rest.length && !startUnit(kL) && (kL + 1 === rest.length || startUnit(kL + 1))) kL--;
         while (kL > kR + 1 && chalonHead(kL)) kL--;
@@ -702,6 +753,10 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           pageFull = true;
           break;
         }
+        // a heading (or a one-line centred section title) never ends a
+        // column, whichever way the columns were planned (v0.10.89)
+        while (kL > kR + 1 && kL < rest.length && headish(rest[kL - 1])) kL--;
+        while (kR > 1 && headish(rest[kR - 1])) kR--;
         takeRight = kR;
         takeTotal = Math.max(kL, Math.min(rest.length, 1));
         pageFull = true;
