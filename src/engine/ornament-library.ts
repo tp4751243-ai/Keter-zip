@@ -204,7 +204,45 @@ function buildPathOrnaments(): Record<string, PathOrnamentPart[]> {
     { d: 'M 50 12 C 54 4.5 66 4.5 70 12 C 66 19.5 54 19.5 50 12 Z', filled: false, weight: 1.1 },
     { d: circleD(60, 12, 1.6), filled: true, weight: 1 },
   ];
-  return { 'orn-tp-pearl-curl': pearl, 'orn-tp-knot-curl': knot };
+  // v0.10.89 — the three heading ornaments that had no drawing of their
+  // own (the page drew a diamond for each of them). Original shapes.
+  // Scroll (160 × 18): a cartouche with a diamond, rules out to rolled ends.
+  const scrollHalf: PathOrnamentPart[] = [
+    { d: 'M 63 9 L 22 9', filled: false, weight: 0.8 },
+    { d: 'M 22 9 C 16 9 12 5.4 14 3.4 C 15.6 1.8 18.6 2.8 18 5', filled: false, weight: 0.8 },
+    { d: 'M 22 9 C 16 9 12 12.6 14 14.6 C 15.6 16.2 18.6 15.2 18 13', filled: false, weight: 0.8 },
+    { d: circleD(8, 9, 1.2), filled: true, weight: 1 },
+  ];
+  const scroll: PathOrnamentPart[] = [
+    ...scrollHalf,
+    ...scrollHalf.map(p => ({ ...p, d: mirrorX(p.d, 160) })),
+    { d: 'M 68 3.5 L 92 3.5 C 97 3.5 97 14.5 92 14.5 L 68 14.5 C 63 14.5 63 3.5 68 3.5 Z', filled: false, weight: 1 },
+    { d: 'M 80 5.6 L 84.4 9 L 80 12.4 L 75.6 9 Z', filled: true, weight: 1 },
+  ];
+  // Thin flourish bar (220 × 10): a hairline each way from a small lens.
+  const barHalf: PathOrnamentPart[] = [
+    { d: 'M 12 5 L 96 5', filled: false, weight: 0.6 },
+    { d: circleD(8, 5, 1.1), filled: true, weight: 1 },
+  ];
+  const bar: PathOrnamentPart[] = [
+    ...barHalf,
+    ...barHalf.map(p => ({ ...p, d: mirrorX(p.d, 220) })),
+    { d: 'M 98 5 C 104 1 116 1 122 5 C 116 9 104 9 98 5 Z', filled: false, weight: 0.9 },
+    { d: circleD(110, 5, 1.3), filled: true, weight: 1 },
+  ];
+  // Closing finial (150 × 20): a drop between two arched stems with leaves.
+  const finialHalf: PathOrnamentPart[] = [
+    { d: 'M 68 10 C 58 4 46 4 38 10', filled: false, weight: 0.9 },
+    { d: 'M 38 10 L 13 10', filled: false, weight: 0.6 },
+    { d: circleD(10, 10, 1.3), filled: true, weight: 1 },
+    { d: 'M 60 10 C 55 13.4 48 14.4 44 12.2 C 49 10.2 55 9.4 60 10 Z', filled: true, weight: 1 },
+  ];
+  const finial: PathOrnamentPart[] = [
+    ...finialHalf,
+    ...finialHalf.map(p => ({ ...p, d: mirrorX(p.d, 150) })),
+    { d: 'M 75 2 C 80 8 80 13 75 18 C 70 13 70 8 75 2 Z', filled: true, weight: 1 },
+  ];
+  return { 'orn-tp-pearl-curl': pearl, 'orn-tp-knot-curl': knot, 'orn-siman-scroll': scroll, 'orn-header-bar': bar, 'orn-hadran-finial': finial };
 }
 
 const PATH_ORNAMENTS = buildPathOrnaments();
@@ -607,10 +645,16 @@ export class OrnamentLibraryEngine {
     const h = orn.height;
     const midX = x + w / 2;
     const midY = y + h / 2;
+    const color = orn.color || '#78350F';
+    // v0.10.89 — every ornament the heading list offers draws its own shape
+    if (this.TITLE_PAGE_ORNAMENT_VIEWBOX[orn.asset.id]) {
+      this.drawTitlePageOrnamentOnCanvas(ctx, orn.asset.id, x, y, w, h, color);
+      return;
+    }
 
     ctx.save();
-    ctx.strokeStyle = '#78350F';
-    ctx.fillStyle = '#78350F';
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
     ctx.lineWidth = 0.85;
 
     if (orn.asset.placement === 'chapter_opening') {
@@ -678,9 +722,15 @@ export class OrnamentLibraryEngine {
     const h = orn.height;
     const midX = x + w / 2;
     const midY = y + h / 2;
-
-    doc.setDrawColor(120, 53, 15); // #78350F
-    doc.setFillColor(120, 53, 15);
+    const color = orn.color || '#78350F';
+    if (this.TITLE_PAGE_ORNAMENT_VIEWBOX[orn.asset.id]) {
+      this.drawTitlePageOrnamentOnPdf(doc, orn.asset.id, x, y, w, h, color);
+      return;
+    }
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+    const [cr, cg, cb] = m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [120, 53, 15];
+    doc.setDrawColor(cr, cg, cb);
+    doc.setFillColor(cr, cg, cb);
     doc.setLineWidth(0.85);
 
     if (orn.asset.placement === 'chapter_opening') {
@@ -973,6 +1023,9 @@ export class OrnamentLibraryEngine {
     'orn-tp-ring-divider': { w: 140, h: 24 },
     'orn-tp-pearl-curl': { w: 120, h: 28 },
     'orn-tp-knot-curl': { w: 120, h: 24 },
+    'orn-siman-scroll': { w: 160, h: 18 },
+    'orn-header-bar': { w: 220, h: 10 },
+    'orn-hadran-finial': { w: 150, h: 20 },
   };
 
   /**

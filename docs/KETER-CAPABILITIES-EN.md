@@ -1,6 +1,6 @@
 # Keter — every capability, setting and feature
 
-The full list of what the software knows: 892 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
+The full list of what the software knows: 895 items in 50 sections. Written from the code (src/engine/capability-catalog.ts); a CI check fails if the code has a setting that is not named here. For each item: its name, where it lives in the settings (or its value), and the feature string that sets it — the words to train the software further with.
 
 ## Contents
 
@@ -41,8 +41,8 @@ The full list of what the software knows: 892 items in 50 sections. Written from
 35. Book specification 3 — Spacing (26)
 36. Book specification 4 — Margins (12)
 37. Book specification 5 — Header (20)
-38. Book specification 6 — Footer (5)
-39. Book specification 7 — Footnotes (36)
+38. Book specification 6 — Footer (6)
+39. Book specification 7 — Footnotes (38)
 40. Book specification 8 — Hakdama (introduction) (6)
 41. Book specification 9 — Haskamos (approbations) (5)
 42. Book specification 10 — Index and contents (7)
@@ -997,6 +997,7 @@ The foot line, catchword and foot content.
 | Name | Id | Feature string | What it does |
 |---|---|---|---|
 | Running foot on | `spec:footer.on` | `footer.on(…)` | used by the layout · Keter |
+| Never a widow or an orphan line | `spec:page.strictWidows` | `page.strictWidows(…)` | used by the layout · Keter |
 | Catchword at the foot | `spec:footer.catchword` | `footer.catchword(…)` | used by the layout · Keter |
 | Foot band height | `spec:footer.bandHeight` | `footer.bandHeight(…)` | used by the layout · pt · Keter |
 | Foot text | `spec:footer.text` | `footer.text(…)` | saved with the book, not used in the layout yet · Keter |
@@ -1040,6 +1041,8 @@ Notes, reference marks and anchors, cross-references and glosses.
 | Deletion mark | `spec:hagah.deletion` | `hagah.deletion(…)` | saved with the book, not used in the layout yet · round brackets / other · sheet row 304 |
 | Addition mark | `spec:hagah.addition` | `hagah.addition(…)` | saved with the book, not used in the layout yet · square brackets / other · sheet row 305 |
 | Variant readings apparatus | `spec:hagah.apparatusMode` | `hagah.apparatusMode(…)` | saved with the book, not used in the layout yet · per line / per word · sheet row 306 |
+| Space between commentaries side by side | `spec:sa.columnGap` | `sa.columnGap(…)` | used by the layout · pt · Keter |
+| Space between commentaries one above the other | `spec:sa.bandGap` | `sa.bandGap(…)` | used by the layout · pt · Keter |
 | Footnote size | `spec:notes.size` | `notes.size(…)` | used by the layout · pt · Keter |
 | Footnote placement | `spec:notes.placement` | `notes.placement(…)` | used by the layout · page foot / under the text · Keter |
 | Separator rule length (% of the column) | `spec:notes.separatorLength` | `notes.separatorLength(…)` | used by the layout · % · Keter |

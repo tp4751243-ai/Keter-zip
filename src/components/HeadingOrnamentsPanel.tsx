@@ -2,6 +2,7 @@ import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { HeadingOrnamentRule, ProfessionalDesignSettings } from '../types/design-settings';
 import { BUILTIN_ORNAMENTS } from '../engine/ornament-library';
+import { ornamentColorOf } from '../engine/color-schemes';
 
 /**
  * v0.10.64 — Book Design › Ornaments and frames: an ornament with every
@@ -18,6 +19,8 @@ const ROLES: Array<{ role: string; he: string; en: string }> = [
 const POSITIONS: Array<{ v: HeadingOrnamentRule['position']; he: string; en: string }> = [
   { v: 'above', he: 'מעל הכותרת', en: 'Above the heading' },
   { v: 'below', he: 'מתחת לכותרת', en: 'Below the heading' },
+  // v0.10.89 (the user's notes on 0.10.85) — beside the heading too
+  { v: 'sides', he: 'משני צידי הכותרת', en: 'On both sides of the heading' },
   { v: 'chapter_end', he: 'בסוף כל פרק', en: 'At the end of each chapter' },
 ];
 // v0.10.85 (the user's document, item 30) — every original divider the app
@@ -88,6 +91,42 @@ export const HeadingOrnamentsPanel: React.FC<{
               value={r.heightPt ?? ORNAMENTS.find(o => o.id === r.ornamentId)?.heightPt ?? 16}
               onChange={e => set(i, { heightPt: Math.max(6, Math.min(60, Number(e.target.value) || 16)) })}
             />
+          </label>
+          {r.position !== 'chapter_end' && (
+            <label className="flex flex-col gap-1">
+              <span>{he ? 'מרחק מהכותרת (נק׳)' : 'Distance from the heading (pt)'}</span>
+              <input
+                type="number"
+                min={0}
+                max={72}
+                data-testid="heading-ornament-gap"
+                className={`${sel} w-20`}
+                value={r.gapPt ?? 4}
+                onChange={e => set(i, { gapPt: Math.max(0, Math.min(72, Number(e.target.value) || 0)) })}
+              />
+            </label>
+          )}
+          <label className="flex flex-col gap-1">
+            <span>{he ? 'צבע' : 'Colour'}</span>
+            <span className="flex items-center gap-1.5">
+              <select
+                className={sel}
+                data-testid="heading-ornament-color-mode"
+                value={r.color && r.color !== 'auto' ? 'own' : 'auto'}
+                onChange={e => set(i, { color: e.target.value === 'auto' ? 'auto' : ornamentColorOf(undefined, designSettings) })}
+              >
+                <option value="auto">{he ? 'אוטומטי (לפי ערכת הצבעים)' : 'Automatic (the colour scheme)'}</option>
+                <option value="own">{he ? 'צבע לבחירה' : 'A colour of my choice'}</option>
+              </select>
+              <input
+                type="color"
+                data-testid="heading-ornament-color"
+                aria-label={he ? 'צבע העיטור' : 'Ornament colour'}
+                className="w-8 h-8 rounded border border-[var(--ui-border)] bg-transparent"
+                value={ornamentColorOf(r, designSettings)}
+                onChange={e => set(i, { color: e.target.value })}
+              />
+            </span>
           </label>
           <button type="button" className="p-2 text-[var(--ui-text-muted)] hover:text-[var(--ui-danger)]" title={he ? 'הסר' : 'Remove'} onClick={() => save(rules.filter((_, k) => k !== i))}>
             <Trash2 className="w-4 h-4" />

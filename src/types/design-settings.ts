@@ -582,6 +582,12 @@ export interface PageElementsDesignSettings {
   headBand?: boolean;
   /** Version of the trained two-column sefer design this book has (2: blank line between paragraphs). */
   twoColumnSeferVersion?: number;
+  /**
+   * v0.10.89 — strict: no paragraph's first line alone at a column / page
+   * foot and no last line alone at a head, even when the columns then need
+   * their line gaps opened a little to end level.
+   */
+  strictWidowsOrphans?: boolean;
   /** Running-head size ÷ body size for the split-title head (default 1.3). */
   headerScale?: number;
   /** v0.10.70 — split head: the topic (perek / parsha) size ÷ the title size (default 1; the one-column reference 0.85). */
@@ -599,6 +605,11 @@ export interface PageElementsDesignSettings {
    * imported title), e.g. { "b": "יכין" }. Empty = the imported title.
    */
   commentaryTitles?: Record<string, string>;
+  /** v0.10.89 — each commentary's mark, by its key: 'auto' | 'paren' | 'square' | 'curly' | 'half' | 'plain' */
+  commentaryMarkStyles?: Record<string, string>;
+  /** v0.10.89 — Shulchan Aruch: the space between commentaries side by side / one above the other (pt) */
+  saColumnGapPt?: number;
+  saBandGapPt?: number;
   /** v0.10.85 — text boxes (streams) moved on the page; see engine/text-box-offsets.ts */
   textBoxOffsets?: {
     all?: Record<string, { dxPt: number; dyPt: number }>;
@@ -677,12 +688,31 @@ export interface PageElementsDesignSettings {
 /** v0.10.64 — an ornament set with every heading of a type. */
 export interface HeadingOrnamentRule {
   role: string;
-  /** above the heading, below it, or at the end of each chapter (before the next heading) */
-  position: 'above' | 'below' | 'chapter_end';
+  /** above the heading, below it, on both sides of it, or at the end of each chapter (before the next heading) */
+  position: 'above' | 'below' | 'sides' | 'chapter_end';
   /** a built-in ornament (engine/ornament-library.ts) */
   ornamentId: string;
   /** drawn height (pt); unset = the ornament's own */
   heightPt?: number;
+  /** v0.10.89 — distance between the heading and the ornament (pt); unset = 4 */
+  gapPt?: number;
+  /** v0.10.89 — 'auto' (or unset) follows the book's colour scheme; otherwise a #rrggbb colour */
+  color?: string;
+}
+
+/**
+ * v0.10.89 — the book's colour scheme (the user: "colour schemes suited to
+ * sifrei kodesh"): the paper, the ornaments and rules set to 'auto', and
+ * the headings.
+ */
+export interface BookColorScheme {
+  id: string;
+  /** page background; '' = white paper */
+  page: string;
+  /** ornaments, separators */
+  ornament: string;
+  /** chapter and section headings */
+  heading: string;
 }
 
 /** v0.10.64 — headings set in the outer margin beside the paragraph after them. */
@@ -1468,6 +1498,8 @@ export interface ProfessionalDesignSettings {
    * colour the user picked. Drawn on the canvas and in the PDF.
    */
   pageBackground?: { color?: string };
+  /** v0.10.89 — the book's colour scheme (engine/color-schemes.ts) */
+  colorScheme?: BookColorScheme;
   projectId?: string;
   version: number;
   revision: number;

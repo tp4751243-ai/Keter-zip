@@ -41,6 +41,46 @@ interface PoolWorker {
   busyUnits?: unknown;
   /** v0.10.86 — rejects the job this worker is on (when it is stopped) */
   abortJob?: (err: Error) => void;
+  /** v0.10.89 — the worker started in place of this one when it crashed or stalled */
+  replacement?: PoolWorker;
+}
+
+/**
+ * v0.10.89 (the user's notes on 0.10.85: "the program gets stuck in the
+ * middle of a layout — the most important thing") — why a background
+ * layout failed:
+ *  - 'unavailable': no worker could start here (lay out in the window);
+ *  - 'crashed': the worker died (out of memory, a fatal error) — no
+ *    answer would ever have come, and the spinner turned for ever;
+ *  - 'stalled': the worker sent nothing for two minutes;
+ *  - 'engine': the layout itself threw (the window would throw too).
+ * A crash or a stall is tried once more on a fresh worker.
+ */
+export type LayoutFailure = 'unavailable' | 'crashed' | 'stalled' | 'engine';
+export class LayoutError extends Error {
+  constructor(public kind: LayoutFailure, message: string) {
+    super(message);
+  }
+}
+/** a worker that says nothing (no progress, no pages) this long is stuck
+ *  (`globalThis.__tzuraLayoutStallMs` shortens it for the app tests) */
+const stallMs = (): number => {
+  const t = (globalThis as { __tzuraLayoutStallMs?: unknown }).__tzuraLayoutStallMs;
+  return typeof t === 'number' && t >= 1000 ? t : 120_000;
+};
+
+/** Stop a worker that crashed or stalled; a fresh one takes its place in the pool. */
+function retireWorker(pw: PoolWorker): PoolWorker {
+  if (pw.replacement) return pw.replacement;
+  try {
+    pw.w.terminate();
+  } catch {
+    /* already gone */
+  }
+  const fresh = startWorker();
+  pw.replacement = fresh;
+  pool = pool.map(p => (p === pw ? fresh : p));
+  return fresh;
 }
 
 /** v0.10.66 — how long the last layout took and what it re-used (status bar). */
@@ -89,7 +129,7 @@ function startWorker(): PoolWorker {
         }
       };
       w.addEventListener('message', onMsg);
-      w.addEventListener('error', ev => reject(new Error(ev.message || 'layout worker failed')), { once: true });
+      w.addEventListener('error', ev => reject(new LayoutError('unavailable', ev.message || 'layout worker failed')), { once: true });
       w.postMessage({ type: 'fonts', fonts }, fonts.map(f => f.data));
     });
   })();
@@ -133,25 +173,50 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, o
     // v0.10.85 — a big book arrives in slices of pages before 'done'
     const sliced: Array<PageTypesetResult | undefined> = [];
     let gotSlices = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      if (watchdog !== undefined) clearTimeout(watchdog);
+      pw.w.removeEventListener('message', onMsg);
+      pw.w.removeEventListener('error', onCrash);
+      pw.w.removeEventListener('messageerror', onCrash);
+      pw.busy = false;
+      pw.abortJob = undefined;
+      pw.busyUnits = undefined;
+    };
+    // v0.10.89 — a worker that died or went silent fails the job (it used
+    // to leave the layout waiting for ever)
+    const onCrash = (ev: Event) => {
+      ev.preventDefault?.();
+      finish();
+      retireWorker(pw);
+      reject(new LayoutError('crashed', (ev as ErrorEvent).message || 'the layout worker stopped'));
+    };
+    const arm = () => {
+      if (watchdog !== undefined) clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        finish();
+        retireWorker(pw);
+        reject(new LayoutError('stalled', `the layout worker sent nothing for ${Math.round(stallMs() / 1000)}s`));
+      }, stallMs());
+    };
     const onMsg = (e: MessageEvent) => {
       const m = e.data;
       if (m?.id !== id || m?.chunk !== msg.chunk) return;
       if (m.type === 'progress') {
+        arm();
         onFraction?.(m.fraction as number);
         return;
       }
       if (m.type === 'pages') {
+        arm();
         gotSlices = true;
         const got = isPackedPages(m.pages) ? unpackPages(m.pages) : (m.pages as PageTypesetResult[]);
         got.forEach((p, k) => (sliced[(m.start as number) + k] = p ?? undefined));
         return;
       }
-      pw.w.removeEventListener('message', onMsg);
-      pw.busy = false;
-      pw.abortJob = undefined;
-      pw.busyUnits = undefined;
+      finish();
       if (m.type !== 'done') {
-        reject(new Error(m.message));
+        reject(new LayoutError('engine', String(m.message)));
         return;
       }
       let doc = m.doc as BookTypesetDocument;
@@ -174,10 +239,13 @@ function runOnWorker(pw: PoolWorker, msg: Record<string, unknown>, id: number, o
       resolve({ doc, timing: m.timing as WorkerTiming | undefined });
     };
     pw.w.addEventListener('message', onMsg);
+    pw.w.addEventListener('error', onCrash);
+    pw.w.addEventListener('messageerror', onCrash);
+    arm();
     pw.busy = true;
     pw.busyUnits = (msg as { units?: unknown }).units ?? currentUnitsOf.get(pw);
     pw.abortJob = err => {
-      pw.w.removeEventListener('message', onMsg);
+      finish();
       reject(err);
     };
     pw.w.postMessage(flow ? { ...msg, baseOk: pw.lastFlowDoc !== null } : msg);
@@ -228,8 +296,27 @@ export async function layoutInBackground(
     currentUnitsOf.set(pw, input.units);
   }
 
+  // v0.10.89 — a job whose worker crashed or stalled runs once more on a
+  // fresh worker; a second failure is reported (never a frozen window)
+  const runJob = async (wi: number, msg: Record<string, unknown>, onF?: (fraction: number) => void) => {
+    try {
+      return await runOnWorker(workers[wi], msg, id, onF);
+    } catch (err) {
+      const kind = (err as LayoutError).kind;
+      if ((kind !== 'crashed' && kind !== 'stalled') || id !== nextId) throw err;
+      const fresh = workers[wi].replacement ?? retireWorker(workers[wi]);
+      workers[wi] = fresh;
+      await fresh.ready;
+      if (id !== nextId) throw new Error('superseded');
+      fresh.w.postMessage({ type: 'input', id, input });
+      fresh.inputId = id;
+      currentUnitsOf.set(fresh, input.units);
+      return await runOnWorker(fresh, msg, id, onF);
+    }
+  };
+
   if (!amudim) {
-    const { doc, timing } = await runOnWorker(workers[0], { type: 'layout', id, chunk: 0 }, id, f => {
+    const { doc, timing } = await runJob(0, { type: 'layout', id, chunk: 0 }, f => {
       if (id === nextId) onFraction?.(f);
     });
     if (id !== nextId) throw new Error('superseded');
@@ -254,7 +341,7 @@ export async function layoutInBackground(
   const runWorker = async (wi: number) => {
     for (let si = wi; si < shares.length; si += size) {
       if (id !== nextId) return; // superseded: send nothing more
-      const r = await runOnWorker(workers[wi], { type: 'layout', id, chunk: si, amudSubset: shares[si] }, id);
+      const r = await runJob(wi, { type: 'layout', id, chunk: si, amudSubset: shares[si] });
       done[si] = r.doc;
       agg.layoutMs += r.timing?.layoutMs ?? 0;
       agg.paragraphsReused += r.timing?.paragraphsReused ?? 0;
@@ -275,7 +362,7 @@ export async function layoutInBackground(
   // v0.10.85 (the user's document) — amudim that leave pages half empty:
   // the whole book flows page after page instead
   if (input.designSettings?.ravText?.amudPerPage !== true && amudPagesUnderFull(doc.pages)) {
-    const r = await runOnWorker(workers[0], { type: 'layout', id, chunk: 0, forceFlow: true }, id, f => {
+    const r = await runJob(0, { type: 'layout', id, chunk: 0, forceFlow: true }, f => {
       if (id === nextId) onFraction?.(f);
     });
     if (id !== nextId) throw new Error('superseded');

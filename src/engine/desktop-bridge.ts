@@ -27,6 +27,9 @@ export interface KeterDesktopBridge {
   saveProject?: (o: { data: string }) => Promise<{ saved: boolean; name?: string }>;
   openProject?: () => Promise<{ canceled: boolean; name?: string; data?: string }>;
   forgetProjectFile?: () => Promise<boolean>;
+  rememberProjectFile?: (projectId: string) => Promise<boolean>;
+  adoptProjectFile?: (projectId: string) => Promise<{ adopted: boolean; name?: string }>;
+  adoptPickedProjectFile?: (file: File) => Promise<{ adopted: boolean; name?: string }>;
   onCloseRequested?: (cb: () => void) => () => void;
   replyClose?: (answer: CloseAnswer) => void;
   quit?: () => void;

@@ -580,6 +580,8 @@ export interface PlacedOrnament {
   width: number;
   height: number;
   unitId?: string;
+  /** v0.10.89 — the drawing colour (#rrggbb); unset = the classic brown */
+  color?: string;
 }
 
 export interface TableCell {
@@ -1011,6 +1013,8 @@ export interface BookTypesetDocument {
   totalPages: number;
   geometry: PageGeometry;
   links?: RavTextLink[];
+  /** v0.10.89 — the commentaries of a Shulchan Aruch page and each one's mark (settings list them) */
+  commentaryBands?: Array<{ key: string; title: string; mark?: string }>;
   sourceFontFamily?: string;
   rashiFontFamily?: string;
   tosafotFontFamily?: string;

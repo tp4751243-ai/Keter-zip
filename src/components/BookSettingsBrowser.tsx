@@ -24,6 +24,7 @@ import { HeadingOrnamentsPanel } from './HeadingOrnamentsPanel';
 import { TitlePageBorderPreview } from './TitlePageBorderPreview';
 import { coverArtStyleOf } from '../engine/title-page-templates';
 import { CoverDesignGallery } from './CoverDesignGallery';
+import { COLOR_SCHEMES, applyColorScheme } from '../engine/color-schemes';
 import { coverArtDataUrl } from '../engine/cover-art';
 import { TocOptionsPanel } from './TocOptionsPanel';
 import { SideHeadingsPanel } from './SideHeadingsPanel';
@@ -72,9 +73,9 @@ const AREAS: ReadonlyArray<{ id: AreaId; he: string; en: string; descHe: string;
 const AREA_IDS: Record<AreaId, string[]> = {
   page: ['page.width', 'page.height', 'page.orientation', 'page.facing', 'margin.top', 'margin.bottom', 'margin.inside', 'margin.outside', 'page.columns', 'page.gutter'],
   styles: ['char.fontFamily', 'char.fontStyle', 'char.fontSize', 'char.leading', 'char.tracking', 'char.color', 'char.direction'],
-  para: ['para.align', 'para.lastLineAlign', 'break.noSingleWordLastLine', 'para.firstIndent', 'para.chalonWords', 'para.openingWords', 'para.openingWordsScale', 'para.spaceBefore', 'para.spaceAfter', 'just.maxStretch', 'page.headingsInColumn', 'just.wordSpaceMin', 'just.wordSpaceMax', 'just.composer'],
-  notes: ['notes.layout', 'notes.numberFormat', 'anchor.brackets', 'notes.restart', 'hagah.mark', 'notes.maxArea'],
-  head: ['num.on', 'num.style', 'num.pagePosition', 'num.geresh', 'num.dafPrefix', 'num.startDaf', 'header.on', 'header.type', 'header.position', 'header.font', 'header.size', 'header.centerText'],
+  para: ['para.align', 'para.lastLineAlign', 'break.noSingleWordLastLine', 'para.firstIndent', 'para.chalonWords', 'para.openingWords', 'para.openingWordsScale', 'para.spaceBefore', 'para.spaceAfter', 'just.maxStretch', 'page.headingsInColumn', 'just.wordSpaceMin', 'just.wordSpaceMax', 'just.composer', 'page.strictWidows'],
+  notes: ['notes.layout', 'notes.numberFormat', 'anchor.brackets', 'notes.restart', 'hagah.mark', 'notes.maxArea', 'sa.columnGap', 'sa.bandGap'],
+  head: ['num.on', 'num.style', 'num.pagePosition', 'num.geresh', 'num.dafPrefix', 'num.startDaf', 'footer.catchword', 'header.on', 'header.type', 'header.position', 'header.font', 'header.size', 'header.centerText'],
   title: [],
   toc: ['special.toc'],
 };
@@ -283,6 +284,8 @@ export const BookSettingsBrowser: React.FC<{
   onEditTitlePage?: () => void;
   /** v0.10.83 — the styles the book's text uses (paragraph roles). */
   usedRoles?: ContentRole[];
+  /** v0.10.89 — the book's commentaries (a Shulchan Aruch page), for each one's mark */
+  commentaryBands?: Array<{ key: string; title: string; mark?: string }>;
   /** v0.10.83 — the Word styles each style came from (shown under its name). */
   wordStylesByRole?: Partial<Record<ContentRole, string[]>>;
   /** v0.10.83 — the language of the book ('yi' / 'he' → right to left). */
@@ -293,7 +296,7 @@ export const BookSettingsBrowser: React.FC<{
    * view and shows every change.
    */
   docked?: boolean;
-}> = ({ designSettings, onApply, fonts = [], bookTitle, bookTypeLabel, onClose, initialArea = null, initialRole = null, onEditTitlePage, usedRoles = [], wordStylesByRole = {}, bookLanguage, docked = false }) => {
+}> = ({ designSettings, onApply, fonts = [], bookTitle, bookTypeLabel, onClose, initialArea = null, initialRole = null, onEditTitlePage, usedRoles = [], wordStylesByRole = {}, bookLanguage, docked = false, commentaryBands = [] }) => {
   const { lang, dir } = useLanguage();
   const he = lang !== 'en';
   const toArea = (a: string | null): AreaId | null =>
@@ -514,6 +517,36 @@ export const BookSettingsBrowser: React.FC<{
               </div>
             </div>
             <Num id="page.gutter" label={he ? 'רווח בין הטורים' : 'Gap between columns'} min={0} max={40} />
+          </div>
+        </Panel>
+
+        {/* v0.10.89 (the user's notes on 0.10.85) — colour schemes for
+            sifrei kodesh: paper, headings and ornaments together. */}
+        <Panel
+          title={he ? 'ערכת צבעים' : 'Colour scheme'}
+          hint={he ? 'צבע הנייר, הכותרות והעיטורים יחד. הטקסט נשאר שחור. עיטור שצבעו "אוטומטי" מקבל את צבע הערכה.' : 'The paper, the headings and the ornaments together. The text stays black. Ornaments set to "automatic" take the scheme\'s colour.'}
+          testId="book-design-panel-colors"
+        >
+          <div className="grid grid-cols-2 gap-2" role="group">
+            {COLOR_SCHEMES.map(c => {
+              const active = designSettings.colorScheme?.id === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`book-design-scheme-${c.id}`}
+                  onClick={() => onApply(applyColorScheme(designSettings, c.id), `colour scheme(${c.id})`)}
+                  className={`${seg(active)} flex items-center gap-2 text-start`}
+                >
+                  <span className="inline-flex items-center justify-center w-9 h-6 rounded border border-[var(--ui-border)] shrink-0" style={{ background: c.page || '#FFFFFF' }} aria-hidden="true">
+                    <span className="block w-2.5 h-2.5 rotate-45" style={{ background: c.ornament }} />
+                    <span className="block w-3 h-1 ms-1 rounded-sm" style={{ background: c.heading }} />
+                  </span>
+                  <span className="text-sm">{he ? c.he : c.en}</span>
+                </button>
+              );
+            })}
           </div>
         </Panel>
 
@@ -750,6 +783,8 @@ export const BookSettingsBrowser: React.FC<{
         <Panel title={he ? 'אותיות ושורות' : 'Letters and lines'} testId="book-design-panel-letters">
           <YesNo id="just.maxStretch" label={he ? 'הרחבת אותיות (למילוי השורה, כמו בדפוס הישן)' : 'Letter stretching (to fill the line, as in the old prints)'} value={stretchOn} onSet={b => (b ? clearSpec(['just.maxStretch'], 'just.maxStretch(auto)') : change('just.maxStretch', 0))} />
           <YesNo id="page.headingsInColumn" label={he ? 'כותרות בתוך הטור (לא לרוחב העמוד)' : 'Headings inside the column (not across the page)'} />
+          {/* v0.10.89 (the user's notes on 0.10.85) — a hard rule */}
+          <YesNo id="page.strictWidows" label={he ? 'איסור מוחלט על שורה יתומה או אלמנה (שורה בודדת של פסקה בסוף טור או בראשו)' : 'Never a widow or an orphan (a paragraph\'s lone line at a column foot or head)'} />
         </Panel>
 
         <details className={`${card} mb-3 overflow-hidden`} data-testid="book-design-advanced">
@@ -808,6 +843,51 @@ export const BookSettingsBrowser: React.FC<{
             <Forward className="w-3.5 h-3.5" />
           </button>
         </Panel>
+        {/* v0.10.89 (the user's notes on 0.10.85) — several commentaries on one
+            text: each its own mark, and the space between them */}
+        {commentaryBands.length > 0 && (
+          <Panel
+            title={he ? 'המפרשים' : 'The commentaries'}
+            hint={he ? 'לכל מפרש סוג ציון משלו, והרווח בין מפרש למפרש.' : 'Each commentary its own kind of mark, and the space between commentaries.'}
+            testId="book-design-panel-commentaries"
+          >
+            <div className="space-y-2">
+              {commentaryBands.map(b => {
+                const own = designSettings.pageElements?.commentaryMarkStyles?.[b.key];
+                const cur = own && own !== 'auto' ? own : 'auto';
+                const auto = b.mark ?? 'paren';
+                const ex = (st: string) => (st === 'square' ? '[א]' : st === 'curly' ? '{א}' : st === 'half' ? 'א)' : st === 'plain' ? 'א' : '(א)');
+                return (
+                  <label key={b.key} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="text-[var(--ui-text-primary)] truncate">{b.title}</span>
+                    <select
+                      data-testid={`book-design-mark-${b.key}`}
+                      value={cur}
+                      onChange={e => {
+                        const nextMap = { ...(designSettings.pageElements?.commentaryMarkStyles ?? {}) };
+                        if (e.target.value === 'auto') delete nextMap[b.key];
+                        else nextMap[b.key] = e.target.value;
+                        onApply({ ...designSettings, pageElements: { ...designSettings.pageElements, commentaryMarkStyles: nextMap } }, `commentary mark(${b.title}: ${e.target.value})`);
+                      }}
+                      className="px-2 py-1.5 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)] text-sm"
+                    >
+                      <option value="auto">{he ? `אוטומטי — ${ex(auto)}` : `Automatic — ${ex(auto)}`}</option>
+                      <option value="paren">{he ? 'סוגריים עגולים (א)' : 'Round brackets (א)'}</option>
+                      <option value="square">{he ? 'סוגריים מרובעים [א]' : 'Square brackets [א]'}</option>
+                      <option value="curly">{he ? 'סוגריים מסולסלים {א}' : 'Curly brackets {א}'}</option>
+                      <option value="half">{he ? 'סוגר אחד א)' : 'One bracket א)'}</option>
+                      <option value="plain">{he ? 'בלי סוגריים — האות לבד' : 'No brackets — the letter alone'}</option>
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-2 gap-3 mt-3">
+              <Num id="sa.columnGap" label={he ? 'רווח בין מפרשים זה לצד זה' : 'Space side by side'} min={2} max={40} />
+              <Num id="sa.bandGap" label={he ? 'רווח בין מפרשים זה מעל זה' : 'Space one above the other'} min={0} max={40} />
+            </div>
+          </Panel>
+        )}
         <Panel title={he ? 'העיטור בין הטקסט להערות' : 'The ornament between the text and the notes'} testId="book-design-panel-separator">
           <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(120px,1fr))]">
             {FOOTNOTE_SEPARATOR_ORNAMENTS.map(o => (

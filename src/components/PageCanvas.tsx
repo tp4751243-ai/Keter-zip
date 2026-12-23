@@ -50,6 +50,8 @@ import {
 // v0.5.0 Part C — Module 8: contenteditable overlay editor (one import;
 // the overlay itself lives in ./InlineTextEditor). --- BEGIN Part C import ---
 import { InlineTextEditor } from './InlineTextEditor';
+import { FrameTextEditor, type FrameEditorParagraph } from './FrameTextEditor';
+import type { FrameBlock, FrameParagraph } from '../engine/frame-edit';
 import type { InlineFormatPatch } from './InlineTextEditor';
 // v0.5.0 (Title Page / Shaar Blat builder): the title-page overlay.
 import { TitlePageOverlay } from './TitlePageOverlay';
@@ -144,6 +146,9 @@ interface PageCanvasProps {
     parts: string[],
     options: { pageWordStartIndex: number; pageWordEndIndexExclusive: number }
   ) => boolean;
+  /** v0.10.89 — the whole text frame was edited in place (FrameTextEditor):
+   *  the frame's paragraphs as they were, and the editor's blocks now. */
+  onCommitFrameEdit?: (frame: FrameParagraph[], blocks: FrameBlock[]) => void;
   /** v0.10.59 — where the inline editor puts the caret for this unit. */
   editCaretHint?: { unitId: string; caret: 'start' | 'all' | { fromEnd: number } } | null;
 
@@ -364,6 +369,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onSplitEditUnit,
   onMergeEditUnitBackward,
   onCommitEditParagraphs,
+  onCommitFrameEdit,
   editCaretHint = null,
   // v0.5.0 Part C — Module 8 (see the props block above).
   enableContentEditableEditing = false,
@@ -2132,6 +2138,128 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     return [line.sideHeading ? right - span : Math.max(0, right - span), right];
   };
 
+  /**
+   * v0.10.89 (the user's notes on 0.10.85, item 1) — the text frame around
+   * the paragraph being edited, as one editor: every paragraph of the same
+   * stream on this page whose lines stand in the edited paragraph's column
+   * (on a two-column page, that column; on a custom page, that box).
+   */
+  const buildFrameEditor = (): React.ReactNode => {
+    if (!activeUnitMap || !activeEditUnit || !onCommitFrameEdit) return null;
+    const firstLine = activeUnitMap.lines[0]?.lineObj;
+    if (!firstLine) return null;
+    const groupOf = (key: string) => key.replace(/-\d+$/, '');
+    const g = groupOf(activeUnitMap.lines[0].lineKey);
+    const flow = g === 'src' || g === 'col2';
+    const groups: Array<[string, TypesetLine[]]> = [
+      ['src', typesetResult.sourceLines || []],
+      ['col2', typesetResult.column2Lines || []],
+      ['rashi', typesetResult.rashiLines || []],
+      ['tosafot', typesetResult.tosafotLines || []],
+      ['margin', typesetResult.marginLines || []],
+      ['tertiary', typesetResult.tertiaryLines || []],
+      ['fn', typesetResult.footnoteLines || []],
+    ];
+    const span = lineSpanPt(firstLine);
+    const boxId = firstLine.customLayoutBoxId;
+    const lines = groups
+      .filter(([k]) => (flow ? k === 'src' || k === 'col2' : k === g))
+      .flatMap(([, ls]) => ls)
+      .filter(l => l.role !== 'continuation' && l.words.some(w => !w.isSpace && w.text.trim()))
+      .filter(l => (boxId ? l.customLayoutBoxId === boxId : true))
+      .filter(l => {
+        const [a, b] = lineSpanPt(l);
+        return Math.min(b, span[1]) - Math.max(a, span[0]) > 1;
+      });
+    const top = (l: TypesetLine) => l.yTop ?? l.yBaseline - l.ascent;
+    const bottom = (l: TypesetLine) => l.yBottom ?? l.yBaseline + l.descent;
+    lines.sort((a, b) => top(a) - top(b));
+    const unitIds: string[] = [];
+    for (const l of lines) {
+      for (const w of l.words) {
+        const id = w.unitId ?? l.unitId;
+        if (!w.isSpace && id && !unitIds.includes(id)) unitIds.push(id);
+      }
+    }
+    if (!unitIds.includes(activeEditUnit.id)) return null;
+    const frame: FrameParagraph[] = [];
+    const paras: FrameEditorParagraph[] = [];
+    let prevBottom: number | null = null;
+    let frameCaretBase = 0;
+    for (const id of unitIds) {
+      const unit = units.find(u => u.id === id);
+      if (!unit) continue;
+      const map = InPlaceEditEngine.buildUnitPageTextMap(typesetResult, id, unit);
+      if (!map || !map.unitPageText.trim()) continue;
+      // only the paragraph's words that stand in THIS frame (a paragraph
+      // that goes on in the next column shows its part here)
+      const inFrame = map.words.filter(w => lines.includes(w.lineObj));
+      if (!inFrame.length) continue;
+      const i0 = Math.min(...inFrame.map(w => w.wordIndexInUnitSlice));
+      const i1 = Math.max(...inFrame.map(w => w.wordIndexInUnitSlice)) + 1;
+      const mine = map.words.slice(i0, i1);
+      const text = mine.map(w => w.text).join(' ');
+      const charBase = mine[0].charStart;
+      if (id === activeEditUnit.id) frameCaretBase = charBase;
+      const own = map.lines.map(x => x.lineObj).filter(l => lines.includes(l));
+      const ls = own.length ? own : map.lines.map(x => x.lineObj);
+      const l0 = ls[0];
+      const sizePt = l0.fontSizePt ?? 14;
+      const lead = ls.length > 1 && ls[1].yBaseline > ls[0].yBaseline ? ls[1].yBaseline - ls[0].yBaseline : (l0.leadingPt || sizePt * 1.35);
+      const isHead = unit.role === 'heading' || unit.role === 'chapter' || unit.role === 'subheading';
+      const align: FrameEditorParagraph['align'] = l0.paragraphAlignment ?? l0.alignment ?? (isHead ? 'center' : 'justify');
+      const gap = prevBottom === null ? 0 : Math.max(0, Math.min(lead * 3, top(l0) - prevBottom - (lead - sizePt)));
+      prevBottom = Math.max(...ls.map(bottom));
+      frame.push({ unitId: id, start: map.pageWordStartIndex + i0, end: map.pageWordStartIndex + i1, text });
+      paras.push({
+        unitId: id,
+        text,
+        fontFamily:
+          l0.fontFamily ||
+          (l0.role === 'primary_comment' ? selectedRashiFont : l0.role === 'secondary_comment' ? selectedTosafotFont : selectedFont),
+        fontSizePx: sizePt * scale,
+        lineHeightPx: lead * scale,
+        align,
+        bold: isHead || (l0.fontWeight ?? 400) >= 600,
+        dir: /[\u0590-\u05FF]/.test(map.unitPageText) ? 'rtl' : 'ltr',
+        spaceBeforePx: gap * scale,
+      });
+    }
+    if (!paras.length) return null;
+    const leftPt = Math.min(...lines.map(l => lineSpanPt(l)[0]));
+    const rightPt = Math.max(...lines.map(l => lineSpanPt(l)[1]));
+    const topPx = Math.max(0, Math.min(...lines.map(top)) * scale);
+    const bottomPx = Math.max(...lines.map(bottom)) * scale;
+    const caret =
+      inPlaceSelection?.unitId === activeEditUnit.id
+        ? { anchor: Math.max(0, inPlaceSelection.anchorOffset - frameCaretBase), focus: Math.max(0, inPlaceSelection.focusOffset - frameCaretBase) }
+        : undefined;
+    const frameKey = `${typesetResult.pageIndex}:${unitIds.join(',')}`;
+    return (
+      <div
+        className="absolute z-40"
+        style={{ left: `${leftPt * scale}px`, width: `${Math.max(60, (rightPt - leftPt) * scale)}px`, top: `${topPx}px` }}
+        onClick={e => e.stopPropagation()}
+        onMouseDown={e => e.stopPropagation()}
+      >
+        <FrameTextEditor
+          key={frameKey}
+          paragraphs={paras}
+          focusUnitId={activeEditUnit.id}
+          focusRange={caret}
+          background={pageBackground?.color || typesetResult.designSettings?.pageBackground?.color || '#FFFFFF'}
+          minHeightPx={Math.max(24, bottomPx - topPx)}
+          maxHeightPx={Math.max(24, bottomPx - topPx)}
+          onCommit={blocks => {
+            onCommitFrameEdit(frame, blocks);
+            exitInPlaceEditing();
+          }}
+          onCancel={() => exitInPlaceEditing()}
+        />
+      </div>
+    );
+  };
+
   // v0.10.45 — React keys of this render's lines. Pagination numbers every
   // page's lines uniquely, but a repeated key (an older saved book, a line a
   // page-break moved here) made React keep the previous page's lines on
@@ -3482,6 +3610,12 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 activeUnitMap &&
                 activeEditUnit &&
                 (() => {
+                  // v0.10.89 (the user's notes on 0.10.85, item 1) — the whole
+                  // frame is edited in place, as in DesignCraft (see
+                  // FrameTextEditor); the one-paragraph box below stays for
+                  // hosts that do not take a frame edit.
+                  const frameEditor = onCommitFrameEdit ? buildFrameEditor() : null;
+                  if (frameEditor) return frameEditor;
                   const firstLine = activeUnitMap.lines[0]?.lineObj;
                   const pageText = activeUnitMap.unitPageText;
                   // v0.10.41 (overlap audit): the editor covers exactly the
@@ -4073,6 +4207,24 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                 const w = orn.width * scale;
                 const h = orn.height * scale;
                 const crown = orn.asset.placement === 'chapter_opening';
+                const oc = /^#[0-9a-f]{6}$/i.test(orn.color ?? '') ? orn.color! : '#78350F';
+                // v0.10.89 — every ornament of the heading list draws its own shape, in its colour
+                const vb = OrnamentLibraryEngine.TITLE_PAGE_ORNAMENT_VIEWBOX[orn.asset.id];
+                if (vb) {
+                  return (
+                    <svg
+                      key={`orn-${oi}`}
+                      data-testid="page-ornament"
+                      data-ornament-id={orn.asset.id}
+                      className="absolute pointer-events-none"
+                      style={{ left: `${x}px`, top: `${orn.y * scale}px`, width: `${w}px`, height: `${h}px` }}
+                      viewBox={`0 0 ${vb.w} ${vb.h}`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                      dangerouslySetInnerHTML={{ __html: OrnamentLibraryEngine.titlePageOrnamentSvgMarkup(orn.asset.id, oc) }}
+                    />
+                  );
+                }
                 return (
                   <svg
                     key={`orn-${oi}`}
@@ -4084,13 +4236,13 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                     aria-hidden="true"
                   >
                     {crown ? (
-                      <g stroke="#78350F" fill="none" strokeWidth={0.85}>
+                      <g stroke={oc} fill="none" strokeWidth={0.85}>
                         <path d={`M6 ${orn.height / 2 + 3} L${orn.width / 2 - 18} ${orn.height / 2 + 3} M${orn.width / 2 + 18} ${orn.height / 2 + 3} L${orn.width - 6} ${orn.height / 2 + 3}`} />
                         <path d={`M${orn.width / 2 - 12} ${orn.height / 2 + 4} Q${orn.width / 2} 2 ${orn.width / 2 + 12} ${orn.height / 2 + 4} Z`} />
-                        <circle cx={orn.width / 2} cy={4.5} r={1.8} fill="#78350F" stroke="none" />
+                        <circle cx={orn.width / 2} cy={4.5} r={1.8} fill={oc} stroke="none" />
                       </g>
                     ) : (
-                      <g stroke="#78350F" fill="#78350F" strokeWidth={0.85}>
+                      <g stroke={oc} fill={oc} strokeWidth={0.85}>
                         <path fill="none" d={`M${orn.width / 2 - Math.max(12, orn.width * 0.36)} ${orn.height / 2} L${orn.width / 2 - 8} ${orn.height / 2} M${orn.width / 2 + 8} ${orn.height / 2} L${orn.width / 2 + Math.max(12, orn.width * 0.36)} ${orn.height / 2}`} />
                         {(() => {
                           const d = Math.min(4.2, orn.height * 0.3);

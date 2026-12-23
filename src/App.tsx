@@ -150,7 +150,8 @@ import {
 import { reconcileBookLayoutType } from './engine/mishnah-page';
 import { isShulchanAruchBook } from './engine/shulchan-aruch';
 import { PaginationEngine, clearAmudLayoutCache, type PaginationInput } from './engine/pagination-engine';
-import { backgroundLayoutAvailable, layoutInBackground, type LayoutTiming } from './engine/layout-client';
+import { applyFrameEdit, type FrameBlock, type FrameParagraph } from './engine/frame-edit';
+import { backgroundLayoutAvailable, layoutInBackground, type LayoutError, type LayoutTiming } from './engine/layout-client';
 import { DocxImporter } from './engine/docx-importer';
 import { buildBackOfTitlePage, buildTitlePageResult } from './engine/toc-engine';
 import { buildCustomFrontPages, getFrontPages } from './engine/front-pages';
@@ -312,6 +313,11 @@ export default function App() {
     initialBootRef.current = loadInitialBootState();
   }
   const boot = initialBootRef.current;
+  // v0.10.89 — the book restored from the last session saves back to its own file
+  useEffect(() => {
+    if (boot.recoveredFromAutosave) void ProjectPersistenceEngine.adoptFileFor(boot.snapshot);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 1. Document & Layout State (Initialized from recovered autosave or default project)
   const [documentTitle, setDocumentTitle] = useState<string>(boot.snapshot.documentTitle);
@@ -1241,6 +1247,15 @@ export default function App() {
   // and lay the book out again.
   const [fontsVersion, setFontsVersion] = useState(0);
   const [backgroundLayoutFailed, setBackgroundLayoutFailed] = useState(false);
+  // v0.10.89 — tells the user a background layout failed (set once showToast exists)
+  const layoutFailureToast = useRef<((kind: string, message: string) => void) | null>(null);
+  layoutFailureToast.current = (kind: string, message: string) =>
+    showToast(
+      kind === 'engine'
+        ? tf('העימוד נעצר בגלל שגיאה: {m}. הדפים נשארו כמו שהיו — אפשר להמשיך לעבוד ולנסות שוב.', { m: message.slice(0, 160) })
+        : t('העימוד נתקע ונעצר (גם בניסיון השני). הדפים נשארו כמו שהיו — שנו משהו או פתחו מחדש כדי לנסות שוב.'),
+      'error'
+    );
   useEffect(() => {
     if (typeof document === 'undefined' || !document.fonts) return;
     let cancelled = false;
@@ -1393,6 +1408,20 @@ export default function App() {
         })
         .catch(err => {
           if (cancelled || String(err?.message) === 'superseded') return;
+          // v0.10.89 (the user's notes on 0.10.85: "the program gets stuck in
+          // the middle of a layout") — only when no worker can run here does
+          // the window lay the book out itself. A worker that crashed,
+          // stalled (both already tried twice) or hit an error in the layout
+          // is reported, and the pages stay as they were: laying out in the
+          // window would freeze it (a stall) or fail the same way.
+          const kind = (err as LayoutError | undefined)?.kind;
+          if (kind === 'crashed' || kind === 'stalled' || kind === 'engine') {
+            console.warn('Background layout failed:', kind, err);
+            setLayoutPending(false);
+            setLayoutFraction(null);
+            layoutFailureToast.current?.(kind, String(err?.message ?? ''));
+            return;
+          }
           console.warn('Background layout unavailable; laying out on the main thread.', err);
           setBackgroundLayoutFailed(true);
           setLayoutPending(false);
@@ -2021,10 +2050,15 @@ export default function App() {
 
   // Load/Import native .keter / .keter.json File object with strict validation & non-destructive error handling
   const loadValidatedProjectFile = useCallback(
-    async (file: File) => {
+    async (file: File, opts?: { picked?: boolean }) => {
       try {
         const snapshot = await ProjectPersistenceEngine.importKeterProjectFile(file);
         loadProjectSnapshotIntoWorkspace(snapshot, true);
+        // v0.10.89 — the next Ctrl+S saves back to this file: one from the
+        // Open dialog is already the save target; one picked in a file
+        // input becomes it (desktop app)
+        if (opts?.picked) await ProjectPersistenceEngine.adoptPickedFile(file, snapshot);
+        else ProjectPersistenceEngine.rememberCurrentFileFor(snapshot);
         const updatedRecent = ProjectPersistenceEngine.recordRecentProject(
           snapshot,
           file.name
@@ -2048,10 +2082,10 @@ export default function App() {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
-      // a plain file input gives no handle to save back to: the next
-      // save asks where to save
+      // a plain file input: the desktop app saves back to the picked file;
+      // a browser has no handle, so the next save asks where to save
       ProjectPersistenceEngine.forgetCurrentProjectFile();
-      await loadValidatedProjectFile(file);
+      await loadValidatedProjectFile(file, { picked: true });
     },
     [loadValidatedProjectFile]
   );
@@ -2438,6 +2472,7 @@ export default function App() {
       const big = await ProjectPersistenceEngine.loadLargeAutosave();
       if (big) {
         loadProjectSnapshotIntoWorkspace(big, true);
+        void ProjectPersistenceEngine.adoptFileFor(big);
         setRecentProjects(ProjectPersistenceEngine.recordRecentProject(big));
         setEditingUnitId(null);
         setActiveWorkMode('edit');
@@ -2448,6 +2483,7 @@ export default function App() {
     const recovery = ProjectPersistenceEngine.loadAutosaveWithRecovery();
     if (recovery.snapshot) {
       loadProjectSnapshotIntoWorkspace(recovery.snapshot, true);
+      void ProjectPersistenceEngine.adoptFileFor(recovery.snapshot);
       setRecentProjects(ProjectPersistenceEngine.recordRecentProject(recovery.snapshot));
       setEditingUnitId(null);
       setActiveWorkMode('edit');
@@ -2592,6 +2628,24 @@ export default function App() {
       return true;
     },
     [contentUnits, ravTextLinks]
+  );
+  // v0.10.89 (the user's notes on 0.10.85, item 1) — the whole text frame
+  // was edited in place: every paragraph that changed, split or was joined,
+  // in one step (one undo, one layout)
+  const handleCommitFrameEdit = useCallback(
+    (frame: FrameParagraph[], blocks: FrameBlock[]) => {
+      const r = applyFrameEdit(contentUnits, ravTextLinks, frame, blocks);
+      if (!r.changed) return;
+      lastActionLabelRef.current = {
+        label: t('עריכת טקסט בתוך התיבה'),
+        key: `frame-edit-${Date.now()}`,
+        coalesce: false,
+      };
+      setContentUnits(r.units);
+      setRavTextLinks(r.links);
+      if (r.lastUnitId && r.units.some(u => u.id === r.lastUnitId)) setSelectedUnitId(r.lastUnitId);
+    },
+    [contentUnits, ravTextLinks, t]
   );
   const handleMergeInPlaceUnitBackward = useCallback(
     (
@@ -4802,7 +4856,9 @@ export default function App() {
           onOpenProjectFileDialog={handleRequestOpenProjectFile}
           onLoadProjectFileDirect={file => {
             runWithUnsavedChangesGuard(t("פתיחת קובץ פרויקט (.keter)"), () => {
-              void loadValidatedProjectFile(file);
+              // (the file of the book open before is never this one's save target)
+              ProjectPersistenceEngine.forgetCurrentProjectFile();
+              void loadValidatedProjectFile(file, { picked: true });
             });
           }}
           onLoadRecentProject={item => {
@@ -4813,6 +4869,8 @@ export default function App() {
                 return;
               }
               loadProjectSnapshotIntoWorkspace(snap, true);
+              // v0.10.89 — its own file again (never the file of the book open before)
+              await ProjectPersistenceEngine.adoptFileFor(snap);
               setRecentProjects(ProjectPersistenceEngine.recordRecentProject(snap));
               setEditingUnitId(null);
               setActiveWorkMode('edit');
@@ -5116,6 +5174,7 @@ export default function App() {
               onSplitEditUnit={handleSplitInPlaceUnit}
               onMergeEditUnitBackward={handleMergeInPlaceUnitBackward}
               onCommitEditParagraphs={handleCommitInPlaceParagraphs}
+              onCommitFrameEdit={handleCommitFrameEdit}
               editCaretHint={editCaretHint}
               // v0.10.62 (client item 17) — Word-like editing: the typed text
               // lives in an editable box over the block (instant typing,
@@ -5311,6 +5370,7 @@ export default function App() {
                 onEditTitlePage={() => { setBookDesignArea(null); setActiveWorkMode('edit'); setCurrentPageIndex(0); setInspectorMainTab('title_page'); setRightDrawerMode('design'); }}
                 usedRoles={bookStyleInfo.roles}
                 wordStylesByRole={bookStyleInfo.wordStyles}
+                commentaryBands={bookDoc.commentaryBands}
                 bookLanguage={layoutType === 'yiddish_sefer' ? 'yi' : 'he'}
               />
             </div>
@@ -5503,6 +5563,7 @@ export default function App() {
           onEditTitlePage={() => { setIsBookDesignOpen(false); setBookDesignArea(null); setActiveWorkMode('edit'); setCurrentPageIndex(0); toggleRightDrawer('design', 'title_page'); }}
           usedRoles={bookStyleInfo.roles}
           wordStylesByRole={bookStyleInfo.wordStyles}
+          commentaryBands={bookDoc.commentaryBands}
           bookLanguage={layoutType === 'yiddish_sefer' ? 'yi' : 'he'}
         />
       )}

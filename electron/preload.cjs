@@ -3,7 +3,7 @@
  * Exposes only a small, explicit desktop API to the React app as
  * window.keterDesktop. The page gets no direct Node / Electron access.
  */
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('keterDesktop', {
   isDesktop: true,
@@ -42,6 +42,26 @@ contextBridge.exposeInMainWorld('keterDesktop', {
   saveProject: (options) => ipcRenderer.invoke('keter:project-save', options),
   openProject: () => ipcRenderer.invoke('keter:project-open'),
   forgetProjectFile: () => ipcRenderer.invoke('keter:project-forget'),
+  /**
+   * v0.10.89 — "saving should find its own place": a book opened from the
+   * home screen's file list, the recent books or the last session saves
+   * back to its own file. `rememberProjectFile(id)` ties the book's id to
+   * the file now open (the main process keeps the path); `adoptProjectFile(id)`
+   * makes that file the save target again when the book is reopened;
+   * `adoptPickedProjectFile(file)` does it for a file the user just picked
+   * in a file input. Only a file name ever comes back.
+   */
+  rememberProjectFile: (projectId) => ipcRenderer.invoke('keter:project-remember', projectId),
+  adoptProjectFile: (projectId) => ipcRenderer.invoke('keter:project-adopt', projectId),
+  adoptPickedProjectFile: (file) => {
+    let p = '';
+    try {
+      p = webUtils.getPathForFile(file) || '';
+    } catch {
+      p = '';
+    }
+    return p ? ipcRenderer.invoke('keter:project-adopt-path', p) : Promise.resolve({ adopted: false });
+  },
 
   /**
    * v0.10.57 — closing the window. `onCloseRequested(cb)` runs cb when the

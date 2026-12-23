@@ -20,6 +20,9 @@ export const SPEC_EXPLAIN: Readonly<Record<string, readonly [he: string, en: str
   'doc.startPage': ['המספר של העמוד הראשון בספר.', 'The number of the book\'s first page.'],
   'doc.startSide': ['האם העמוד הראשון הוא עמוד זוגי או אי-זוגי.', 'Whether the first page is an even or an odd page.'],
   'page.engine': ['איזה מנוע בונה את הדף: צורת הדף של הגמרא, מקראות גדולות, טור אחד, שני טורים, או תיבות שציירתם.', 'Which engine builds the page: Gemara page, Mikraot Gedolot, one column, two columns, or boxes you drew.'],
+  'sa.columnGap': ['שולחן ערוך: הרווח בנקודות בין שני מפרשים שעומדים זה לצד זה (למשל ט״ז ומגן אברהם).', 'Shulchan Aruch: the space in points between two commentaries set side by side (e.g. Taz and Magen Avraham).'],
+  'sa.bandGap': ['שולחן ערוך: הרווח בנקודות בין מפרש שנגמר למפרש שמתחיל מתחתיו.', 'Shulchan Aruch: the space in points between a commentary that ends and the one that starts below it.'],
+  'page.strictWidows': ['כלל קשיח: אף פעם לא שורה ראשונה של פסקה לבדה בסוף טור, ולא שורה אחרונה לבדה בראש טור — גם כשזה עולה בפתיחה קלה של הרווחים בין השורות כדי שהטורים יסתיימו בגובה אחד.', 'A hard rule: never a paragraph\'s first line alone at a column foot nor its last line alone at a column head — even when the line gaps must open a little so the columns still end level.'],
   'page.headingsInColumn': ['כותרת פרשה או סימן יושבת בתוך הטור והטקסט ממשיך, במקום לחצות את שני הטורים.', 'A parsha or siman heading sits inside its column and the text flows on, instead of spanning both columns.'],
   // page breaking
   'page.orphans': ['כמה שורות לפחות של פסקה נשארות בתחתית עמוד לפני שהיא עוברת לעמוד הבא.', 'At least how many lines of a paragraph stay at a page foot before it continues overleaf.'],

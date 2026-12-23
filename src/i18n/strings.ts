@@ -2603,6 +2603,11 @@ export const EN_STRINGS: Record<string, string> = {
   "שם הספר, למשל: ברטנורא על משנה ברכות": "Book name, e.g. Bartenura on Mishnah Berakhot",
   // v0.10.88
   "עיצוב השער": "Cover design",
+  // v0.10.89
+  "עריכת טקסט בתוך התיבה": "Edit text inside the frame",
+  "עריכה בתוך התיבה — Enter פסקה חדשה, Esc סיום": "Editing inside the frame — Enter: new paragraph, Esc: done",
+  "העימוד נעצר בגלל שגיאה: {m}. הדפים נשארו כמו שהיו — אפשר להמשיך לעבוד ולנסות שוב.": "The layout stopped on an error: {m}. The pages stayed as they were — you can keep working and try again.",
+  "העימוד נתקע ונעצר (גם בניסיון השני). הדפים נשארו כמו שהיו — שנו משהו או פתחו מחדש כדי לנסות שוב.": "The layout got stuck and was stopped (on the second try too). The pages stayed as they were — change something or reopen the book to try again.",
 };
 
 /**

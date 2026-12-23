@@ -118,12 +118,17 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   // was dropped: 126 words of a mussar sample never reached a page.
   const fnByAnchor = new Map<string, TypesetLine[]>();
   let lastTextId: string | undefined;
+  const textIds = new Set(input.units.filter(u => u.role !== 'footnote').map(u => u.id));
   for (const u of [...input.units].sort((a, b) => a.order - b.order)) {
     if (u.role !== 'footnote') {
       if (u.rawText?.trim()) lastTextId = u.id;
       continue;
     }
-    const anchor = u.footnoteAnchorUnitId ?? u.parentId ?? lastTextId;
+    // v0.10.89 — an anchor paragraph that is no longer in the book (joined
+    // into the one before it, or deleted): the note goes with the text just
+    // before it, as a note with no anchor does (it used to be lost)
+    const known = (id?: string) => (id && textIds.has(id) ? id : undefined);
+    const anchor = known(u.footnoteAnchorUnitId) ?? known(u.parentId) ?? lastTextId;
     if (!anchor) continue;
     // a one-line note is set flush, never stretched across the page
     const probe = fnEngine.typesetContentUnit(u, contentW, fnLeading, false);
@@ -136,6 +141,11 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   // and parsha headings sit INSIDE their column, centred, and the text
   // flows on in the same column; only the book title spans the page.
   const headingsInColumn = (designSettings?.columns as { headingsInColumn?: boolean } | undefined)?.headingsInColumn === true;
+  // v0.10.89 (the user's notes on 0.10.85) — the strict setting: never a
+  // paragraph's first line alone at a column foot nor its last line alone
+  // at a column head, even when it costs the columns a level foot (the
+  // shorter column's line gaps then open a fraction of a point each)
+  const strictWidows = (designSettings?.pageElements as { strictWidowsOrphans?: boolean } | undefined)?.strictWidowsOrphans === true;
   const plain = (t: string) => t.replace(/[֑-ׇ]/g, '').replace(/\s+/g, ' ').trim();
   // Items: spanning blocks and column runs, in reading order.
   const items: Item[] = [];
@@ -479,6 +489,21 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         return Math.max(0, Math.min(Math.round(sa / lead) * lead, hs[i] - base));
       };
       const startUnit = (i: number) => startsUnit(item, lineIdx + i);
+      // v0.10.89 — a chalon (the window under the opening word) is never
+      // split by a column or page break: an indented window line never
+      // heads a column. (A paragraph whose every line after the first
+      // hangs is a hanging-indent style, not a window.)
+      const chalonHead = (i: number) => {
+        const l = rest[i];
+        if (!l || i <= 0 || i >= rest.length || startUnit(i) || !((l.hangingIndentPt ?? 0) > 0)) return false;
+        const abs = lineIdx + i;
+        let j = abs;
+        while (j > 0 && item.lines[j - 1].unitId === l.unitId) j--;
+        let e = abs;
+        while (e + 1 < item.lines.length && item.lines[e + 1].unitId === l.unitId) e++;
+        const cont = item.lines.slice(j + 1, e + 1);
+        return !(cont.length >= 4 && cont.every(x => (x.hangingIndentPt ?? 0) > 0));
+      };
       const trailing = (i: number) => {
         const l = rest[i];
         const base = l.leadingPt && l.leadingPt > 0 ? l.leadingPt : l.height;
@@ -494,7 +519,13 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           let s = fnSums[i];
           if (i < rest.length && startUnit(i) && !fnSeen.has(rest[i].unitId)) {
             fnSeen.add(rest[i].unitId);
-            s += takeFootnotes(rest[i].unitId);
+            // v0.10.89 (the user's Kedushat Levi, ספר הזכירות) — the notes of
+            // ALL the paragraphs that start on the page share one cap: what
+            // does not fit goes on at the next page's foot. (Each paragraph
+            // was counted up to the cap by itself, so a second paragraph
+            // with many notes "needed" more than the page and the left
+            // column stayed empty.)
+            s = Math.min(s + takeFootnotes(rest[i].unitId), fnRoom());
           }
           fnSums.push(s);
         }
@@ -518,11 +549,13 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         const bad = (k: number) =>
           (k > 0 && k < rest.length && isHeadLine(rest[k - 1])) || // heading at col foot
           (k > 0 && k < rest.length && startUnit(k - 1) && !startUnit(k)) || // orphan at col foot
-          (k < rest.length && k > 0 && !startUnit(k) && (k + 1 === rest.length || startUnit(k + 1))); // widow at col head
+          (k < rest.length && k > 0 && !startUnit(k) && (k + 1 === rest.length || startUnit(k + 1))) || // widow at col head
+          chalonHead(k); // a chalon split by the column break
         let k = best.k;
         // a heading never ends a column; a lone first / last line moves
-        // only when the columns still end level (v0.10.77)
-        const headAtFoot = (k0: number) => k0 > 0 && k0 < rest.length && isHeadLine(rest[k0 - 1]);
+        // only when the columns still end level (v0.10.77) — unless the
+        // strict setting is on, or the break would split a chalon
+        const headAtFoot = (k0: number) => (k0 > 0 && k0 < rest.length && isHeadLine(rest[k0 - 1])) || strictWidows || chalonHead(k0);
         if (bad(k)) {
           for (const d of [1, -1, 2, -2]) {
             const kk = k + d;
@@ -624,6 +657,8 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         if (nudge && kR > 1 && kR < rest.length && startUnit(kR - 1) && !startUnit(kR)) kR--;
         // widow at the left column head → pull one more line back
         if (nudge && kR > 2 && kR < rest.length && !startUnit(kR) && (kR + 1 === rest.length || startUnit(kR + 1))) kR--;
+        // never split a chalon (v0.10.89)
+        while (kR > 1 && chalonHead(kR)) kR--;
         const rightSpanH = (upTo: number) => {
           let sum = 0;
           for (let ri = 0; ri < upTo; ri++) sum += hs[ri];
@@ -650,6 +685,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         while (kL > kR + 1 && kL < rest.length && isHeadLine(rest[kL - 1])) kL--;
         if (nudge && kL > kR + 1 && kL < rest.length && startUnit(kL - 1) && !startUnit(kL)) kL--;
         if (nudge && kL > kR + 2 && kL < rest.length && !startUnit(kL) && (kL + 1 === rest.length || startUnit(kL + 1))) kL--;
+        while (kL > kR + 1 && chalonHead(kL)) kL--;
         return { kR, kL };
         };
         // v0.10.77 — both columns of a full page end level ("the 2 columns
@@ -658,7 +694,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         // filled without that nudge
         const sumH = (a0: number, b0: number) => { let h = 0; for (let i = a0; i < b0; i++) h += hs[i]; return b0 > a0 ? h - trailing(b0 - 1) : h; };
         let { kR, kL } = cols(true);
-        if (kL < rest.length && Math.abs(sumH(0, kR) - sumH(kR, kL)) > 0.5) {
+        if (!strictWidows && kL < rest.length && Math.abs(sumH(0, kR) - sumH(kR, kL)) > 0.5) {
           const plain = cols(false);
           if (Math.abs(sumH(0, plain.kR) - sumH(plain.kR, plain.kL)) < Math.abs(sumH(0, kR) - sumH(kR, kL)) - 0.5) ({ kR, kL } = plain);
         }

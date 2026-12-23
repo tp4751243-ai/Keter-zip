@@ -76,6 +76,25 @@ export const SA_FIT = {
 
 export type HalachaBandKind = 'margin' | 'pair' | 'major' | 'footer';
 
+/**
+ * v0.10.89 (the user's notes on 0.10.85) — each commentary its own kind of
+ * mark: ( ), [ ], { }, a closing bracket alone, or the letter alone (in the
+ * commentary's own letters). 'auto' gives the commentaries different marks
+ * in order.
+ */
+export type CommentaryMarkStyle = 'auto' | 'paren' | 'square' | 'curly' | 'half' | 'plain';
+export const COMMENTARY_MARK_ORDER: ReadonlyArray<Exclude<CommentaryMarkStyle, 'auto'>> = ['paren', 'square', 'curly', 'half', 'plain'];
+export function formatCommentaryMark(label: string, style: Exclude<CommentaryMarkStyle, 'auto'>): string {
+  switch (style) {
+    case 'square': return `[${label}]`;
+    case 'curly': return `{${label}}`;
+    case 'half': return `${label})`;
+    case 'plain': return label;
+    default: return `(${label})`;
+  }
+}
+const LEAD_MARK = /^(\s*)\(([א-ת"״׳']{1,4})\)/;
+
 const COMMENT_ROLES = new Set([
   'primary_comment', 'secondary_comment', 'tertiary_comment', 'dibbur_hamatchil',
   'side_note', 'footnote', 'cross_reference', 'regular_paragraph',
@@ -211,7 +230,12 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
   const rashiFont = rs?.primary_comment?.character?.fontFamily || 'Noto Rashi Hebrew';
   const otherFont = rs?.secondary_comment?.character?.fontFamily || rashiFont;
   const lh = (size: number) => Math.round(size * SA_FIT.lineSpacing * 100) / 100;
-  const gap = SA_FIT.columnGapPt;
+  // v0.10.89 (the user's notes on 0.10.85) — the space between commentary
+  // and commentary: beside each other, and one above the other
+  const pe = designSettings?.pageElements as { saColumnGapPt?: number; saBandGapPt?: number; commentaryMarkStyles?: Record<string, CommentaryMarkStyle> } | undefined;
+  const clampPt = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+  const gap = clampPt(pe?.saColumnGapPt, 2, 40, SA_FIT.columnGapPt);
+  const bandGap = clampPt(pe?.saBandGapPt, 0, 40, SA_FIT.bandGapPt);
 
   // ── partition ─────────────────────────────────────────────────────
   const mainFile = units.find(x => x.role === 'main_source')?.importFileIndex;
@@ -415,6 +439,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
   // ── bands ─────────────────────────────────────────────────────────
   const bands: Band[] = [];
   const bandByKey = new Map<string, Band>();
+  const bandOfUnit = new Map<string, Band>();
   for (const c of commentaries) {
     const { unit, order } = c;
     const author = detectCommentator(unit);
@@ -442,6 +467,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     // Be'er HaGolah's source notes have no words of the text to go by
     const k = anchorOf(c, band.kind !== 'margin');
     band.bySeif.set(k, [...(band.bySeif.get(k) ?? []), unit]);
+    bandOfUnit.set(unit.id, band);
   }
   bands.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.firstSeen - b.firstSeen);
   const marginBand = bands.find(b => b.kind === 'margin');
@@ -450,6 +476,20 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
   const pairBands = bands.filter(b => b.kind === 'pair');
   const majorBands = bands.filter(b => b.kind === 'major');
   const footerBands = bands.filter(b => b.kind === 'footer');
+  // each commentary's mark (the label opening its paragraphs)
+  const markStyleOf = new Map<Band, Exclude<CommentaryMarkStyle, 'auto'>>();
+  bands.forEach((b, i) => {
+    const own = pe?.commentaryMarkStyles?.[b.key];
+    markStyleOf.set(b, own && own !== 'auto' && COMMENTARY_MARK_ORDER.includes(own) ? own : COMMENTARY_MARK_ORDER[i % COMMENTARY_MARK_ORDER.length]);
+  });
+  const restyleMark = (u: ContentUnit): ContentUnit => {
+    const b = bandOfUnit.get(u.id);
+    const style = b && markStyleOf.get(b);
+    if (!style || style === 'paren' || !LEAD_MARK.test(u.rawText)) return u;
+    const fix = (t: string) => t.replace(LEAD_MARK, (_m, sp: string, lab: string) => `${sp}${formatCommentaryMark(lab, style)}`);
+    const runs = u.textRuns?.length ? u.textRuns.map((r, i) => (i === 0 || (i === 1 && !u.textRuns![0].text.trim()) ? { ...r, text: fix(r.text) } : r)) : u.textRuns;
+    return { ...u, rawText: fix(u.rawText), textRuns: runs };
+  };
 
   // ── typesetting helpers ───────────────────────────────────────────
   const engines = new Map<string, TypesetterEngine>();
@@ -475,6 +515,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
         const m = /^(?:\([א-ת"״׳']{1,4}\)\s*)?([^.:–—-]{2,50}?)\s*[.:–—-]\s/.exec(u.rawText);
         if (m) src = { ...src, dibburHamatchil: m[1] };
       }
+      if (u.role !== 'main_source') src = restyleMark(src);
       w = engine(size, family).shapeContentUnit(src);
       shapedCache.set(k, w);
     }
@@ -719,7 +760,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
         const lines = raw.length > cap || probe ? raw : evenLineCount(raw, footHalf, (ws, w) => setLines(ws, w, b.sizePt, b.fontFamily, raw[0].role ?? 'secondary_comment', raw[0].unitId ?? b.key));
         const pitch = Math.max(lh(b.sizePt), requiredPitch(lines));
         foot.push({ band: b, lines, pitch });
-        const head = SA_FIT.bandGapPt + lh(titleOf(b));
+        const head = bandGap + lh(titleOf(b));
         footH += head + Math.ceil(lines.length / 2) * pitch;
         footMin += head + Math.min(3, Math.ceil(lines.length / 2)) * pitch;
       }
@@ -803,7 +844,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       };
       // the foot bands keep at least their first rows
       let footReserve = 0;
-      for (const f of best.foot) footReserve += SA_FIT.bandGapPt + lh(titleOf(f.band)) + Math.min(3, Math.ceil(f.lines.length / 2)) * f.pitch;
+      for (const f of best.foot) footReserve += bandGap + lh(titleOf(f.band)) + Math.min(3, Math.ceil(f.lines.length / 2)) * f.pitch;
       const bodyLimit = best.height <= contentH ? contentH : Math.max(contentH * 0.5, contentH - footReserve);
 
       let y = 0;
@@ -890,11 +931,11 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       let yf = bodyBottom;
       for (const f of best.foot) {
         const tl = lh(titleOf(f.band));
-        if (yf + SA_FIT.bandGapPt + tl + f.pitch > contentH + 0.5) {
+        if (yf + bandGap + tl + f.pitch > contentH + 0.5) {
           footCarry.set(f.band.key, f.lines);
           continue;
         }
-        yf += SA_FIT.bandGapPt;
+        yf += bandGap;
         centered(textLine(f.band.title, titleOf(f.band), mainFont, cMainW, `band-title-${f.band.key}`), mx, yf, titleOf(f.band));
         yf += tl;
         const rowsFit = Math.max(0, Math.floor((contentH - yf + 0.5) / f.pitch));
@@ -964,6 +1005,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       geometry,
       designSettings,
       links: input.links,
+      commentaryBands: bands.map(b => ({ key: b.key, title: b.title, mark: markStyleOf.get(b) })),
     } as BookTypesetDocument;
   }
 
@@ -1078,7 +1120,7 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       if (!b) {
         // A lone small commentary: a normal two-column band.
         const ls = linesOf(a, halfW, true);
-        height += SA_FIT.bandGapPt + lh(titleSize(a)) + Math.ceil(ls.length / 2) * bandPitch.get(a.key)!;
+        height += bandGap + lh(titleSize(a)) + Math.ceil(ls.length / 2) * bandPitch.get(a.key)!;
       } else {
         const ha = bandLines.get(a.key)!.length * bandPitch.get(a.key)!;
         const hb = bandLines.get(b.key)!.length * bandPitch.get(b.key)!;
@@ -1088,13 +1130,13 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
         const knee = pairKneeOf(a, b, bandLines, bandPitch);
         if (knee) pairKnees.set(a.key, knee);
         const kneeH = knee ? knee.sideRows * Math.max(bandPitch.get(a.key)!, bandPitch.get(b.key)!) + knee.full.length * bandPitch.get(knee.longKey)! : Math.max(ha, hb);
-        height += SA_FIT.bandGapPt + Math.max(lh(titleSize(a)), lh(titleSize(b))) + kneeH;
+        height += bandGap + Math.max(lh(titleSize(a)), lh(titleSize(b))) + kneeH;
       }
     }
     for (const b of [...majorBands, ...footerBands]) {
       const ls = linesOf(b, halfW, true);
       if (!ls.length) continue;
-      height += SA_FIT.bandGapPt + lh(titleSize(b)) + Math.ceil(ls.length / 2) * bandPitch.get(b.key)!;
+      height += bandGap + lh(titleSize(b)) + Math.ceil(ls.length / 2) * bandPitch.get(b.key)!;
     }
     return { mainLines: all, mainPitch, titles, marginLines, marginPitch, bandLines, bandPitch, height, pairKnees };
   };
@@ -1199,11 +1241,11 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       const lines = best.bandLines.get(b.key)!;
       const tl = lh(titleSize(b));
       const ll = best.bandPitch.get(b.key) ?? lh(b.sizePt);
-      if (y + SA_FIT.bandGapPt + tl + ll > contentH) {
+      if (y + bandGap + tl + ll > contentH) {
         carry.set(b.key, lines);
         return;
       }
-      y += SA_FIT.bandGapPt;
+      y += bandGap;
       centered(textLine(b.title, titleSize(b), b.fontFamily, contentW, `band-title-${b.key}`), [0, contentW], y, titleSize(b));
       y += tl;
       const rowsFit = Math.max(0, Math.floor((contentH - y) / ll));
@@ -1226,12 +1268,12 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       const tl = Math.max(lh(titleSize(a)), lh(titleSize(b)));
       const pa = best.bandPitch.get(a.key)!;
       const pb = best.bandPitch.get(b.key)!;
-      if (y + SA_FIT.bandGapPt + tl + Math.max(pa, pb) > contentH) {
+      if (y + bandGap + tl + Math.max(pa, pb) > contentH) {
         carry.set(a.key, best.bandLines.get(a.key)!);
         carry.set(b.key, best.bandLines.get(b.key)!);
         continue;
       }
-      y += SA_FIT.bandGapPt;
+      y += bandGap;
       centered(textLine(a.title, titleSize(a), a.fontFamily, halfW, `band-title-${a.key}`), [contentW - halfW, contentW], y, titleSize(a));
       centered(textLine(b.title, titleSize(b), b.fontFamily, halfW, `band-title-${b.key}`), [0, halfW], y, titleSize(b));
       y += tl;
@@ -1313,5 +1355,6 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
     geometry,
     designSettings,
     links: input.links,
+    commentaryBands: bands.map(b => ({ key: b.key, title: b.title, mark: markStyleOf.get(b) })),
   } as BookTypesetDocument;
 }

@@ -2021,6 +2021,47 @@ export class ProjectPersistenceEngine {
     void desktopBridge()?.forgetProjectFile?.();
   }
 
+  // v0.10.89 (the user's notes on 0.10.85: "saving a document should find
+  // its own location") — the desktop app remembers each book's file by the
+  // book's id, so a book reopened from the home screen's file list, the
+  // recent books or the last session saves back to its own file. (Before,
+  // those kept whatever file was open before — Ctrl+S could write one book
+  // over another's file — or asked where to save.)
+  private static projectIdOf(s: ProjectSnapshot): string {
+    return String(s.projectMetadata?.projectId || s.id || '');
+  }
+
+  /** Tie the open file to this book (desktop), after it was opened or saved. */
+  public static rememberCurrentFileFor(snapshot: ProjectSnapshot): void {
+    if (this.currentFile?.kind !== 'desktop') return;
+    const id = this.projectIdOf(snapshot);
+    if (id) void desktopBridge()?.rememberProjectFile?.(id);
+  }
+
+  /** A book loaded without a file (recent books, last session): its own file again, if known. */
+  public static async adoptFileFor(snapshot: ProjectSnapshot): Promise<boolean> {
+    this.forgetCurrentProjectFile();
+    const id = this.projectIdOf(snapshot);
+    const r = id ? await desktopBridge()?.adoptProjectFile?.(id) : undefined;
+    if (r?.adopted && r.name) {
+      this.currentFile = { kind: 'desktop', name: r.name };
+      return true;
+    }
+    return false;
+  }
+
+  /** A file the user picked in a plain file input: save back to it (desktop). */
+  public static async adoptPickedFile(file: File, snapshot: ProjectSnapshot): Promise<boolean> {
+    this.forgetCurrentProjectFile();
+    const r = /\.keter$/i.test(file.name) ? await desktopBridge()?.adoptPickedProjectFile?.(file) : undefined;
+    if (r?.adopted && r.name) {
+      this.currentFile = { kind: 'desktop', name: r.name };
+      this.rememberCurrentFileFor(snapshot);
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Saves a `.keter` project. With `saveAs` false and a known file (the one
    * opened or last saved), it writes straight to that file — no dialog
@@ -2057,6 +2098,7 @@ export class ProjectPersistenceEngine {
           const bridge = desktopBridge();
           const r = await bridge?.saveProject?.({ data: await blobToBase64(fileBlob) });
           if (r?.saved) {
+            this.rememberCurrentFileFor(snapshot);
             this.recordRecentProject(snapshot, r.name ?? this.currentFile.name);
             return { saved: true, fileName: r.name ?? this.currentFile.name, silent: true };
           }
@@ -2084,6 +2126,7 @@ export class ProjectPersistenceEngine {
       if (r.canceled) return { saved: false, fileName: cleanName };
       const finalName = r.name ?? cleanName;
       this.currentFile = { kind: 'desktop', name: finalName };
+      this.rememberCurrentFileFor(snapshot);
       this.recordRecentProject(snapshot, finalName);
       return { saved: true, fileName: finalName };
     }

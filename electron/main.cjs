@@ -267,6 +267,56 @@ ipcMain.handle('keter:project-open', async event => {
   return { canceled: false, name: path.basename(filePath), data: data.toString('base64') };
 });
 
+// v0.10.89 — each book's own file, by the book's id (userData/project-files.json),
+// so a book reopened from the recent list or the last session saves back to
+// it. Paths never reach the page.
+const PROJECT_FILES_MAX = 60;
+const projectFilesJson = () => path.join(app.getPath('userData'), 'project-files.json');
+async function readProjectFiles() {
+  try {
+    const j = JSON.parse(await fs.readFile(projectFilesJson(), 'utf8'));
+    return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
+  } catch {
+    return {};
+  }
+}
+async function isKeterFile(p) {
+  if (typeof p !== 'string' || !path.isAbsolute(p) || !/\.keter$/i.test(p)) return false;
+  try {
+    return (await fs.stat(p)).isFile();
+  } catch {
+    return false;
+  }
+}
+ipcMain.handle('keter:project-remember', async (event, projectId) => {
+  if (!trustedSender(event) || !currentProjectPath || !isShortString(projectId, 200) || !projectId) return false;
+  const map = await readProjectFiles();
+  delete map[projectId];
+  map[projectId] = currentProjectPath;
+  const keys = Object.keys(map);
+  for (const k of keys.slice(0, Math.max(0, keys.length - PROJECT_FILES_MAX))) delete map[k];
+  try {
+    await fs.writeFile(projectFilesJson(), JSON.stringify(map), 'utf8');
+  } catch {
+    return false;
+  }
+  return true;
+});
+ipcMain.handle('keter:project-adopt', async (event, projectId) => {
+  if (!trustedSender(event) || !isShortString(projectId, 200) || !projectId) return { adopted: false };
+  const p = (await readProjectFiles())[projectId];
+  if (!(await isKeterFile(p))) return { adopted: false };
+  currentProjectPath = p;
+  return { adopted: true, name: path.basename(p) };
+});
+// a file the user picked in a file input (the preload reads its path from
+// the File object itself; the page cannot name one)
+ipcMain.handle('keter:project-adopt-path', async (event, filePath) => {
+  if (!trustedSender(event) || !isShortString(filePath, 4096) || !(await isKeterFile(filePath))) return { adopted: false };
+  currentProjectPath = filePath;
+  return { adopted: true, name: path.basename(filePath) };
+});
+
 ipcMain.handle('keter:project-forget', async event => {
   if (!trustedSender(event)) return false;
   currentProjectPath = null;
