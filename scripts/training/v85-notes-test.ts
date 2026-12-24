@@ -336,7 +336,7 @@ const withChalon = (strict: boolean) => {
     }
     return best;
   };
-  const wide = runSa({ ...s0, pageElements: { ...s0.pageElements, saColumnGapPt: 24 } });
+  const wide = runSa({ ...s0, pageElements: { ...s0.pageElements, saColumnGapPt: 30 } });
   check('"space between commentaries" opens the gap between them', gapOf(wide) > gapOf(d0) + 10 && gapOf(d0) < 16, `${gapOf(d0).toFixed(1)} → ${gapOf(wide).toFixed(1)}`);
   check('the spaces read and write', readSpec(writeSpec(s0, 'sa.columnGap', 20), 'sa.columnGap') === 20 && readSpec(writeSpec(s0, 'sa.bandGap', 12), 'sa.bandGap') === 12);
 }

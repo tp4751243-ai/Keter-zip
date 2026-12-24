@@ -339,7 +339,8 @@ const twin = buildBookTocPages([
   { id: 'toc-b', title: 'לך', level: 2, folioLabel: 'ב' },
   { id: 'toc-c', title: 'נח', level: 2, folioLabel: 'ב' },
 ] as any, { title: 'עטרת צבי', designSettings: settings, layoutType: 'single_column', blankPage: () => buildBackOfTitlePage(g, 'single_column', settings, 'עטרת צבי'), firstSideIndex: 0 })[0].sourceLines;
-const rowsOf = (pre: string) => new Set(twin.filter(l => l.unitId.startsWith(pre)).map(l => Math.round(l.yTop!)));
+// v0.10.94 — a two-column contents is balanced, so two rows may share a height in different columns
+const rowsOf = (pre: string) => new Set(twin.filter(l => l.unitId.startsWith(pre)).map(l => `${Math.round(l.yTop!)}@${Math.round(l.xRight! / 40)}`));
 check('… entries with the same number each get their number and dots on their own row', rowsOf('toc-n-').size === 3 && rowsOf('toc-l-').size === 3, `${rowsOf('toc-n-').size} numbers, ${rowsOf('toc-l-').size} leaders`);
 // a sefer by parshiyot: the book name as a heading is no entry; Heading 1 (the chumash) bold, Heading 2 (the parsha) under it
 const pUnits: ContentUnit[] = [];
