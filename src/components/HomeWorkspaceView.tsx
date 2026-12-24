@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Crown,
   FolderOpen,
   Save,
   Clock,
@@ -17,6 +16,7 @@ import {
   Check,
   X,
 } from 'lucide-react';
+import { AppLogo } from './AppLogo';
 import {
   BookLayoutType,
   ProjectSnapshot,
@@ -175,9 +175,7 @@ export const HomeWorkspaceView: React.FC<HomeWorkspaceViewProps> = ({
         >
           {/* Active Project Status */}
           <div className="flex items-center gap-3.5 min-w-0 w-full xl:w-auto xl:flex-1">
-            <div className="w-10 h-10 rounded-lg bg-[var(--ui-selected-bg)] border border-[var(--ui-border)] flex items-center justify-center shrink-0">
-              <Crown className="w-5 h-5 text-[var(--ui-accent)]" />
-            </div>
+            <AppLogo size={40} className="shrink-0" />
             <div className="min-w-0 flex-1">
               {isEditingTitle ? (
                 <div className="flex items-center gap-1.5 max-w-md">

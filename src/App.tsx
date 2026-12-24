@@ -5016,7 +5016,11 @@ export default function App() {
             className="flex-1 flex flex-col overflow-hidden min-h-0 relative bg-[var(--ui-workspace-bg)]"
             onContextMenu={e => {
               e.preventDefault();
-              setContextMenu({ x: e.clientX, y: e.clientY, unitId: selectedUnitId, onFrame: layoutType === 'custom_layout', element: pageElementAt(e.target) });
+              // v0.10.95 — the paragraph under the pointer (it need not be clicked first)
+              const hit = (e.target as HTMLElement | null)?.closest?.('[data-unit-id]')?.getAttribute('data-unit-id');
+              const underPointer = hit && contentUnits.some(u => u.id === hit) ? hit : null;
+              if (underPointer && underPointer !== selectedUnitId) setSelectedUnitId(underPointer);
+              setContextMenu({ x: e.clientX, y: e.clientY, unitId: underPointer ?? selectedUnitId, onFrame: layoutType === 'custom_layout', element: pageElementAt(e.target) });
             }}
           >
             {/* v0.7.0 Part 2 (M3) — frame tools toolbar. */}

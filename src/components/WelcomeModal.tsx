@@ -1,5 +1,6 @@
 import React from 'react';
-import { BookOpen, Palette, Sparkles, Download, X, Crown } from 'lucide-react';
+import { BookOpen, Palette, Sparkles, Download, X } from 'lucide-react';
+import { AppLogo } from './AppLogo';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useEscapeToClose } from './useDialogEscape';
 
@@ -53,9 +54,7 @@ export const WelcomeModal: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       >
         <div className="px-6 pt-6 pb-4 flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[var(--ui-accent)] flex items-center justify-center shrink-0">
-              <Crown className="w-5 h-5 text-white" />
-            </div>
+            <AppLogo size={40} className="shrink-0" />
             <div>
               <h2 className="text-base font-bold text-[var(--ui-text-primary)]">
                 {t('ברוכים הבאים לצורת הדף')}

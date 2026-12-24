@@ -2385,6 +2385,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       <div
         key={keyRepeat ? `${lineKey}#${keyRepeat}` : lineKey}
         data-line-role={line.role}
+        data-unit-id={line.unitId || undefined}
         onDoubleClickCapture={e => {
           if (!onEditCommentaryTitle || !line.unitId?.startsWith('band-title-')) return;
           e.stopPropagation();

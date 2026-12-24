@@ -137,6 +137,6 @@
     "desktop:verify": "node scripts/protect/verify-build.mjs --asar"
   },
   "type": "module",
-  "version": "0.10.94",
+  "version": "0.10.95",
   "main": "electron/main.cjs"
 }
