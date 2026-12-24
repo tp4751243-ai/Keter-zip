@@ -23,8 +23,8 @@ export type UpdateProgress =
 export interface KeterDesktopBridge {
   isDesktop: true;
   platform: string;
-  saveProjectAs?: (o: { defaultName: string; data: string }) => Promise<{ canceled: boolean; name?: string }>;
-  saveProject?: (o: { data: string }) => Promise<{ saved: boolean; name?: string }>;
+  saveProjectAs?: (o: { defaultName: string; data: string }) => Promise<{ canceled: boolean; name?: string; error?: string }>;
+  saveProject?: (o: { data: string }) => Promise<{ saved: boolean; name?: string; error?: string }>;
   openProject?: () => Promise<{ canceled: boolean; name?: string; data?: string }>;
   forgetProjectFile?: () => Promise<boolean>;
   rememberProjectFile?: (projectId: string) => Promise<boolean>;

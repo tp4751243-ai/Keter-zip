@@ -70,8 +70,9 @@ export const SA_FIT = {
   simanTitleToMain: 1.45,
   simanSubtitleToMain: 0.9,
   lineSpacing: 1.22,
-  columnGapPt: 10,
-  bandGapPt: 6,
+  // v0.10.94 — wider: the commentaries must stand apart wherever they meet
+  columnGapPt: 14,
+  bandGapPt: 9,
 };
 
 export type HalachaBandKind = 'margin' | 'pair' | 'major' | 'footer';
@@ -733,10 +734,14 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
           const wide = linesUpTo(long.band, left, cMainW, `${long.band.key}|${from}|${to}|${sW}|wide|${n}`, pageRows(long.pitch));
           long.below = [...head, ...wide];
           long.split = n;
-          long.wideAt = n * short.pitch;
+          // v0.10.94 (the user's note: "you can't see where the Magen
+          // Avraham ends and the Taz goes on") — a clear space before the
+          // other commentary takes the whole width
+          long.wideAt = n * short.pitch + Math.max(6, long.pitch * 0.9);
         }
       }
-      let belowTop = topH + (hasMain ? mainH : 0);
+      // (a band's space between the text and the commentaries that go on under it)
+      let belowTop = topH + (hasMain ? mainH + bandGap : 0);
       for (const sp of sides) if (sp && hasMain) belowTop = Math.max(belowTop, topH + sp.th + sp.narrow.length * sp.pitch);
       if (!hasMain) belowTop = topH + Math.max(0, ...sides.map(sp => (sp ? sp.th : 0)));
       let bodyBottom = topH + mainH;
@@ -861,6 +866,38 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       const leftOn = best.present[1] && best.sW > 0;
       const rightOn = best.present[0] && best.sW > 0;
       const cx: [number, number] = [leftOn ? mx[0] + best.sW + gap : mx[0], rightOn ? mx[1] - best.sW - gap : mx[1]];
+      // Be'er HaGolah's lines for this page, set first: the main text makes
+      // its knee under them (v0.10.94)
+      const margLinesNow: TypesetLine[] = [];
+      let margBottom = 0;
+      // v0.10.94 (the user's note: Be'er HaGolah's title sits wrong) — the
+      // title stands on the baseline of the Mechaber's first line
+      const firstMainBase = !mainCarry.length && simanBefore.get(best.from)
+        ? top + simanSize * 0.8
+        : top + Math.max(0, (best.mainPitch - lh(mainSize)) / 2) + mainSize * 0.8;
+      const margTitleY = marginBand ? Math.max(0, firstMainBase - titleOf(marginBand) * 0.8) : top;
+      if (marginBand) {
+        const fresh = best.to > best.from ? linesOfWords(marginBand, freshWords(marginBand, best.from, best.to), cMargW, `marg|${best.from}|${best.to}`) : [];
+        margLinesNow.push(...marginCarry, ...fresh);
+        const mp0 = lh(marginBand.sizePt);
+        margBottom = margLinesNow.length ? margTitleY + lh(titleOf(marginBand)) + margLinesNow.length * mp0 : 0;
+      }
+      // v0.10.94 (the user's note: "it must make a knee — the text can't
+      // stay like that") — once Be'er HaGolah ends, the Mechaber takes its
+      // width too, when no commentary column stands on that side
+      const kneeFree = !!marginBand && (recto ? !leftOn : !rightOn);
+      const kneeY = margBottom + gap;
+      const wideX: [number, number] = recto ? [0, cx[1]] : [cx[0], contentW];
+      const wideW = wideX[1] - wideX[0];
+      let wide = false;
+      const goWide = () => kneeFree && !wide && ym >= kneeY - 0.5;
+      const reflow = (ls: TypesetLine[]): TypesetLine[] => {
+        if (!ls.length) return ls;
+        const ws = ls.flatMap(l => l.words.filter(w => !w.isSpace).map(w => ({ ...w }) as unknown as ShapedWord));
+        const out = setLines(ws, wideW, mainSize, mainFont, 'main_source', ls[0].unitId ?? 'main');
+        if (out.length > 1) fillByRebalancing(out, out.length - 1);
+        return out;
+      };
       // the Mechaber + Rema
       let ym = top;
       let runningSiman = seifSiman[Math.min(cursor, seifim.length - 1)] ?? 0;
@@ -870,26 +907,43 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
           newMainCarry.push(l);
           return;
         }
-        sourceLines.push(place(l, cx, ym, mainSize, best.mainPitch));
+        sourceLines.push(place(l, wide ? wideX : cx, ym, mainSize, best.mainPitch));
         ym += best.mainPitch;
       };
-      for (const l of mainCarry) putMain(l);
+      /** a run of lines: when the knee is reached inside it, the rest is set again, wide */
+      const putRun = (ls: TypesetLine[]) => {
+        for (let i = 0; i < ls.length; i++) {
+          if (newMainCarry.length) {
+            newMainCarry.push(...ls.slice(i));
+            return;
+          }
+          if (goWide()) {
+            wide = true;
+            for (const l of reflow(ls.slice(i))) {
+              if (newMainCarry.length) newMainCarry.push(l);
+              else putMain(l);
+            }
+            return;
+          }
+          putMain(ls[i]);
+        }
+      };
+      putRun(mainCarry);
       for (let k = best.from; k < best.to; k++) {
         const t = simanBefore.get(k);
+        if (goWide()) wide = true;
+        const tx = wide ? wideX : cx;
         if (t && !newMainCarry.length) {
-          centered(textLine(t.title, simanSize, mainFont, cx[1] - cx[0], `siman-${k}`), cx, ym, simanSize, 800, sourceLines);
+          centered(textLine(t.title, simanSize, mainFont, tx[1] - tx[0], `siman-${k}`), tx, ym, simanSize, 800, sourceLines);
           ym += lh(simanSize);
           if (t.subtitle) {
-            centered(textLine(t.subtitle, subSize, mainFont, cx[1] - cx[0], `siman-sub-${k}`), cx, ym, subSize, 400, sourceLines);
+            centered(textLine(t.subtitle, subSize, mainFont, tx[1] - tx[0], `siman-sub-${k}`), tx, ym, subSize, 400, sourceLines);
             ym += lh(subSize);
           }
           ym += 4;
           if (k === best.from) runningSiman = t.siman;
         }
-        for (const l of mainAt(k, best.cW)) {
-          if (newMainCarry.length) newMainCarry.push(l);
-          else putMain(l);
-        }
+        putRun(wide ? mainAt(k, wideW) : mainAt(k, best.cW));
       }
       mainCarry = newMainCarry;
 
@@ -953,11 +1007,10 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       if (marginBand) {
         const ms = marginBand.sizePt;
         const mp = lh(ms);
-        const fresh = best.to > best.from ? linesOfWords(marginBand, freshWords(marginBand, best.from, best.to), cMargW, `marg|${best.from}|${best.to}`) : [];
-        const lines = [...marginCarry, ...fresh];
+        const lines = margLinesNow;
         marginCarry = [];
         if (lines.length) {
-          let ym2 = top;
+          let ym2 = margTitleY;
           centered(textLine(marginBand.title, titleOf(marginBand), mainFont, cMargW, 'marg-title'), margX, ym2, titleOf(marginBand));
           ym2 += lh(titleOf(marginBand));
           const limit = contentH;
@@ -1224,7 +1277,10 @@ export function paginateShulchanAruch(input: ShulchanAruchInput): BookTypesetDoc
       if (firstTitle) ym = simanBlockH(cursor);
       centered(textLine(marginBand.title, titleSize(marginBand), otherFont, margW, 'marg-title'), margX, ym, titleSize(marginBand));
       ym += lh(titleSize(marginBand));
-      const limit = Math.max(mainBottom, ym + best.marginPitch * 2);
+      // (v0.10.94 edge test: with no main text left on the page, the column
+      // runs to the foot — two lines a page made hundreds of pages)
+      const noMainHere = best.mainLines.length === 0;
+      const limit = noMainHere ? contentH : Math.max(mainBottom, ym + best.marginPitch * 2);
       let i = 0;
       for (; i < best.marginLines.length; i++) {
         if (ym + best.marginPitch > limit + 0.5) break;

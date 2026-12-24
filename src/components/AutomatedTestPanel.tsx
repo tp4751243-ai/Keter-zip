@@ -3331,7 +3331,7 @@ function buildStage15LifecycleTests(): TestCase[] {
   ];
 
   const originalSnapshot = ProjectPersistenceEngine.createNewProjectSnapshot({
-    documentTitle: 'מסכת ברכות — מהדורת צורה שלב 15',
+    documentTitle: 'מסכת ברכות — מהדורת צורת הדף שלב 15',
     layoutType: 'rav_text',
     units: richUnits,
     links: richLinks,

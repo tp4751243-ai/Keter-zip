@@ -359,16 +359,22 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
     pasukPitch: number;
     onkPitch: number;
     bandPitch: Map<string, number>;
+    /** the first pasuk line set the whole width (under the end of Onkelos) */
+    kneeAt: number;
   }
   const carry = new Map<string, TypesetLine[]>(); // band key → lines carried to the next page
 
   const measure = (from: number, to: number, withCarry: boolean): Measured => {
     // Pesukim run in; a parsha petucha ends the line (the next pasuk starts
     // a new one) and a setuma leaves a wide space.
-    const pasukLines: TypesetLine[] = [];
+    let pasukLines: TypesetLine[] = [];
     let seg: ShapedWord[] = [];
+    const segs: ShapedWord[][] = [];
     const flush = () => {
-      if (seg.length) pasukLines.push(...setLines(seg, pasukW, pasukSize, pasukFont, 'main_source', pesukim[from]?.id ?? 'pasuk'));
+      if (seg.length) {
+        segs.push(seg);
+        pasukLines.push(...setLines(seg, pasukW, pasukSize, pasukFont, 'main_source', pesukim[from]?.id ?? 'pasuk'));
+      }
       seg = [];
     };
     for (let k = from; k < to; k++) {
@@ -386,8 +392,37 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
       ? setLines(oUnits.flatMap(u => shape(u, onkSize, onkFont)), onkW, onkSize, onkFont, 'verse', oUnits[0]?.id ?? 'onkelos')
       : [];
     // Line pitch never lets the marks of one line touch the next (T9).
-    const pasukPitch = Math.max(lh(pasukSize), requiredPitch(pasukLines));
+    let pasukPitch = Math.max(lh(pasukSize), requiredPitch(pasukLines));
     const onkPitch = Math.max(lh(onkSize), requiredPitch(onkLines));
+    // v0.10.94 (the user's notes on 0.10.92, item 9: "it must make a knee —
+    // the same in the Chumash layout") — once Onkelos ends, the pesukim
+    // take the whole width under it
+    let kneeAt = Infinity;
+    if (onkLines.length && pasukW < contentW) {
+      const beside = Math.ceil((onkLines.length * onkPitch + onkGap) / pasukPitch);
+      if (pasukLines.length > beside + 1) {
+        const out: TypesetLine[] = [];
+        const wordsIn = (ls: TypesetLine[]) => ls.reduce((n, l) => n + l.words.filter(w => !w.isSpace).length, 0);
+        for (const sg of segs) {
+          if (out.length >= beside) {
+            out.push(...setLines(sg, contentW, pasukSize, pasukFont, 'main_source', pesukim[from]?.id ?? 'pasuk'));
+            continue;
+          }
+          const narrow = setLines(sg, pasukW, pasukSize, pasukFont, 'main_source', pesukim[from]?.id ?? 'pasuk');
+          if (out.length + narrow.length <= beside) {
+            out.push(...narrow);
+            continue;
+          }
+          const head = narrow.slice(0, beside - out.length);
+          out.push(...head);
+          const rest = sg.slice(wordsIn(head));
+          if (rest.length) out.push(...setLines(rest, contentW, pasukSize, pasukFont, 'main_source', pesukim[from]?.id ?? 'pasuk'));
+        }
+        pasukLines = out;
+        kneeAt = beside;
+        pasukPitch = Math.max(lh(pasukSize), requiredPitch(pasukLines));
+      }
+    }
     const bandPitch = new Map<string, number>();
     const topH = to > from ? (onkLines.length ? onkTitleH : 0) + Math.max(pasukLines.length * pasukPitch, onkLines.length * onkPitch) : 0;
     let height = topH;
@@ -406,7 +441,7 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
       bandPitch.set(b.key, bp);
       height += MG_FIT.bandGapPt + lh(titleSize(b)) + Math.ceil(lines.length / 2) * bp;
     }
-    return { pasukLines, onkLines, bandLines, height, pasukPitch, onkPitch, bandPitch };
+    return { pasukLines, onkLines, bandLines, height, pasukPitch, onkPitch, bandPitch, kneeAt };
   };
 
   // ── cheap height estimate (natural widths × learned pitch) ─────────
@@ -541,9 +576,9 @@ export function paginateMikraotGedolot(input: MikraotInput): BookTypesetDocument
     const hasOnkTitle = hasOnkelos && best.onkLines.length > 0;
     let y = hasOnkTitle ? onkTitleH : 0;
     const top0 = y;
-    best.pasukLines.forEach(l => {
+    best.pasukLines.forEach((l, i) => {
       if (y + best!.pasukPitch > contentH + 0.5 && sourceLines.length > 0) return;
-      sourceLines.push(place(l, pasukX, y, pasukSize, best!.pasukPitch));
+      sourceLines.push(place(l, i >= best!.kneeAt ? [0, contentW] : pasukX, y, pasukSize, best!.pasukPitch));
       y += best!.pasukPitch;
     });
     let yo = 0;

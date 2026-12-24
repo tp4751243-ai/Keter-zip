@@ -693,6 +693,14 @@ export class DocxImporter {
             yiddishKind,
           };
 
+          // v0.10.94 — the paragraph's hand formatting (see ContentUnit.wordDirect)
+          try {
+            const wd = wordDirectOf(elem);
+            if (wd) unit.wordDirect = wd;
+          } catch {
+            /* only a hint */
+          }
+
           // v0.9.8 Phase 2 — סעיף marker captured by detectSectionHeader.
           if (simanNumber) unit.simanNumber = simanNumber;
           if (seifLetter) unit.seifLetter = seifLetter;
@@ -2069,3 +2077,38 @@ export class DocxImporter {
   }
 }
 
+
+
+/**
+ * v0.10.94 — the hand formatting of a Word paragraph: its alignment (w:jc)
+ * and the font / size / bold that ALL its text runs share (the run's own
+ * w:rPr, else the paragraph mark's). Undefined when nothing is set by hand.
+ */
+export function wordDirectOf(p: Element): ContentUnit['wordDirect'] | undefined {
+  const pPr = p.getElementsByTagName('w:pPr')[0];
+  const jc = pPr?.getElementsByTagName('w:jc')[0]?.getAttribute('w:val') ?? undefined;
+  const markRPr = pPr?.getElementsByTagName('w:rPr')[0];
+  const fontOf = (rPr: Element | undefined | null) => {
+    const f = rPr?.getElementsByTagName('w:rFonts')[0];
+    return f ? f.getAttribute('w:cs') || f.getAttribute('w:ascii') || f.getAttribute('w:hAnsi') || undefined : undefined;
+  };
+  const boldOf = (rPr: Element | undefined | null) => !!rPr && (rPr.getElementsByTagName('w:b').length > 0 || rPr.getElementsByTagName('w:bCs').length > 0);
+  const runs = Array.from(p.getElementsByTagName('w:r')).filter(r => (r.textContent ?? '').trim());
+  const fonts = new Set<string | undefined>();
+  const sizes = new Set<number | undefined>();
+  let allBold = runs.length > 0;
+  for (const r of runs) {
+    const rPr = r.getElementsByTagName('w:rPr')[0];
+    fonts.add(fontOf(rPr) ?? fontOf(markRPr));
+    sizes.add(runFontSizePt(rPr) ?? runFontSizePt(markRPr));
+    if (!boldOf(rPr)) allBold = false;
+  }
+  const font = fonts.size === 1 ? [...fonts][0] : undefined;
+  const sizePt = sizes.size === 1 ? [...sizes][0] : undefined;
+  const out: NonNullable<ContentUnit['wordDirect']> = {};
+  if (jc) out.align = jc;
+  if (font) out.font = font;
+  if (sizePt) out.sizePt = sizePt;
+  if (allBold) out.bold = true;
+  return Object.keys(out).length ? out : undefined;
+}

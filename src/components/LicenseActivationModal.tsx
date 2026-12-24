@@ -192,7 +192,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
             <div>
               <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">
                 
-                {t("רישוי מסחרי והפעלת מערכת — צורה")}
+                {t("רישוי מסחרי והפעלת מערכת — צורת הדף")}
               </h2>
               <p className="text-[11px] text-[var(--ui-text-secondary)]">
                 
@@ -540,7 +540,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({
                 </h3>
                 <p className="text-[var(--ui-text-secondary)] leading-relaxed">
                   
-                  {t("רישיון צורה מתיר מחשב פעיל אחד בכל עת. כדי להעביר את הרישיון למחשב שני, יש לנתק (Deactivate) את המחשב הראשון ולאחר מכן להפעיל במחשב השני. ניתן לבדוק זאת כאן בזמן אמת:")}
+                  {t("רישיון צורת הדף מתיר מחשב פעיל אחד בכל עת. כדי להעביר את הרישיון למחשב שני, יש לנתק (Deactivate) את המחשב הראשון ולאחר מכן להפעיל במחשב השני. ניתן לבדוק זאת כאן בזמן אמת:")}
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

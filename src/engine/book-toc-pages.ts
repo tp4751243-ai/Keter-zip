@@ -76,7 +76,10 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
   if (!toc || entries.length === 0) return [];
   const body = ds0.roleStyles?.main_source;
   const bodySize = body?.character?.fontSizePt ?? 14.5;
-  const size = Math.round(bodySize * 0.82 * 10) / 10;
+  const sizeScale = toc.sizeScale && toc.sizeScale > 0.4 && toc.sizeScale < 1.6 ? toc.sizeScale : 0.82;
+  const size = Math.round(bodySize * sizeScale * 10) / 10;
+  const tocOpts = ds0.tocOptions ?? {};
+  const leaderKind = tocOpts.leader ?? 'dots';
   const lead = Math.round(size * 1.42 * 10) / 10;
   // the entries: plain right-aligned paragraphs (no chalon, no opening
   // words, no space between them)
@@ -160,16 +163,19 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
     y += titleLead;
   }
   const top0 = y + lead * 0.8;
-  let col = 0;
-  let colTop = top0;
-  y = colTop;
-  let firstInCol = true;
-  for (const [ei, e] of entries.entries()) {
+  // v0.10.94 — two passes: every entry is set first, then placed; so the
+  // columns of the last page can be balanced (the user's note) and the
+  // style options (leader, numbers, size, spacing, bold) apply
+  const spacingPt = toc.entrySpacing === 'large' ? lead * 0.6 : toc.entrySpacing === 'small' ? lead * 0.25 : 0;
+  const boldTop = toc.boldTopLevel !== false;
+  interface Item { e: TocEntry; level: number; isBold: boolean; indent: number; avail: number; numBox: number; lines: TypesetLine[]; numLine?: TypesetLine; before: number }
+  const items: Item[] = [];
+  for (const e of entries) {
     const level = Math.max(1, e.level);
-    const isBold = level === 1;
+    const isBold = boldTop && level === 1;
     const eng = isBold ? bold : reg;
     const indent = (level - 1) * size * 1.2;
-    const num = e.folioLabel || (e.pageNumber !== undefined ? String(e.pageNumber) : '');
+    const num = tocOpts.numbers === 'arabic' && e.pageNumber !== undefined ? String(e.pageNumber) : e.folioLabel || (e.pageNumber !== undefined ? String(e.pageNumber) : '');
     const numLine = num ? lay(eng, unit(`toc-n-${e.id}`, num), 1000)[0] : undefined;
     const numW = numLine ? numLine.width : 0;
     const numBox = Math.max(numW, size * 1.4);
@@ -177,40 +183,98 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
     const avail = Math.max(size * 4, colW - indent - numBox - size * 0.8);
     const lines = lay(eng, unit(`toc-t-${e.id}`, strip(e.title)), avail);
     if (!lines.length) continue;
-    const before = isBold && !firstInCol ? lead * 0.35 : 0;
+    const before = (isBold ? lead * 0.35 : 0) + spacingPt;
+    items.push({ e, level, isBold, indent, avail, numBox, lines, numLine, before });
+  }
+  const needOf = (it: Item, first: boolean) => (first ? 0 : it.before) + it.lines.length * lead;
+  // the height a run of entries takes in one column
+  const runHeight = (from: number, to: number) => {
+    let h = 0;
+    for (let i = from; i < to; i++) h += needOf(items[i], i === from);
+    return h;
+  };
+  const balanceOn = cols === 2 && toc.balance !== false;
+
+  let col = 0;
+  let colTop = top0;
+  y = colTop;
+  let firstInCol = true;
+  // the foot of the current column (the page's foot, or the balance line)
+  let colLimit = contentH;
+  const planPage = (fromIdx: number) => {
+    colLimit = contentH;
+    if (!balanceOn) return;
+    const room = contentH - colTop;
+    const rest = runHeight(fromIdx, items.length);
+    // everything left fits in this page's two columns: end them together
+    if (rest <= room * 2 + 0.5) {
+      // the smallest first-column height that leaves the rest no taller
+      let best = room;
+      for (let k = fromIdx + 1; k <= items.length; k++) {
+        const a = runHeight(fromIdx, k);
+        const b = runHeight(k, items.length);
+        if (a > room + 0.5) break;
+        if (b <= a + 0.5) {
+          best = a;
+          break;
+        }
+      }
+      colLimit = colTop + best;
+    }
+  };
+  planPage(0);
+  for (let ii = 0; ii < items.length; ii++) {
+    const it = items[ii];
+    const { lines, numLine, isBold, indent, avail, numBox, e, level } = it;
     // a perek is never left at the foot of a column without its first entry
-    const keepNext = entries[ei + 1] && entries[ei + 1].level > level ? lead : 0;
-    const need = before + lines.length * lead + keepNext;
-    if (y + need > contentH + 0.5 && !firstInCol) {
+    const keepNext = items[ii + 1] && items[ii + 1].level > level ? lead : 0;
+    const need = (firstInCol ? 0 : it.before) + lines.length * lead;
+    const limit = col === 0 ? colLimit : contentH;
+    if (y + need + keepNext > limit + 0.5 && !firstInCol) {
       col++;
       if (col >= cols) {
         col = 0;
         pages.push([]);
         colTop = 0;
+        y = colTop;
+        firstInCol = true;
+        planPage(ii);
+      } else {
+        y = colTop;
+        firstInCol = true;
       }
-      y = colTop;
-      firstInCol = true;
     }
-    y += firstInCol ? 0 : before;
+    y += firstInCol ? 0 : it.before;
     const colRight = contentW - col * (colW + colGap);
     const colLeft = colRight - colW;
     const xRight = colRight - indent;
     const out = pages[pages.length - 1];
     lines.forEach((l, k) => {
-      // v0.10.93 — the line that carries the dots ends at its own words:
-      // its box ran over the dots, and the export check refused the page
+      // the line that carries the leader ends at its own words: its box
+      // ran over the dots, and the export check refused the page
       const last = k === lines.length - 1 && !!numLine;
       set(l, y, last ? Math.max(xRight - avail, xRight - l.width - 0.5) : xRight - avail, xRight, 'right', isBold);
       out.push(l);
-      if (k === lines.length - 1 && numLine) {
+      if (last && numLine) {
         const lineY = y;
         const titleEnd = xRight - l.width - size * 0.45;
         const leaderRight = titleEnd;
         const leaderLeft = colLeft + numBox + size * 0.35;
-        const n = Math.floor((leaderRight - leaderLeft) / dotPitch);
-        if (n >= 2) {
-          const dots = lay(reg, unit(`toc-l-${e.id}`, Array(n).fill('.').join(' ')), leaderRight - leaderLeft + dotPitch)[0];
-          if (dots) out.push(set(dots, lineY, leaderLeft, leaderRight, 'left', false));
+        if (leaderKind === 'dots') {
+          const n = Math.floor((leaderRight - leaderLeft) / dotPitch);
+          if (n >= 2) {
+            const dots = lay(reg, unit(`toc-l-${e.id}`, Array(n).fill('.').join(' ')), leaderRight - leaderLeft + dotPitch)[0];
+            if (dots) out.push(set(dots, lineY, leaderLeft, leaderRight, 'left', false));
+          }
+        } else if (leaderKind === 'line') {
+          // a run of rule characters, set like the dots
+          const dash = reg.typesetContentUnit(unit('toc-probe-dash', '__________'), 10000, lead, false)[0];
+          const pitch = Math.max(1, (dash?.width ?? size * 5) / 10);
+          const n = Math.floor((leaderRight - leaderLeft) / pitch);
+          if (n >= 2) {
+            const rule = lay(reg, unit(`toc-l-${e.id}`, '_'.repeat(n)), leaderRight - leaderLeft + pitch)[0];
+            if (rule) out.push(set(rule, lineY, leaderLeft, leaderRight, 'left', false));
+          }
         }
         out.push(set(numLine, lineY, colLeft, colLeft + numBox, 'left', isBold));
       }

@@ -517,7 +517,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
                 <div>
                   <div className="text-xs font-bold text-[var(--ui-text-primary)]">
                     
-                    {t("קובץ פרויקט של צורה")}
+                    {t("קובץ פרויקט של צורת הדף")}
                   </div>
                   <div className="text-[10px] text-[var(--ui-text-secondary)] mt-0.5">
                     

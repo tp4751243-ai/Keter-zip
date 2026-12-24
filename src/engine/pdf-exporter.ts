@@ -1948,14 +1948,14 @@ export class PdfExporter {
         : folioLabel;
     const editionLabel =
       layoutType === 'rav_text'
-        ? 'צורת הדף · מהדורת צורה'
+        ? 'ש״ס וילנא · מהדורת צורת הדף'
         : layoutType === 'mikraot_gedolot'
-          ? 'מקראות גדולות · צורה'
+          ? 'מקראות גדולות · צורת הדף'
           : layoutType === 'two_column'
-            ? 'שני טורים · מהדורת צורה'
+            ? 'שני טורים · מהדורת צורת הדף'
             : layoutType === 'source_top_commentary_bottom'
-              ? 'מקור ומפרשים · צורה'
-              : 'מהדורת צורה';
+              ? 'מקור ומפרשים · צורת הדף'
+              : 'מהדורת צורת הדף';
     const folioInHeader =
       showFolioNumber &&
       folioNumberPosition !== 'bottom_center' &&

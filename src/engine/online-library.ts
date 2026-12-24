@@ -32,9 +32,17 @@ const SEFARIA = 'https://www.sefaria.org';
 let otzariaFiles: string[] | null = null;
 
 async function getJson(url: string): Promise<unknown> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-  return res.json();
+  // a busy library answers 429 ("too many requests"): wait and ask again
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url);
+    if (res.status === 429 && attempt < 5) {
+      const after = Number(res.headers.get('retry-after'));
+      await new Promise(r => setTimeout(r, Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : 1500 * (attempt + 1)));
+      continue;
+    }
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    return res.json();
+  }
 }
 
 const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
@@ -102,8 +110,87 @@ function cleanSefariaHtml(html: string): string {
     .trim();
 }
 
-/** A whole Sefaria book (Hebrew) as lines in the Otzaria markup. */
+/**
+ * A whole Sefaria book (Hebrew) as lines in the Otzaria markup.
+ * v0.10.94 — a "complex" book (Kedushat Levi, Tanya, …: parts made of
+ * named sections) has no text at its root, and Sefaria answered 400: the
+ * import failed. Such a book is now read part by part, from the list of
+ * its sections, each section under its own heading.
+ */
 export async function fetchSefariaLines(key: string): Promise<string[]> {
+  try {
+    return await fetchSimpleSefariaLines(key, 0);
+  } catch (e) {
+    const parts = await sefariaLeafRefs(key);
+    if (!parts.length) throw e;
+    const out: string[] = [];
+    const bookHe = parts[0].heBook ?? '';
+    out.push(`<h1>${parts[0].heTitle.split(/,\s*/)[0] || bookHe || key}</h1>`);
+    let prev: string[] = [];
+    const texts = await mapLimit(parts, 3, async p => {
+      try {
+        return await fetchSimpleSefariaLines(p.title, 0);
+      } catch {
+        return [] as string[];
+      }
+    });
+    parts.forEach((p, i) => {
+      // "קדושת לוי, שמות, וארא" → headings שמות (when it changes), וארא
+      const names = p.heTitle.split(/[,;]\s*/).slice(1).filter(Boolean);
+      names.forEach((n, d) => {
+        if (prev[d] === n && names.slice(0, d).every((x, k) => prev[k] === x)) return;
+        const h = Math.min(6, d + 2);
+        out.push(`<h${h}>${n}</h${h}>`);
+      });
+      prev = names;
+      // each part's own lines, without its own title line, its headings one level down
+      for (const l of texts[i].slice(1)) {
+        const m = /^<h([1-6])>(.*)<\/h\1>$/s.exec(l);
+        if (m) {
+          const h = Math.min(6, Number(m[1]) + names.length);
+          out.push(`<h${h}>${m[2]}</h${h}>`);
+        } else out.push(l);
+      }
+    });
+    if (out.filter(l => !l.startsWith('<h')).length === 0) throw e;
+    return out;
+  }
+}
+
+interface SefariaLeaf { title: string; heTitle: string; heBook?: string }
+
+/** The named sections of a complex Sefaria book, in order (Sefaria's "shape"). */
+async function sefariaLeafRefs(key: string): Promise<SefariaLeaf[]> {
+  const shape = (await getJson(`${SEFARIA}/api/shape/${encodeURIComponent(key.replace(/ /g, '_'))}`)) as unknown;
+  const out: SefariaLeaf[] = [];
+  const walk = (n: unknown) => {
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (!n || typeof n !== 'object') return;
+    const o = n as { title?: string; heTitle?: string; heBook?: string; chapters?: unknown; isComplex?: boolean };
+    const kids = Array.isArray(o.chapters) ? o.chapters : [];
+    const nested = kids.some(k => k && typeof k === 'object');
+    if (nested) return kids.forEach(walk);
+    if (o.title && o.heTitle) out.push({ title: o.title, heTitle: o.heTitle, heBook: o.heBook });
+  };
+  walk(shape);
+  return out;
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    })
+  );
+  return out;
+}
+
+async function fetchSimpleSefariaLines(key: string, _depth: number): Promise<string[]> {
   const data = (await getJson(`${SEFARIA}/api/v3/texts/${encodeURIComponent(key.replace(/ /g, '_'))}?version=hebrew`)) as {
     heTitle?: string;
     heIndexTitle?: string;
@@ -211,9 +298,51 @@ export async function linesToDocx(lines: string[]): Promise<Blob> {
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 
+/**
+ * v0.10.94 — a commentary in the libraries (Rashi, the Bach's notes, a
+ * Mishnah Berurah) keeps each short comment on its own line: imported as
+ * is, the book came out as a column of tiny paragraphs, "every three words
+ * a paragraph of its own". In print such comments run on, one after the
+ * other, in one paragraph under their heading — so when most of a book's
+ * lines are short, the lines under each heading are joined. Ordinary prose
+ * (long lines) is left as it is.
+ */
+export function joinShortSegments(lines: string[]): string[] {
+  const isHead = (l: string) => /^<h[1-6]>/.test(l.trim());
+  const words = (l: string) => l.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+  const body = lines.map(l => l.trim()).filter(l => l && !isHead(l));
+  if (body.length < 8) return lines;
+  const counts = body.map(words).sort((a, b) => a - b);
+  const median = counts[Math.floor(counts.length / 2)];
+  const shortShare = counts.filter(n => n <= 6).length / counts.length;
+  if (median > 10 && shortShare < 0.4) return lines;
+  const out: string[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    if (run.length) out.push(run.join(' '));
+    run = [];
+  };
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (isHead(l)) {
+      flush();
+      out.push(l);
+      continue;
+    }
+    run.push(l);
+    // a very long run is still split, at a comment's end, every ~250 words
+    if (run.reduce((n, x) => n + words(x), 0) > 250 && /[:.]\s*$/.test(l)) flush();
+  }
+  flush();
+  return out;
+}
+
 /** A pulled book as a .docx File, ready for the Word import. */
 export async function fetchOnlineBookAsDocx(hit: OnlineBookHit): Promise<File> {
-  const lines = hit.library === 'otzaria' ? await fetchOtzariaLines(hit.id) : await fetchSefariaLines(hit.id);
+  const fetched = hit.library === 'otzaria' ? await fetchOtzariaLines(hit.id) : await fetchSefariaLines(hit.id);
+  // the author line right under the title (Otzaria) stays its own line
+  const lines = joinShortSegments(fetched);
   if (lines.filter(l => l.trim() && !/^<h\d>/.test(l.trim())).length === 0) throw new Error('empty book');
   const blob = await linesToDocx(lines);
   const safe = hit.title.replace(/[\\/:*?"<>|]/g, '').trim() || 'book';

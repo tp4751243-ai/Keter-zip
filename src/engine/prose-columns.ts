@@ -142,6 +142,34 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     notesOfAnchor.set(anchor, [...(notesOfAnchor.get(anchor) ?? []), u.id]);
   }
   const fnHeight = (ls: TypesetLine[]) => ls.reduce((s, l) => s + (l.leadingPt || fnLeading), 0);
+  // v0.10.94 (the user's note: "continuous footnotes — the option is there
+  // but it does nothing") — the notes' layout from Book settings › Notes:
+  // one column (as before), two columns, or one run-on paragraph per page
+  const notesLayout = notesLayoutOf(designSettings);
+  /** the height a note takes on the page in this layout */
+  const halfLinesById = new Map<string, number>();
+  const noteH = (id: string): number => {
+    const ls = noteLinesById.get(id) ?? [];
+    if (notesLayout === 'column') return fnHeight(ls);
+    if (notesLayout === 'two') {
+      // set once at half width: the pair of columns holds half its lines
+      let n = halfLinesById.get(id);
+      if (n === undefined) {
+        const text = ls.map(l => l.words.filter(w => !w.isSpace).map(w => w.text).join(' ')).join(' ');
+        n = fnEngine.typesetContentUnit({ id: `fn-half-${id}`, role: 'footnote', rawText: text, styleName: 'footnote', order: 0, hierarchyLevel: 4 } as ContentUnit, contentW / 2 - 6, fnLeading, false).length || ls.length;
+        halfLinesById.set(id, n);
+      }
+      return (n * fnLeading) / 2;
+    }
+    // the note's natural length (justified lines are stretched to the full
+    // width: their words and plain spaces are counted instead)
+    const fnSize = designSettings?.footnotes?.fontSizePt ?? 9.5;
+    const w = ls.reduce((s, l) => s + l.words.reduce((a, wd) => a + (wd.isSpace ? fnSize * 0.28 : wd.width ?? 0), 0), 0) + fnSize;
+    // run-on: the note's share of the page-wide paragraph; two columns:
+    // its share of a half-width column, the column pair stacked side by side
+    // (in two columns each note is its own paragraph: its last line is half empty on average)
+    return notesLayout === 'runon' ? (w / contentW) * fnLeading : (w / (contentW / 2 - 6) + 1) * fnLeading / 2;
+  };
 
   // Two-column Chassidic sefer (the user's Kedushat Levi prints): section
   // and parsha headings sit INSIDE their column, centred, and the text
@@ -351,7 +379,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   // the room left for notes on its page goes on at the foot of the next
   // page(s). Notes take at most FN_CAP of the page while body text
   // remains, so the body always moves on.
-  const FN_CAP = contentH * 0.55;
+  const FN_CAP = contentH * notesMaxShare(designSettings, 0.55);
   let carry: TypesetLine[] = [];
   /** globally: does item line `gi` start its paragraph? (a paragraph that
    *  goes on from the previous page does NOT start again — its footnote
@@ -374,6 +402,90 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     carry = carry.slice(n);
     return { fnLines, fnH };
   };
+  /**
+   * The page's notes at its foot, in the chosen layout. Run-on: the notes
+   * are set again as one paragraph (each note's words keep their note, so
+   * the export check still finds every note on its page). Two columns: the
+   * lines are set at half width and split evenly between the columns.
+   */
+  const placeNotes = (lines: TypesetLine[], minTop: number, pageNo: number): TypesetLine[] => {
+    if (!lines.length) return [];
+    let set: TypesetLine[] = lines;
+    let x0 = 0;
+    let w0 = contentW;
+    if (notesLayout === 'runon') set = runOnNotes(lines, contentW, pageNo);
+    else if (notesLayout === 'two') {
+      const colW = contentW / 2 - 6;
+      const half = runOnNotes(lines, colW, pageNo, false);
+      const total = half.reduce((s, l) => s + (l.leadingPt || fnLeading), 0);
+      let h = 0;
+      let k = 0;
+      while (k < half.length && h + (half[k].leadingPt || fnLeading) <= total / 2 + 0.5) { h += half[k].leadingPt || fnLeading; k++; }
+      if (k === 0) k = Math.min(1, half.length);
+      const right = half.slice(0, k);
+      const left = half.slice(k);
+      const colH = Math.max(right.reduce((s, l) => s + (l.leadingPt || fnLeading), 0), left.reduce((s, l) => s + (l.leadingPt || fnLeading), 0));
+      const top = Math.max(minTop, contentH - colH);
+      const out: TypesetLine[] = [];
+      let fy = top;
+      for (const l of right) { out.push(place(l, contentW - colW, contentW, fy)); fy += l.leadingPt || fnLeading; }
+      fy = top;
+      for (const l of left) { out.push(place(l, 0, colW, fy)); fy += l.leadingPt || fnLeading; }
+      return out;
+    }
+    const h = set.reduce((s, l) => s + (l.leadingPt || fnLeading), 0);
+    let fy = Math.max(minTop, contentH - h);
+    return set.map(l => {
+      const out = place(l, x0, x0 + w0, fy);
+      fy += l.leadingPt || fnLeading;
+      return out;
+    });
+  };
+  /**
+   * The notes' lines as running text: each note one after the other in one
+   * paragraph (run-on), or each note its own paragraph at a new width (two
+   * columns: `joined` false).
+   */
+  const runOnNotes = (lines: TypesetLine[], width: number, pageNo: number, joined = true): TypesetLine[] => {
+    // the notes in order, each with its words (a note carried from the page
+    // before is one more piece)
+    const pieces: Array<{ id: string; text: string }> = [];
+    for (const l of lines) {
+      const id = l.unitId ?? '';
+      const text = l.words.filter(w => !w.isSpace).map(w => w.text).join(' ');
+      const last = pieces[pieces.length - 1];
+      if (last && last.id === id) last.text += ' ' + text;
+      else pieces.push({ id, text });
+    }
+    const groups = joined ? [pieces] : pieces.map(p => [p]);
+    const out: TypesetLine[] = [];
+    groups.forEach((g, gi) => {
+      const text = g.map(p => p.text).join('\u2003');
+      const u = { id: `fn-runon-${pageNo}-${gi}-${g[0].id}`, role: 'footnote', rawText: text, styleName: 'footnote', order: 0, hierarchyLevel: 4 } as ContentUnit;
+      const probe = fnEngine.typesetContentUnit(u, width, fnLeading, false);
+      const ls = (probe.length > 1 ? fnEngine.typesetContentUnit(u, width, fnLeading, true) : probe).map(l => ({ ...l, words: l.words.map(w => ({ ...w })) }));
+      // each line belongs to the note its first word is from; the other
+      // notes on the line are listed too
+      const bounds: Array<{ id: string; end: number }> = [];
+      let n = 0;
+      for (const p of g) { n += p.text.split(/\s+/).filter(Boolean).length; bounds.push({ id: p.id, end: n }); }
+      let wi = 0;
+      for (const l of ls) {
+        const ids: string[] = [];
+        for (const w of l.words) {
+          if (w.isSpace) continue;
+          const b = bounds.find(x => wi < x.end) ?? bounds[bounds.length - 1];
+          if (!ids.includes(b.id)) ids.push(b.id);
+          w.unitId = b.id;
+          wi++;
+        }
+        l.unitId = ids[0] ?? g[0].id;
+        if (ids.length > 1) l.alsoNoteIds = ids.slice(1);
+        out.push(l);
+      }
+    });
+    return out;
+  };
   while ((itemIdx < items.length || carry.length > 0) && guard++ < 5000) {
     const placed: TypesetLine[] = [];
     const start = newPageRun(itemIdx < items.length);
@@ -381,7 +493,9 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     let y = 0;
     let fnH = start.fnH;
     let pageChapter: string | undefined;
-    const avail = () => contentH - (fnH > 0 ? fnH + 10 : 0);
+    // (run-on and two-column notes are measured by share: one line more is
+    // kept for the last line's rounding)
+    const avail = () => contentH - (fnH > 0 ? fnH + 10 + (notesLayout === 'column' ? 0 : fnLeading) : 0);
     /** the height a note will take on THIS page (the rest is carried) */
     const fnRoom = () => (carry.length ? 0 : Math.max(0, FN_CAP - fnH));
     /** the height the notes a line brings will take on this page */
@@ -390,7 +504,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
       for (const id of notesOnLine(l, starts)) {
         if (fnDone.has(id) || seen.has(id)) continue;
         seen.add(id);
-        h += fnHeight(noteLinesById.get(id) ?? []);
+        h += noteH(id);
       }
       return h;
     };
@@ -402,6 +516,12 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
       fnDone.add(noteId);
       const ls = noteLinesById.get(noteId);
       if (!ls?.length) return;
+      if (notesLayout !== 'column' && noteH(noteId) <= fnRoom() + 0.01) {
+        // the whole note joins this page's paragraph / columns
+        fnLines.push(...ls);
+        fnH += noteH(noteId);
+        return;
+      }
       const room = fnRoom();
       let h = 0;
       let n = 0;
@@ -415,9 +535,8 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     };
     if (itemIdx >= items.length) {
       // only continued notes are left: a page of them
-      const fy0 = contentH - fnH;
-      let fy = Math.max(0, fy0);
-      const fnPlaced = fnLines.map((l, i) => { const out = place(l, 0, contentW, fy); fy += l.leadingPt || fnLeading; out.lineIndex = i; return out; });
+      const fnPlaced = placeNotes(fnLines, 0, pages.length);
+      fnPlaced.forEach((l, i) => (l.lineIndex = i));
       const p = pages.length;
       pages.push({
         pageIndex: p, pageNumber: p + 1, pageNumberHebrew: '', headerTitle: input.title, layoutType: 'two_column',
@@ -572,6 +691,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         return fnSums[k];
       };
       const roomFor = (k: number) => contentH - y - (fnH + fnFor(k) > 0 ? fnH + fnFor(k) + 10 : 0);
+      const roomForPage = roomFor;
       const total = hs.reduce((a, b) => a + b, 0);
 
       // Does the whole rest fit in two balanced columns?
@@ -690,7 +810,10 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           return k;
         };
         const sumUp = (a0: number, b0: number) => { let h = 0; for (let i = a0; i < b0; i++) h += hs[i]; return h; };
-        const cols = (nudge: boolean) => {
+        const cols = (nudge: boolean, floor?: number) => {
+        // (floor: one height for both columns — the room left when the
+        // notes take all they may)
+        const roomFor = (k: number) => (floor !== undefined ? floor : roomForPage(k));
         let kR = fill(0, nk => roomFor(nk));
         // a heading never ends a column: it moves with its text
         while (kR > 1 && kR < rest.length && headish(rest[kR - 1])) kR--;
@@ -776,6 +899,22 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           const plain = cols(false);
           if (Math.abs(sumH(0, plain.kR) - sumH(plain.kR, plain.kL)) < Math.abs(sumH(0, kR) - sumH(kR, kL)) - 0.5) ({ kR, kL } = plain);
         }
+        // v0.10.94 (the user's note on 0.10.92: "dead space — every page
+        // must be filled, at least 85%") — when the notes of the left
+        // column's paragraphs leave it far shorter than the right one, both
+        // columns are filled to the room the page keeps when its notes take
+        // all they may; what does not fit of the notes goes on overleaf
+        if (kL < rest.length && kR > 0) {
+          const hR0 = sumH(0, kR);
+          const hL0 = sumH(kR, kL);
+          if (hL0 < hR0 * 0.75) {
+            const floor = roomFor(rest.length);
+            const alt = cols(true, floor);
+            const hR1 = sumH(0, alt.kR);
+            const hL1 = sumH(alt.kR, alt.kL);
+            if (alt.kR > 0 && alt.kL >= kL && hR1 + hL1 > hR0 + hL0 + 0.5 && Math.abs(hR1 - hL1) <= Math.max(Math.abs(hR0 - hL0) - 0.5, lead * 1.5)) ({ kR, kL } = alt);
+          }
+        }
         if (kR === 0 && y > 0) {
           pageFull = true;
           break;
@@ -835,13 +974,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
 
     // Footnotes at the page foot, full width (never overlapping placed body lines).
     const maxPlacedBot = placed.reduce((m, l) => Math.max(m, l.yBottom ?? l.yBaseline + l.descent), 0);
-    let fy = Math.max(maxPlacedBot > 0 ? maxPlacedBot + 8 : 0, contentH - fnH);
-    const fnPlaced = fnLines.map((l, i) => {
-      const out = place(l, 0, contentW, fy);
-      fy += l.leadingPt || fnLeading;
-      void i;
-      return out;
-    });
+    const fnPlaced = placeNotes(fnLines, maxPlacedBot > 0 ? maxPlacedBot + 8 : 0, pages.length);
 
     if (!placed.length && !fnPlaced.length) {
       // Safety: never loop on an item that cannot be placed.
@@ -917,4 +1050,19 @@ export function columnRuleSegments(
   }
   close();
   return out;
+}
+
+
+/** v0.10.94 — Book settings › Notes › layout: one column, two columns or run-on. */
+export function notesLayoutOf(ds: ProfessionalDesignSettings | undefined): 'column' | 'two' | 'runon' {
+  const v = String((ds as { bookSpec?: Record<string, unknown> } | undefined)?.bookSpec?.['notes.layout'] ?? '');
+  if (/רציפה|run/i.test(v)) return 'runon';
+  if (v === '2' || /שני|two/i.test(v)) return 'two';
+  return 'column';
+}
+
+/** v0.10.94 — Book settings › Notes › the most of the page the notes may take. */
+export function notesMaxShare(ds: ProfessionalDesignSettings | undefined, fallback: number): number {
+  const v = Number((ds as { bookSpec?: Record<string, unknown> } | undefined)?.bookSpec?.['notes.maxArea']);
+  return Number.isFinite(v) && v >= 10 && v <= 90 ? v / 100 : fallback;
 }

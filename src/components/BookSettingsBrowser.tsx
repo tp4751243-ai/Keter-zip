@@ -1,3 +1,5 @@
+import { CustomStylesPanel } from './ManualStylesPrompt';
+import { OrnamentGallery } from './OrnamentGallery';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Search, Trash2 } from 'lucide-react';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
@@ -92,9 +94,9 @@ const STYLE_ORDER: ContentRole[] = [
 const STYLE_NAMES: Partial<Record<ContentRole, [string, string]>> = {
   main_source: ['מקור עליון', 'Top source'],
   verse: ['פסוק / תרגום', 'Verse / Targum'],
-  primary_comment: ['מפרש 1', 'Commentary 1'],
-  secondary_comment: ['מפרש 2', 'Commentary 2'],
-  tertiary_comment: ['מפרש 3', 'Commentary 3'],
+  primary_comment: ['פירוש ראשי', 'Main commentary'],
+  secondary_comment: ['פירוש שני', 'Second commentary'],
+  tertiary_comment: ['פירוש קטן', 'Small commentary'],
   regular_paragraph: ['גוף טקסט', 'Body text'],
   footnote: ['הערות שוליים', 'Footnotes'],
   main_title: ['כותרת ראשית', 'Main title'],
@@ -703,6 +705,9 @@ export const BookSettingsBrowser: React.FC<{
               <Forward className="w-3.5 h-3.5" />
             </button>
           </Panel>
+          <div className="mt-3">
+            <CustomStylesPanel designSettings={designSettings} onApply={onApply} roleName={r => styleName(r, he)} />
+          </div>
         </div>
       </div>
     );
@@ -999,6 +1004,10 @@ export const BookSettingsBrowser: React.FC<{
               </button>
             )}
           </div>
+        </Panel>
+
+        <Panel title={he ? 'ספריית עיטורים' : 'Ornament library'} hint={he ? 'בחרו עיטור, ואז איפה הוא יופיע — עם כל פרק או כותרת, או בין הטקסט להערות.' : 'Pick an ornament, then where it goes — with every chapter or heading, or between the text and the notes.'} testId="book-design-panel-ornaments">
+          <OrnamentGallery designSettings={designSettings} onApply={onApply} he={he} />
         </Panel>
 
         <HeadingOrnamentsPanel designSettings={designSettings} onApply={onApply} he={he} />

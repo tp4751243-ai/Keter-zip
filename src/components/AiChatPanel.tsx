@@ -141,7 +141,7 @@ const EXPORT_FORMATS = ['pdf', 'docx', 'epub', 'html', 'txt', 'idml'] as const;
 type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 const GEMINI_SYSTEM_PROMPT = [
-  'You are the typesetting assistant inside Tzura (צורה), a Hebrew holy-book',
+  'You are the typesetting assistant inside Tzura (צורת הדף), a Hebrew holy-book',
   'typesetting studio (Vilna Shas multi-text, Mikraot Gedolot, dynamic knees).',
   'The user writes in Hebrew or English; always reply in the user\u2019s language.',
   'If you want to propose a concrete change, reply with ONLY this JSON object and nothing else:',

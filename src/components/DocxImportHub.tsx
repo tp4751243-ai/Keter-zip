@@ -141,9 +141,12 @@ interface UploadedFileEntry {
 export const DOCX_HUB_ROLE_OPTIONS: ReadonlyArray<{ role: ContentRole; labelHe: string; labelEn: string }> =
   Object.freeze([
     { role: 'main_source', labelHe: 'מקור עליון (גמרא / חומש / שולחן ערוך)', labelEn: 'Top source (Gemara / Chumash / Shulchan Aruch)' },
-    { role: 'primary_comment', labelHe: 'מפרש 1 (רש״י / מגן אברהם)', labelEn: 'Commentary 1 (Rashi / Magen Avraham)' },
-    { role: 'secondary_comment', labelHe: 'מפרש 2 (תוספות / ביאור הגר״א)', labelEn: 'Commentary 2 (Tosafot / Biur HaGra)' },
-    { role: 'tertiary_comment', labelHe: 'מפרש 3 (עין משפט / ט״ז / באר הגולה)', labelEn: 'Commentary 3 (Ein Mishpat / Taz / Be\'er HaGolah)' },
+    // v0.10.94 — named by where they stand on the page, with examples (the
+    // user's note: "מפרש 2 / מפרש 3" was confusing, and the Taz is the
+    // second mefaresh, the Gra the third)
+    { role: 'primary_comment', labelHe: 'פירוש ראשי — לצד הטקסט (רש״י / מגן אברהם)', labelEn: 'Main commentary — beside the text (Rashi / Magen Avraham)' },
+    { role: 'secondary_comment', labelHe: 'פירוש שני — בצד השני (תוספות / ט״ז / ש״ך)', labelEn: 'Second commentary — on the other side (Tosafot / Taz / Shach)' },
+    { role: 'tertiary_comment', labelHe: 'פירוש קטן — בשוליים (עין משפט / באר הגולה / ביאור הגר״א)', labelEn: 'Small commentary — in the margins (Ein Mishpat / Be\'er HaGolah / Biur HaGra)' },
     { role: 'verse', labelHe: 'פסוק / תרגום (תרגום אונקלוס)', labelEn: 'Verse / Targum (Targum Onkelos)' },
     { role: 'footnote', labelHe: 'הערות שוליים', labelEn: 'Footnotes' },
   ]);
@@ -162,8 +165,8 @@ export function titleFromFileName(fileName: string): string {
 export function levelFromFileName(fileName: string): { role: ContentRole; sure: boolean } {
   const n = fileName.toLowerCase().replace(/[-_]+/g, ' ');
   if (/מגן אברהם|מג"א|מג״א/.test(n)) return { role: 'primary_comment', sure: true };
-  if (/גר"א|גר״א|גרא|הגר/.test(n)) return { role: 'secondary_comment', sure: true };
-  if (/טורי זהב|ט"ז|ט״ז|^טז\b|באר הגולה|שפתי כהן|ש"ך|ש״ך/.test(n)) return { role: 'tertiary_comment', sure: true };
+  if (/טורי זהב|ט"ז|ט״ז|^טז\b|שפתי כהן|ש"ך|ש״ך/.test(n)) return { role: 'secondary_comment', sure: true };
+  if (/גר"א|גר״א|גרא|הגר|באר הגולה/.test(n)) return { role: 'tertiary_comment', sure: true };
   if (/שולחן ערוך|שלחן ערוך|שו"ע|שו״ע|מחבר/.test(n)) return { role: 'main_source', sure: true };
   const role = DocxImporter.autoDetectRole(fileName, '');
   const sure = role !== 'main_source' || /גמרא|מקור|משנה|chumash|gemara/.test(n);

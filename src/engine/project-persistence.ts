@@ -104,6 +104,18 @@ const LARGE_CHUNK = 1500;
 /** books above about 3.5 MB of JSON go to IndexedDB (localStorage holds ~5 MB) */
 const LARGE_LIMIT_CHARS = 3_500_000;
 
+function approxUnitsChars(snap: ProjectSnapshot): number {
+  const units = snap.units ?? [];
+  const step = Math.max(1, Math.floor(units.length / 200));
+  let chars = 0;
+  let n = 0;
+  for (let i = 0; i < units.length; i += step) {
+    chars += JSON.stringify(units[i]).length;
+    n++;
+  }
+  return (chars / Math.max(1, n)) * units.length;
+}
+
 function isLargeSnapshot(snap: ProjectSnapshot): boolean {
   const units = snap.units ?? [];
   if (units.length < 400) return false;
@@ -388,6 +400,7 @@ export class UndoRedoHistoryManager {
             localOverrides: s.designSettings.localOverrides,
             localUnitOverrides: s.designSettings.localUnitOverrides,
             localWordOverrides: s.designSettings.localWordOverrides,
+            customStyles: s.designSettings.customStyles,
           }
         : null,
     });
@@ -556,6 +569,7 @@ export class UndoRedoHistoryManager {
         localOverrides: d.localOverrides,
         localUnitOverrides: d.localUnitOverrides,
         localWordOverrides: d.localWordOverrides,
+        customStyles: d.customStyles,
       });
     }
     return JSON.stringify(v ?? null);
@@ -1183,6 +1197,9 @@ export class ProjectPersistenceEngine {
    * Saves a named snapshot to version history (keeps up to 25 snapshots)
    */
   public static saveVersionSnapshot(snapshot: ProjectSnapshot): ProjectSnapshot[] {
+    // v0.10.94 — a big book never fits the version list in local storage:
+    // writing 25 copies of it froze the window on every save, then failed
+    if (approxUnitsChars(snapshot) > 250_000) return [];
     const history = this.getVersionHistory();
     const updated = [snapshot, ...history.filter(h => h.id !== snapshot.id)].slice(0, 25);
     try {
@@ -2073,7 +2090,7 @@ export class ProjectPersistenceEngine {
     snapshot: ProjectSnapshot,
     suggestedFileName?: string,
     options: { saveAs?: boolean } = {}
-  ): Promise<{ saved: boolean; fileName: string; silent?: boolean }> {
+  ): Promise<{ saved: boolean; fileName: string; silent?: boolean; error?: string }> {
     const rawSuggested = (suggestedFileName || this.currentFile?.name || snapshot.documentTitle || 'project')
       .replace(/[<>:"/\\|?*]+/g, '_')
       .replace(/\s+/g, '_');
@@ -2123,7 +2140,7 @@ export class ProjectPersistenceEngine {
     const bridge = desktopBridge();
     if (bridge?.saveProjectAs) {
       const r = await bridge.saveProjectAs({ defaultName: cleanName, data: await blobToBase64(fileBlob) });
-      if (r.canceled) return { saved: false, fileName: cleanName };
+      if (r.canceled) return { saved: false, fileName: cleanName, ...(r.error ? { error: r.error } : {}) };
       const finalName = r.name ?? cleanName;
       this.currentFile = { kind: 'desktop', name: finalName };
       this.rememberCurrentFileFor(snapshot);
@@ -2177,7 +2194,7 @@ export class ProjectPersistenceEngine {
     snapshot: ProjectSnapshot,
     suggestedFileName?: string,
     options: { saveAs?: boolean } = {}
-  ): Promise<{ saved: boolean; fileName: string; silent?: boolean }> {
+  ): Promise<{ saved: boolean; fileName: string; silent?: boolean; error?: string }> {
     return this.saveProjectFileToDisk(snapshot, suggestedFileName, options);
   }
 

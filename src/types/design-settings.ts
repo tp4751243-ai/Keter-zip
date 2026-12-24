@@ -551,6 +551,18 @@ export interface BookTocSettings {
   /** heading levels listed (default 2) */
   maxLevel?: number;
   title?: string;
+  /**
+   * v0.10.94 — the user's note: a two-column contents ended unevenly (one
+   * long column, one short). On by default: the last page's two columns
+   * end on the same line.
+   */
+  balance?: boolean;
+  /** the entries' size, a share of the body text (default 0.82) */
+  sizeScale?: number;
+  /** the space between entries: none / a little / a line's worth (default none) */
+  entrySpacing?: 'none' | 'small' | 'large';
+  /** the first-level entries in bold (default true) */
+  boldTopLevel?: boolean;
 }
 
 export interface PageElementsDesignSettings {
@@ -1401,6 +1413,16 @@ export interface FootnoteDesignSettings {
   allowMultiPageContinuation: boolean;
 }
 
+export interface CustomStyleDefinition {
+  id: string;
+  name: string;
+  kind: 'paragraph' | 'character';
+  /** the book style it starts from (its other settings come from there) */
+  basedOn: ContentRole;
+  character: Partial<CharacterStyleSettings>;
+  paragraph: Partial<ParagraphStyleSettings>;
+}
+
 export interface LocalFormattingOverride {
   id: string;
   /** Target ContentUnit ID */
@@ -1412,6 +1434,8 @@ export interface LocalFormattingOverride {
   };
   characterOverrides?: Partial<CharacterStyleSettings>;
   paragraphOverrides?: Partial<ParagraphStyleSettings>;
+  /** v0.10.94 — the override was made from this custom style */
+  customStyleId?: string;
   createdAt: number;
   sourceActor: 'user' | 'ai';
 }
@@ -1562,6 +1586,14 @@ export interface ProfessionalDesignSettings {
   }>>;
   /** Local formatting overrides on specific units or word ranges */
   localOverrides: LocalFormattingOverride[];
+  /**
+   * v0.10.94 (the user's notes on 0.10.92, item 6) — paragraph and
+   * character styles the user made (or the importer offered for text that
+   * was formatted by hand in Word). Each paragraph that carries one gets a
+   * local override built from it (custom-styles.ts); changing the style
+   * rewrites them all.
+   */
+  customStyles?: CustomStyleDefinition[];
   /** Indexed local unit overrides map (`unitId -> { character?, paragraph? }`) */
   localUnitOverrides: Record<string, {
     character?: Partial<CharacterStyleSettings>;

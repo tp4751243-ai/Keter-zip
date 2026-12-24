@@ -409,6 +409,8 @@ export interface HorizontalInterval {
 }
 
 export interface TypesetLine {
+  /** v0.10.94 — a run-on notes line: the other notes whose words are on it (unitId is the first) */
+  alsoNoteIds?: string[];
   lineIndex: number;
   words: ShapedWord[];
   width: number;
@@ -605,6 +607,12 @@ export interface TableData {
 }
 
 export interface ContentUnit {
+  /**
+   * v0.10.94 — how the paragraph was formatted BY HAND in Word (not by its
+   * Word style): alignment, font, size, bold. Read by the "create a style
+   * for text formatted by hand" question (custom-styles.ts).
+   */
+  wordDirect?: { align?: string; font?: string; sizePt?: number; bold?: boolean };
   id: string;
   role: ContentRole;
   rawText: string;

@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { BookLayoutType, ContentUnit, RavTextLink } from '../types/typesetter';
 import { UiLanguage, useLanguage } from '../i18n/LanguageContext';
+import { AppLogo } from './AppLogo';
 import { SecondaryDocxImportModal } from './SecondaryDocxImportModal';
 import { LAYOUT_PRESET_OPTIONS } from '../engine/layout-presets';
 
@@ -297,13 +298,11 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
       <div className="flex items-center gap-3">
         {/* Keter Brand Identity */}
         <div className="flex items-center gap-2 pe-2 border-e border-[var(--ui-border)]">
-          <div className="w-7 h-7 rounded-md bg-[var(--ui-accent)] flex items-center justify-center shadow-2xs">
-            <Crown className="w-3.5 h-3.5 text-white" />
-          </div>
+          <AppLogo size={28} className="shrink-0 shadow-2xs rounded-md" />
           <div className={`${c1 ? 'hidden' : 'hidden 2xl:flex'} flex-col`}>
             <span className="text-xs font-bold tracking-tight text-[var(--ui-text-primary)] leading-none">
               
-              {t("צורה")}
+              {lang === 'en' ? 'Tzurat HaDaf' : 'צורת הדף'}
             </span>
             <span className="text-[9px] text-[var(--ui-text-muted)] font-medium mt-0.5">
               
@@ -730,7 +729,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
                     onCheckForUpdates();
                   }}
                   className="w-full px-3 py-2 text-start hover:bg-[var(--ui-surface-hover)] flex items-center gap-2.5 text-[var(--ui-text-primary)]"
-                  title={t('בדיקה אם יש גרסה חדשה של צורה, והתקנה מתוך התוכנה')}
+                  title={t('בדיקה אם יש גרסה חדשה של צורת הדף, והתקנה מתוך התוכנה')}
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-[var(--ui-accent)]" />
                   <span>{t('בדיקת עדכונים')}</span>

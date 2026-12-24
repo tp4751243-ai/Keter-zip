@@ -1464,16 +1464,16 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     folioPosition !== 'hidden';
   const editionLabel =
     layoutType === 'rav_text'
-      ? t('צורת הדף · מהדורת צורה')
+      ? t('ש״ס וילנא · מהדורת צורת הדף')
       : layoutType === 'mikraot_gedolot'
-        ? t('מקראות גדולות · צורה')
+        ? t('מקראות גדולות · צורת הדף')
         : layoutType === 'two_column'
-          ? t('שני טורים · מהדורת צורה')
+          ? t('שני טורים · מהדורת צורת הדף')
           : layoutType === 'source_top_commentary_bottom'
-            ? t('מקור ומפרשים · צורה')
+            ? t('מקור ומפרשים · צורת הדף')
             : layoutType === 'yiddish_sefer'
-              ? t('ספר יידיש · מהדורת צורה')
-              : t('מהדורת צורה');
+              ? t('ספר יידיש · מהדורת צורת הדף')
+              : t('מהדורת צורת הדף');
   // --- v0.5.0 (Title Page / Shaar Blat builder) ---------------------------
   // A title page carries no lines and no folio/header: the overlay below
   // draws it from `designSettings.titlePage` instead.
@@ -2249,7 +2249,10 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           focusRange={caret}
           background={pageBackground?.color || typesetResult.designSettings?.pageBackground?.color || '#FFFFFF'}
           minHeightPx={Math.max(24, bottomPx - topPx)}
-          maxHeightPx={Math.max(24, bottomPx - topPx)}
+          // (the browser breaks the lines a little differently from the
+          // typesetter: the editor may grow to the foot of the text block
+          // instead of hiding its last lines behind a scroll bar)
+          maxHeightPx={Math.max(24, bottomPx - topPx, contentH - topPx)}
           onCommit={blocks => {
             onCommitFrameEdit(frame, blocks);
             exitInPlaceEditing();
@@ -4445,7 +4448,10 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
                   )}
                 </>
               )}
-              {blockOverlays.map(({ unitId, kind, box, role, lineCount }) => (
+              {/* v0.10.94 (the user's note: "don't open another box inside the
+                  text box") — while the frame is being typed in, only the
+                  text box itself is outlined: no paragraph box over it */}
+              {!activeEditUnitId && blockOverlays.map(({ unitId, kind, box, role, lineCount }) => (
                 <div
                   key={`block-outline-${kind}-${unitId}`}
                   data-testid={`block-outline-${kind}`}

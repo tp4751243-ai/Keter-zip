@@ -187,10 +187,11 @@ export const SEFER_ARCHETYPES: ReadonlyArray<SeferArchetype> = Object.freeze([
       // Orach Chaim files): Taz and Magen Avraham beside the text, Be'er
       // HaGolah on the edge, the Gra at the foot
       { key: 'shulchan-aruch', role: 'main_source', required: true },
-      { key: 'taz', role: 'tertiary_comment', required: false, fileTitleHe: 'טורי זהב' },
+      // v0.10.94 — the Taz is the second mefaresh, the Gra the third (the user's note)
+      { key: 'taz', role: 'secondary_comment', required: false, fileTitleHe: 'טורי זהב' },
       { key: 'magen-avraham', role: 'primary_comment', required: false, fileTitleHe: 'מגן אברהם' },
       { key: 'beer-hagolah', role: 'tertiary_comment', required: false, fileTitleHe: 'באר הגולה' },
-      { key: 'biur-hagra', role: 'secondary_comment', required: false, fileTitleHe: 'ביאור הגר״א' },
+      { key: 'biur-hagra', role: 'tertiary_comment', required: false, fileTitleHe: 'ביאור הגר״א' },
     ],
     additionalSlot: ADDITIONAL_MEFARESH,
   },

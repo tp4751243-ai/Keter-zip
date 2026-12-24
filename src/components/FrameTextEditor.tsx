@@ -186,12 +186,12 @@ export const FrameTextEditor: React.FC<FrameTextEditorProps> = ({
   return (
     <div className="relative" data-testid="frame-editor">
       <div
-        className="absolute -top-9 flex items-center gap-1 rounded-md border border-[#D6C7A8] bg-white/95 px-1.5 py-1 text-xs text-[#5B4636] shadow-md"
+        className="absolute -top-8 flex items-center gap-0.5 rounded-full border border-[#D6C7A8] bg-white/95 p-0.5 text-xs text-[#5B4636] shadow-sm"
         style={{ insetInlineEnd: 0 }}
         data-testid="frame-editor-toolbar"
+        title={t('עריכה בתוך התיבה — Enter פסקה חדשה, Esc סיום')}
         onMouseDown={e => e.preventDefault()}
       >
-        <span className="px-1">{t('עריכה בתוך התיבה — Enter פסקה חדשה, Esc סיום')}</span>
         <button
           type="button"
           className="rounded bg-[#8B5A2B] p-1 text-white hover:bg-[#6F4520]"
@@ -218,7 +218,9 @@ export const FrameTextEditor: React.FC<FrameTextEditorProps> = ({
         spellCheck={false}
         data-keter-inline-editor={focusUnitId}
         data-testid="frame-editor-text"
-        className="outline-none ring-1 ring-[#8B5A2B]/60 ring-offset-2 ring-offset-transparent"
+        // v0.10.94 — no frame of its own: the text is typed in the text box
+        // itself, which is already outlined
+        className="outline-none"
         style={{
           background,
           color: '#1F1A14',

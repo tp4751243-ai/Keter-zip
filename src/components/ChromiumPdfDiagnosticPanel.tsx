@@ -82,7 +82,7 @@ export const ChromiumPdfDiagnosticPanel: React.FC<Props> = ({ page, pageIndex })
             <h2 className="text-sm font-bold text-[var(--ui-text-primary)]">{t("בדיקת PDF משולבת — Chromium")}</h2>
             <p className="text-xs text-[var(--ui-text-secondary)] mt-1 leading-relaxed">
               
-              {t("בדיקת עמוד")} {pageIndex + 1}  {t("מתוך ממשק צורה. משתמשת בקואורדינטות של PdfExporter,\n              ומייצרת טקסט גלוי שאפשר לסמן ולהעתיק. אינה משנה את הייצוא הרגיל.")}
+              {t("בדיקת עמוד")} {pageIndex + 1}  {t("מתוך ממשק צורת הדף. משתמשת בקואורדינטות של PdfExporter,\n              ומייצרת טקסט גלוי שאפשר לסמן ולהעתיק. אינה משנה את הייצוא הרגיל.")}
             </p>
             <p className="text-[11px] text-[var(--ui-text-muted)] mt-1">
               {plan.lines.length}  {t("שורות ·")} {wordCount}  {t("מילים ·")} {Math.round(page.geometry.pageWidth)}×{Math.round(page.geometry.pageHeight)}  {t("נקודות")}
@@ -97,9 +97,9 @@ export const ChromiumPdfDiagnosticPanel: React.FC<Props> = ({ page, pageIndex })
       </div>
       {expanded && (
         <div className="rounded-lg bg-[var(--ui-surface-subtle)] p-3 text-xs text-[var(--ui-text-secondary)] leading-relaxed">
-          <p>{t("הבדיקה בנויה מהעמוד הפעיל עצמו, ולא מדוגמת טקסט נפרדת. הטקסט ב-PDF נוצר כדמו של Chromium עם מיקום מוחלט לפי תוכנית העימוד של צורה.")}</p>
+          <p>{t("הבדיקה בנויה מהעמוד הפעיל עצמו, ולא מדוגמת טקסט נפרדת. הטקסט ב-PDF נוצר כדמו של Chromium עם מיקום מוחלט לפי תוכנית העימוד של צורת הדף.")}</p>
           <p className="mt-1">{t("יש לבדוק: האם הניקוד יושב נכון, האם בחירת מילה וחיפוש עובדים ב-Acrobat, והאם התצוגה דומה לעמוד שבחלון העריכה.")}</p>
-          <p className="mt-1 font-semibold">{t("הקובץ שייווצר דרך חלון ההדפסה הוא קובץ בדיקה בלבד; הייצוא הרגיל של צורה לא משתנה.")}</p>
+          <p className="mt-1 font-semibold">{t("הקובץ שייווצר דרך חלון ההדפסה הוא קובץ בדיקה בלבד; הייצוא הרגיל של צורת הדף לא משתנה.")}</p>
         </div>
       )}
       {error && <div className="flex gap-2 items-start text-xs text-red-600"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}

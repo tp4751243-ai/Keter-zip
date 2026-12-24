@@ -237,7 +237,13 @@ ipcMain.handle('keter:project-save-as', async (event, options) => {
   });
   if (result.canceled || !result.filePath) return { canceled: true };
   const filePath = /\.keter$/i.test(result.filePath) ? result.filePath : `${result.filePath}.keter`;
-  await fs.writeFile(filePath, Buffer.from(data, 'base64'));
+  try {
+    await fs.writeFile(filePath, Buffer.from(data, 'base64'));
+  } catch (err) {
+    // v0.10.94 — a folder without write permission, a full disk, a file
+    // open in another program: say so (the page showed nothing and waited)
+    return { canceled: true, error: String(err && err.code ? err.code : err) };
+  }
   currentProjectPath = filePath;
   return { canceled: false, name: path.basename(filePath) };
 });
@@ -249,8 +255,13 @@ ipcMain.handle('keter:project-save', async (event, options) => {
   // write next to the file, then replace it: a failed write never leaves
   // a half-written project behind
   const tmp = `${currentProjectPath}.saving`;
-  await fs.writeFile(tmp, Buffer.from(data, 'base64'));
-  await fs.rename(tmp, currentProjectPath);
+  try {
+    await fs.writeFile(tmp, Buffer.from(data, 'base64'));
+    await fs.rename(tmp, currentProjectPath);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    return { saved: false, error: String(err && err.code ? err.code : err) };
+  }
   return { saved: true, name: path.basename(currentProjectPath) };
 });
 

@@ -2467,18 +2467,23 @@ export class PaginationEngine {
         fnContinuedToNext,
       } = pageDataList[p];
       // v0.10.49 — run-on notes: the page's notes set as one paragraph
+      // (v0.10.94 — each word keeps its note, and each line lists the notes
+      // on it: the export check looks for every note on its mark's page)
       const fnForPage =
         fnRunOn && fnLaidOut.length > 1
           ? footnoteEngine
               .typesetShapedWords(
-                fnLaidOut.flatMap(l => l.words.filter(w => !w.isSpace).map(w => ({ ...w }))),
+                fnLaidOut.flatMap(l => l.words.filter(w => !w.isSpace).map(w => ({ ...w, unitId: w.unitId ?? l.unitId }))),
                 contentWidth,
                 'footnote',
                 fnLaidOut[0].unitId ?? 'fn',
                 fnLeading,
                 true
               )
-              .map(l => ({ ...l, role: 'footnote' as const }))
+              .map(l => {
+                const ids = [...new Set(l.words.filter(w => !w.isSpace).map(w => w.unitId).filter((x): x is string => !!x))];
+                return { ...l, role: 'footnote' as const, ...(ids.length ? { unitId: ids[0] } : {}), ...(ids.length > 1 ? { alsoNoteIds: ids.slice(1) } : {}) };
+              })
           : fnLaidOut;
       const spatial = new SpatialExclusionEngine(contentWidth, contentHeight);
 

@@ -1078,7 +1078,7 @@ export const ENGINE_HARD_RULES: ReadonlyArray<EngineHardRuleDefinition> = Object
       // page (continued notes): that is a kept relationship, not a lost one
       const lastPageOfNote = new Map<string, number>();
       pages.forEach((pg, pi) => {
-        for (const fl of pg.footnoteLines) if (fl.unitId) lastPageOfNote.set(fl.unitId, pi);
+        for (const fl of pg.footnoteLines) for (const id of [fl.unitId, ...(fl.alsoNoteIds ?? [])]) if (id) lastPageOfNote.set(id, pi);
       });
       for (const [pageIdx, page] of pages.entries()) {
         const allBodyLines = [
@@ -1095,7 +1095,7 @@ export const ENGINE_HARD_RULES: ReadonlyArray<EngineHardRuleDefinition> = Object
         }
         if (anchoredIds.size === 0) continue;
 
-        const placedFnIds = new Set<string>(page.footnoteLines.map(fl => fl.unitId));
+        const placedFnIds = new Set<string>(page.footnoteLines.flatMap(fl => [fl.unitId, ...(fl.alsoNoteIds ?? [])]));
         const continuedIds = new Set<string>(page.continuedUnitIdsToNextPage ?? []);
         for (const reqId of anchoredIds) {
           if (!placedFnIds.has(reqId) && !continuedIds.has(reqId) && !((lastPageOfNote.get(reqId) ?? -1) > pageIdx)) {

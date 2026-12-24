@@ -62,6 +62,11 @@ interface FrameContextMenuProps {
   onDeleteUnit: () => void;
   /** Opens Book Design on a settings area (see engine/settings-areas). */
   onEditDesign?: (area: string) => void;
+  /** v0.10.94 — the book's own styles: a new one from this paragraph, or one put on it */
+  customStyles?: Array<{ id: string; name: string }>;
+  currentCustomStyleId?: string;
+  onNewStyleFromUnit?: () => void;
+  onAssignCustomStyle?: (styleId: string | null) => void;
 }
 
 export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
@@ -76,6 +81,10 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
   onCopyText,
   onDeleteUnit,
   onEditDesign,
+  customStyles = [],
+  currentCustomStyleId,
+  onNewStyleFromUnit,
+  onAssignCustomStyle,
 }) => {
   const { t } = useLanguage();
   const itemCls = 'block w-full text-start px-2.5 py-1.5 rounded text-xs hover:bg-[var(--ui-hover)] disabled:opacity-50';
@@ -120,6 +129,25 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
         <button type="button" className={itemCls} onClick={() => { onAssignCharacterStyle(); onClose(); }}>
           {t('שיוך סגנון תו…')}
         </button>
+        {onNewStyleFromUnit && (
+          <button type="button" className={itemCls} data-testid="context-new-style" disabled={!menu.unitId} onClick={() => { onNewStyleFromUnit(); onClose(); }}>
+            {t('סגנון חדש מהפסקה הזו…')}
+          </button>
+        )}
+        {onAssignCustomStyle && menu.unitId && customStyles.length > 0 && (
+          <div className="mt-0.5 border-t border-[var(--ui-border)] pt-0.5" data-testid="context-custom-styles">
+            {customStyles.map(cs => (
+              <button key={cs.id} type="button" className={`${itemCls} ${cs.id === currentCustomStyleId ? 'font-bold' : ''}`} onClick={() => { onAssignCustomStyle(cs.id); onClose(); }}>
+                {cs.id === currentCustomStyleId ? '✓ ' : ''}{t('סגנון')}: {cs.name}
+              </button>
+            ))}
+            {currentCustomStyleId && (
+              <button type="button" className={itemCls} onClick={() => { onAssignCustomStyle(null); onClose(); }}>
+                {t('הסרת הסגנון מהפסקה')}
+              </button>
+            )}
+          </div>
+        )}
         <div className="my-1 border-t border-[var(--ui-border)]" />
         <button type="button" className={itemCls} onClick={() => { onCopyText(); onClose(); }} disabled={!menu.unitId}>
           {t('העתק טקסט')}

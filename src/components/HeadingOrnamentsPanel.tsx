@@ -25,7 +25,7 @@ const POSITIONS: Array<{ v: HeadingOrnamentRule['position']; he: string; en: str
 ];
 // v0.10.85 (the user's document, item 30) — every original divider the app
 // draws can go with a heading (it was two).
-const ORN_LABEL: Record<string, [string, string]> = {
+export const ORN_LABEL: Record<string, [string, string]> = {
   'orn-vilna-crown': ['כתר (פס עם קשת)', 'Crown banner'],
   'orn-sugya-diamond': ['יהלום (מפריד)', 'Diamond flourish'],
   'orn-siman-scroll': ['מגילה (מסגרת סימן)', 'Scroll'],

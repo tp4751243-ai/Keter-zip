@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Crown,
   Minus,
   Square,
   X,
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react';
 import { LicenseStatus } from '../engine/license-engine';
 import { useLanguage } from '../i18n/LanguageContext';
+import { AppLogo } from './AppLogo';
 
 interface DesktopTitleBarProps {
   documentTitle: string;
@@ -43,7 +43,7 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
   licenseStatus = 'unactivated',
   isVerifiedCommercialLicense = false,
 }) => {
-  const { t, dir } = useLanguage();
+  const { t, dir, lang } = useLanguage();
   return (
     <header
       dir={dir}
@@ -52,12 +52,10 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
       {/* Zone 1 (RTL Start): Brand Emblem + Active Document Title */}
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
-          <div className="w-6 h-6 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center text-[#E6C665] shadow-xs">
-            <Crown className="w-3.5 h-3.5" />
-          </div>
+          <AppLogo size={24} className="shrink-0 shadow-2xs rounded-md" />
           <span className="font-bold text-slate-100 tracking-tight whitespace-nowrap text-[13px]">
             
-            {t("צורה")}
+            {lang === 'en' ? 'Tzurat HaDaf' : 'צורת הדף'}
           </span>
         </div>
 

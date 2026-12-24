@@ -5,6 +5,8 @@
  * Real-time Dynamic Knee ("Berayim") Reflow, and High-Resolution PDF & IDML Exporters.
  */
 
+import { detectManualFormatting, acceptManualFormatting, assignCustomStyle, clearCustomStyle, createCustomStyle, customStyleOfUnit, customStylesOf, type ManualFormattingGroup } from './engine/custom-styles';
+import { ManualStylesPrompt, NewStyleDialog } from './components/ManualStylesPrompt';
 import React, { useState, useMemo, useCallback, useRef, useEffect, lazy, Suspense } from 'react';
 import {
   EditorialStudioHeader,
@@ -181,7 +183,7 @@ import {
   Loader2,
   Sparkles,
 } from 'lucide-react';
-import { useLanguage } from './i18n/LanguageContext';
+import { useLanguage, translateUiString } from './i18n/LanguageContext';
 import { clearInkCache } from './engine/ink-clearance';
 import { clearParagraphLineCache, paragraphLineCacheStats } from './engine/typesetter-core';
 import { HarfBuzzShaperEngine } from './engine/harfbuzz-emulator';
@@ -191,6 +193,17 @@ import { UpdateDialog } from './components/UpdateDialog';
 /** v0.10.57 — the notes of each release (release-notes/<version>.md), shown after an update. */
 const RELEASE_NOTES = import.meta.glob('../release-notes/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const releaseNotesFor = (version: string): string => RELEASE_NOTES[`../release-notes/${version}.md`] ?? '';
+
+/** v0.10.94 — a file-system error code in words the user can act on. */
+function saveErrorText(code: string): string {
+  const t = (k: string) => translateUiString(k);
+  if (/EACCES|EPERM/.test(code)) return t('אין הרשאה לכתוב בתיקייה הזו — בחרו תיקייה אחרת');
+  if (/EBUSY|ETXTBSY/.test(code)) return t('הקובץ פתוח בתוכנה אחרת — סגרו אותה ונסו שוב');
+  if (/ENOSPC/.test(code)) return t('אין מספיק מקום בדיסק');
+  if (/ENOENT/.test(code)) return t('התיקייה לא נמצאה — בחרו מקום אחר');
+  if (/EROFS/.test(code)) return t('הכונן מוגן מפני כתיבה');
+  return code;
+}
 
 // v0.3.1 (slim/fast): heavy panels are code-split out of the first-paint
 // bundle and load on demand only when the user opens them. The main editor,
@@ -334,6 +347,8 @@ export default function App() {
     boot.snapshot.enableOrnaments ?? true
   );
   const [contentUnits, setContentUnits] = useState<ContentUnit[]>(boot.snapshot.units);
+  const [manualStyleGroups, setManualStyleGroups] = useState<ManualFormattingGroup[] | null>(null);
+  const [newStyleFor, setNewStyleFor] = useState<string | null>(null);
 
   // Dynamic Knee Custom Settings
   const [kneeSettings, setKneeSettings] = useState<KneeCustomSettings>(boot.snapshot.kneeSettings);
@@ -1819,17 +1834,36 @@ export default function App() {
   // Save/Export native .keter project file using real desktop file operation
   const handleSaveProjectFile = useCallback(
     async (suggestedName?: string, options: { saveAs?: boolean } = {}): Promise<boolean> => {
-      const snapshot = UndoRedoHistoryManager.toProjectSnapshot(
-        { ...currentSnapshotState, currentPageIndex: currentPageIndexRef.current },
-        tf('שמירה יזומה: {title}', { title: documentTitle })
-      );
-      ProjectPersistenceEngine.saveVersionSnapshot(snapshot);
-      ProjectPersistenceEngine.saveAutosave(snapshot);
-      const result = await ProjectPersistenceEngine.saveProjectFileDesktop(
-        snapshot,
-        suggestedName,
-        options
-      );
+      // v0.10.94 — "Save and continue" stuck: an error anywhere on the way
+      // (a write refused, local storage full) was swallowed, the dialog
+      // closed and nothing happened. Every failure now shows its reason,
+      // and the file is written even when the local copies fail.
+      let snapshot: ProjectSnapshot;
+      try {
+        snapshot = UndoRedoHistoryManager.toProjectSnapshot(
+          { ...currentSnapshotState, currentPageIndex: currentPageIndexRef.current },
+          tf('שמירה יזומה: {title}', { title: documentTitle })
+        );
+      } catch (err) {
+        showToast(tf('השמירה נכשלה: {reason}', { reason: String((err as Error)?.message ?? err) }), 'error');
+        return false;
+      }
+      try {
+        ProjectPersistenceEngine.saveVersionSnapshot(snapshot);
+        ProjectPersistenceEngine.saveAutosave(snapshot);
+      } catch {
+        /* the local copies are a convenience; the file is what counts */
+      }
+      let result: { saved: boolean; fileName: string; silent?: boolean; error?: string };
+      try {
+        result = await ProjectPersistenceEngine.saveProjectFileDesktop(snapshot, suggestedName, options);
+      } catch (err) {
+        result = { saved: false, fileName: '', error: String((err as Error)?.message ?? err) };
+      }
+      if (!result.saved && result.error) {
+        showToast(tf('השמירה נכשלה: {reason}', { reason: saveErrorText(result.error) }), 'error');
+        return false;
+      }
       if (result.saved) {
         markCleanNow();
         setBaselineVersion(v => v + 1);
@@ -2324,6 +2358,14 @@ export default function App() {
       // template + Word upload: the design pane opens with the book.
       setIsBookDesignOpen(true);
       const imported: { lineHe: string; lineEn: string } | null = laidOutAs;
+      // v0.10.94 (the user's notes on 0.10.92, item 6) — text formatted by
+      // hand in Word (no Word style on it): ask whether to make a style
+      try {
+        const groups = detectManualFormatting(units);
+        if (groups.length) setManualStyleGroups(groups.slice(0, 6));
+      } catch {
+        /* the question is a help, never a reason for the import to fail */
+      }
       showToast(
         imported ? `${t("קובץ DOCX יובא בהצלחה ועומד לספר!")} ${lang === 'en' ? imported.lineEn : imported.lineHe}` : t("קובץ DOCX יובא בהצלחה ועומד לספר!"),
         'success'
@@ -5237,6 +5279,35 @@ export default function App() {
             />
             </ErrorBoundary>
             )}
+            {/* v0.10.94 — styles: the question after a Word import, and a new style */}
+            {manualStyleGroups && (
+              <ManualStylesPrompt
+                groups={manualStyleGroups}
+                onClose={() => setManualStyleGroups(null)}
+                onAccept={(group, name, asHeading) => {
+                  const r = acceptManualFormatting(designSettings, contentUnits, group, name, asHeading);
+                  handleUpdateDesignSettings(r.settings, `${t('סגנון חדש')}: ${r.style.name}`);
+                  if (r.units !== contentUnits) setContentUnits(r.units);
+                  showToast(tf('נוצר הסגנון "{name}" ל-{count} פסקאות', { name: r.style.name, count: group.unitIds.length }), 'success');
+                }}
+              />
+            )}
+            {newStyleFor && (() => {
+              const u = contentUnits.find(x => x.id === newStyleFor);
+              const st = DesignSettingsEngine.resolveRoleAndUnitStyle(designSettings, u?.role ?? 'main_source', newStyleFor).character;
+              return (
+                <NewStyleDialog
+                  base={{ fontSizePt: st.fontSizePt, isBold: st.fontWeight >= 600 || !!st.isBold, isItalic: st.fontStyle === 'italic' || !!st.isItalic, fontFamily: st.fontFamily }}
+                  fonts={[selectedFont, selectedRashiFont, selectedTosafotFont].filter(Boolean) as string[]}
+                  onClose={() => setNewStyleFor(null)}
+                  onSave={d => {
+                    const made = createCustomStyle(designSettings, { name: d.name, kind: d.kind, basedOn: u?.role ?? 'main_source', character: d.character, paragraph: {} });
+                    handleUpdateDesignSettings(assignCustomStyle(made.settings, made.style.id, [newStyleFor]), `${t('סגנון חדש')}: ${made.style.name}`);
+                    setNewStyleFor(null);
+                  }}
+                />
+              );
+            })()}
             {/* v0.7.0 Part 2 (M4) — right-click context menu. */}
             {contextMenu && (
               <FrameContextMenu
@@ -5253,6 +5324,14 @@ export default function App() {
                   if (u) void navigator.clipboard?.writeText(u.rawText).catch(() => undefined);
                 }}
                 onEditDesign={area => openBookSettingsDocked((area || null) as SettingsAreaId | null)}
+                customStyles={customStylesOf(designSettings)}
+                currentCustomStyleId={contextMenu.unitId ? customStyleOfUnit(designSettings, contextMenu.unitId)?.id : undefined}
+                onNewStyleFromUnit={() => contextMenu.unitId && setNewStyleFor(contextMenu.unitId)}
+                onAssignCustomStyle={styleId => {
+                  const uid = contextMenu.unitId;
+                  if (!uid) return;
+                  handleUpdateDesignSettings(styleId ? assignCustomStyle(designSettings, styleId, [uid]) : clearCustomStyle(designSettings, [uid]), styleId ? t('החלת סגנון') : t('הסרת סגנון'));
+                }}
                 onDeleteUnit={() => {
                   if (!contextMenu.unitId) return;
                   setContentUnits(prev => prev.filter(u => u.id !== contextMenu.unitId));
