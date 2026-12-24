@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>איפוס סיסמה · Reset password — צורת הדף</title>
+<style>
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#F8F3E9; color:#2A1D12; font-family:Assistant,system-ui,sans-serif; }
+  .card { background:#fff; border:1px solid #E6DBC6; border-radius:16px; padding:28px; width:min(420px,92vw); box-shadow:0 10px 30px rgba(60,40,20,.08); }
+  h1 { font-family:'Frank Ruhl Libre',serif; font-size:24px; margin:0 0 6px; }
+  p { color:#6B5A48; margin:0 0 18px; line-height:1.5; }
+  label { display:block; font-weight:700; margin:12px 0 6px; font-size:14px; }
+  input { width:100%; box-sizing:border-box; padding:11px 12px; border:1px solid #D9CCB4; border-radius:10px; font-size:16px; }
+  button { margin-top:18px; width:100%; padding:12px; border:0; border-radius:10px; background:#5A3414; color:#fff; font-weight:700; font-size:16px; cursor:pointer; }
+  .msg { margin-top:14px; padding:10px 12px; border-radius:10px; display:none; }
+  .msg.ok { display:block; background:#EAF3E6; color:#2E5A1E; }
+  .msg.err { display:block; background:#FBEAEA; color:#8A1F1F; }
+  a { color:#5A3414; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>בחירת סיסמה חדשה · New password</h1>
+  <p>הזינו סיסמה חדשה לחשבון שלכם בצורת הדף. · Enter a new password for your Tzurat HaDaf account.</p>
+  <form id="f">
+    <label for="p1">סיסמה חדשה · New password</label>
+    <input id="p1" type="password" minlength="8" required autocomplete="new-password">
+    <label for="p2">שוב · Again</label>
+    <input id="p2" type="password" minlength="8" required autocomplete="new-password">
+    <button type="submit">שמירה · Save</button>
+  </form>
+  <div id="m" class="msg"></div>
+</div>
+<script>
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const token = hash.get('access_token') || '';
+  history.replaceState(null, '', location.pathname); // keep the token out of the address bar
+  const m = document.getElementById('m');
+  const say = (t, ok) => { m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+  if (!token) say('הקישור חסר או שפג תוקפו. בקשו קישור חדש מדף הכניסה. · The link is missing or expired: ask for a new one from the login box.', false);
+  document.getElementById('f').addEventListener('submit', async e => {
+    e.preventDefault();
+    const a = document.getElementById('p1').value, b = document.getElementById('p2').value;
+    if (a !== b) return say('הסיסמאות אינן זהות. · The passwords do not match.', false);
+    const r = await fetch('/api/auth/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: token, password: a }) });
+    if (r.ok) {
+      say('הסיסמה נשמרה. · Password saved.', true);
+      m.insertAdjacentHTML('beforeend', ' <a href="/?login=1">כניסה · Log in</a>');
+    } else {
+      const d = await r.json().catch(() => ({}));
+      say(d.error === 'PASSWORD_TOO_SHORT' ? 'לפחות 8 תווים. · At least 8 characters.' : 'הקישור פג תוקף. בקשו קישור חדש. · The link has expired: ask for a new one.', false);
+    }
+  });
+</script>
+</body>
+</html>

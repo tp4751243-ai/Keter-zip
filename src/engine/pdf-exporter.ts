@@ -5,6 +5,7 @@
  * typography with full Nikud, Taamim, Noto Rashi Hebrew font, and mathematical word spacing justification.
  */
 
+import { webExportGate, bookStats } from '../web/export-gate';
 import { headerOffsetOf } from './page-variables';
 import { coverArtDataUrl, getRasterizedCoverArt, rasterizeCoverArt, type CoverArtOptions, type CoverArtRow } from './cover-art';
 import { columnRuleSegments } from './prose-columns';
@@ -544,6 +545,53 @@ export class PdfExporter {
     }
     /** the phrase's left edge (v0.10.67: the TOC leader runs up to it) */
     return curRight + gapPt;
+  }
+
+  /** The program's mark, drawn as vector shapes (it is only rectangles), top-left at (x, y). */
+  private static drawBrandLogo(doc: jsPDF, x: number, y: number, size: number): void {
+    const k = size / 64;
+    const fill = (hex: string) => doc.setFillColor(hex);
+    fill('#5A3414'); doc.roundedRect(x, y, 64 * k, 64 * k, 13 * k, 13 * k, 'F');
+    fill('#F4EAD5'); doc.roundedRect(x + 13 * k, y + 6 * k, 38 * k, 52 * k, 2.5 * k, 2.5 * k, 'F');
+    fill('#A8895A'); doc.rect(x + 33 * k, y + 11 * k, 13.5 * k, 42 * k, 'F');
+    fill('#7D6526'); doc.rect(x + 17.5 * k, y + 11 * k, 13.5 * k, 42 * k, 'F');
+    fill('#22150C'); doc.rect(x + 24 * k, y + 19 * k, 16 * k, 26 * k, 'F');
+  }
+
+  /**
+   * Free-version watermark (web site): a faint large logo in the middle of
+   * the page, the program's name along the diagonal, and a small logo with
+   * a line at the foot. Vector only, so the page text stays searchable.
+   */
+  private static drawBrandWatermark(doc: jsPDF, mediaW: number, mediaH: number): void {
+    const anyDoc = doc as any;
+    const size = Math.min(mediaW, mediaH) * 0.42;
+    const canFade = typeof anyDoc.GState === 'function' && typeof anyDoc.setGState === 'function';
+    if (canFade) {
+      anyDoc.saveGraphicsState();
+      anyDoc.setGState(new anyDoc.GState({ opacity: 0.07 }));
+    }
+    this.drawBrandLogo(doc, (mediaW - size) / 2, (mediaH - size) / 2, size);
+    if (canFade) anyDoc.restoreGraphicsState();
+    this.drawDiagonalWatermark(doc, 'צורת הדף · גרסה חינמית', mediaW, mediaH, '#E2D6C2');
+    // the foot: small logo + "made with the free version of Tzurat HaDaf"
+    const words = ['נוצר', 'בגרסה', 'החינמית', 'של', 'צורת', 'הדף'];
+    const fs = 8;
+    const gap = fs * 0.35;
+    const widths = words.map(w => Math.max(fs * 0.6, w.length * fs * 0.52));
+    const textW = widths.reduce((a, b) => a + b, 0) + gap * (words.length - 1);
+    const logo = 11;
+    const total = textW + 4 + logo;
+    const baseline = mediaH - 14;
+    let right = (mediaW + total) / 2;
+    for (let i = 0; i < words.length; i++) {
+      PdfNativeTextEngine.drawNativeWord(doc, {
+        text: words[i], xLeft: right - widths[i], xRight: right, yBaseline: baseline,
+        pageHeight: mediaH, fontFamily: 'Frank Ruhl Libre', fontSizePt: fs, isBold: true, textColorHex: '#7D6526',
+      });
+      right -= widths[i] + gap;
+    }
+    this.drawBrandLogo(doc, right + gap - 4 - logo, baseline - logo + 2, logo);
   }
 
   /**
@@ -3584,6 +3632,7 @@ export class PdfExporter {
       if (watermarkText) {
         this.drawDiagonalWatermark(doc, watermarkText, w, h, g('#D8D2C8'));
       }
+      if (PdfExporter.brandWatermark) this.drawBrandWatermark(doc, w, h);
     };
 
     if (cover) {
@@ -3682,7 +3731,24 @@ export class PdfExporter {
    * Generates a multi-page print-ready native, selectable, searchable PDF containing ALL pages in the book.
    * `printOptions` (v0.3.0) is optional; without it the export behaves exactly as before.
    */
+  /** On the web site: free-version exports carry the Tzurat HaDaf watermark (src/web/export-gate.ts). */
+  private static brandWatermark = false;
+
   public static async generateMultiPagePdf(
+    bookDoc: BookTypesetDocument,
+    onProgress?: (current: number, total: number) => void,
+    printOptions?: PrintPdfOptions
+  ): Promise<Blob> {
+    const brand = await webExportGate({ title: bookDoc.title, format: 'pdf', ...bookStats(bookDoc.pages) });
+    PdfExporter.brandWatermark = brand;
+    try {
+      return await this.generateMultiPagePdfInner(bookDoc, onProgress, printOptions);
+    } finally {
+      PdfExporter.brandWatermark = false;
+    }
+  }
+
+  private static async generateMultiPagePdfInner(
     bookDoc: BookTypesetDocument,
     onProgress?: (current: number, total: number) => void,
     printOptions?: PrintPdfOptions
@@ -3813,6 +3879,7 @@ export class PdfExporter {
       if (watermarkText) {
         this.drawDiagonalWatermark(doc, watermarkText, w, h, g('#D8D2C8'));
       }
+      if (PdfExporter.brandWatermark) this.drawBrandWatermark(doc, w, h);
     };
 
     if (cover) {
@@ -3951,6 +4018,19 @@ export class PdfExporter {
     bookDoc: BookTypesetDocument,
     onProgress?: (current: number, total: number) => void
   ): Promise<Blob> {
+    const brand = await webExportGate({ title: bookDoc.title, format: 'pdf', ...bookStats(bookDoc.pages) });
+    PdfExporter.brandWatermark = brand;
+    try {
+      return await this.generateMultiPagePdfCanvasFallbackInner(bookDoc, onProgress);
+    } finally {
+      PdfExporter.brandWatermark = false;
+    }
+  }
+
+  private static async generateMultiPagePdfCanvasFallbackInner(
+    bookDoc: BookTypesetDocument,
+    onProgress?: (current: number, total: number) => void
+  ): Promise<Blob> {
     const totalPlacedOrnaments = bookDoc.pages.reduce(
       (sum, page) => sum + (page.placedOrnaments?.length ?? 0),
       0
@@ -3991,6 +4071,7 @@ export class PdfExporter {
       }
       doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, geometry.pageWidth, geometry.pageHeight);
       this.renderInvisibleTextLayer(doc, page);
+      if (PdfExporter.brandWatermark) this.drawBrandWatermark(doc, geometry.pageWidth, geometry.pageHeight);
     }
 
     const blob = PdfNativeTextEngine.outputPdfBlob(doc);

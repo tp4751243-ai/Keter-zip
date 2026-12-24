@@ -9,7 +9,7 @@
 Gemara with Rashi and Tosafot, Shulchan Aruch with its commentaries, Mikraot Gedolot,
 one- and two-column sefarim, Yiddish books. Each kind is laid out the way it is printed.
 
-[Download for Windows](https://github.com/tp4751243-ai/Keter-zip/releases/latest) ·
+[Run it as a web site](docs/WEB-DEPLOY.md) ·
 [What's new](release-notes/) ·
 [Every setting, in full](docs/KETER-CAPABILITIES-EN.md) ·
 [כל ההגדרות בעברית](docs/KETER-CAPABILITIES-HE.md)
@@ -46,6 +46,10 @@ one- and two-column sefarim, Yiddish books. Each kind is laid out the way it is 
 ---
 
 ## 1. Install
+
+**On the web (the main way from 0.10.96):** open the site, sign up, and the app opens in your browser. Nothing to install. The free version puts a watermark on PDF and Word exports; one credit unlocks one book for good. To run the site yourself (Render, Supabase, Stripe, PayPal, the `/admin` dashboard), follow [docs/WEB-DEPLOY.md](docs/WEB-DEPLOY.md).
+
+**Windows desktop program (older way):** the installer is no longer built on every update. It is built only when the "Build Windows EXE" action is started by hand.
 
 1. Open the [latest release](https://github.com/tp4751243-ai/Keter-zip/releases/latest).
 2. Download **`Tzura.Setup.<version>.exe`**.

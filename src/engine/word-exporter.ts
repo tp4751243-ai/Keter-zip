@@ -16,6 +16,7 @@
  * exact anchor word.
  */
 
+import { webExportGate } from '../web/export-gate';
 import JSZip from 'jszip';
 import { ContentUnit } from '../types/typesetter';
 import {
@@ -235,10 +236,42 @@ const SETTINGS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </w:settings>
 `;
 
+/** The free-version watermark for Word (web site only): Word's own diagonal
+ *  watermark shape plus a header line with the program's logo. */
+function brandHeaderXml(hasLogo: boolean): string {
+  const logo = hasLogo
+    ? `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="228600" cy="228600"/><wp:docPr id="9001" name="Tzurat HaDaf"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdThLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="228600" cy="228600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>`
+    : '';
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+  <w:p><w:pPr><w:bidi w:val="1"/><w:jc w:val="center"/></w:pPr>${logo}<w:r><w:rPr><w:rtl/><w:color w:val="7D6526"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr><w:t xml:space="preserve">נוצר בגרסה החינמית של צורת הדף</w:t></w:r>
+    <w:r><w:pict><v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype><v:shape id="TzuratHaDafWatermark" o:spid="_x0000_s2049" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:468pt;height:110pt;rotation:315;z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="#C9B79C" stroked="f"><v:fill opacity=".35"/><v:textpath style="font-family:&quot;David&quot;;font-size:1pt" string="צורת הדף · גרסה חינמית"/></v:shape></w:pict></w:r>
+  </w:p>
+</w:hdr>
+`;
+}
+
+async function loadBrandLogoPng(): Promise<Uint8Array | null> {
+  try {
+    if (typeof document === 'undefined') return null;
+    const res = await fetch(new URL('brand/logo.png', document.baseURI).href);
+    return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Main entry: export the book (units or typeset document) as a .docx Blob. */
 export async function exportWord(source: BookExportSource, title?: string): Promise<Blob> {
   const units = normalizeExportUnits(source);
   const docTitle = title ?? (isBookDocument(source) ? source.title : undefined) ?? 'ספר קודש';
+  const brand = await webExportGate({
+    title: (isBookDocument(source) ? source.title : undefined) ?? docTitle,
+    format: 'docx',
+    pages: isBookDocument(source) ? source.pages.length : 0,
+    words: units.reduce((n, u) => n + unitPlainText(u).split(/\s+/).filter(Boolean).length, 0),
+  });
+  const brandLogo = brand ? await loadBrandLogoPng() : null;
 
   // Word reserves footnote ids 0 (separator) and 1 (continuation); ours start at 2.
   const footnoteUnits = units.filter(u => u.role === 'footnote');
@@ -298,10 +331,10 @@ export async function exportWord(source: BookExportSource, title?: string): Prom
   }
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <w:body>
 ${paragraphs.join('\n')}
-    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+    <w:sectPr>${brand ? '<w:headerReference w:type="default" r:id="rIdThHeader"/>' : ''}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
   </w:body>
 </w:document>
 `;
@@ -322,9 +355,26 @@ ${footnoteEntries.join('\n')}
 `;
 
   const zip = new JSZip();
-  zip.file('[Content_Types].xml', CONTENT_TYPES);
+  if (brand) {
+    zip.file('[Content_Types].xml', CONTENT_TYPES
+      .replace('<Default Extension="xml"', '<Default Extension="png" ContentType="image/png"/>\n  <Default Extension="xml"')
+      .replace('</Types>', '  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>\n</Types>'));
+    zip.file('word/_rels/document.xml.rels', DOCUMENT_RELS.replace('</Relationships>',
+      '  <Relationship Id="rIdThHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>\n</Relationships>'));
+    zip.file('word/header1.xml', brandHeaderXml(!!brandLogo));
+    if (brandLogo) {
+      zip.file('word/media/th-logo.png', brandLogo);
+      zip.file('word/_rels/header1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdThLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/th-logo.png"/>
+</Relationships>
+`);
+    }
+  } else {
+    zip.file('[Content_Types].xml', CONTENT_TYPES);
+    zip.file('word/_rels/document.xml.rels', DOCUMENT_RELS);
+  }
   zip.file('_rels/.rels', PACKAGE_RELS);
-  zip.file('word/_rels/document.xml.rels', DOCUMENT_RELS);
   zip.file('word/document.xml', documentXml);
   zip.file('word/styles.xml', STYLES_XML);
   zip.file('word/settings.xml', SETTINGS_XML);

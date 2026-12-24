@@ -118,7 +118,7 @@
     "desktop:build": "node scripts/protect/build-desktop.mjs",
     "desktop:dev": "vite --port=3000 --host=127.0.0.1",
     "desktop:pack": "node scripts/protect/build-desktop.mjs",
-    "dev": "tsx server.ts --dev",
+    "dev": "tsx server/main.ts --dev",
     "install:chromium": "playwright install chromium",
     "lint": "tsc --noEmit",
     "smoke:pdf": "tsx scripts/stage13a3-smoke.ts",
@@ -131,12 +131,16 @@
     "smoke:v090": "tsx scripts/v090-smoke.ts",
     "smoke:v091": "tsx scripts/v091-smoke.ts",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
-    "start": "node server.ts",
+    "start": "node dist-server/main.mjs",
     "desktop:build:linux-dir": "node scripts/protect/build-desktop.mjs --linux-dir",
     "desktop:start": "node scripts/protect/start-electron-dev.mjs",
-    "desktop:verify": "node scripts/protect/verify-build.mjs --asar"
+    "desktop:verify": "node scripts/protect/verify-build.mjs --asar",
+    "build:web": "vite build && npm run build:server",
+    "build:server": "esbuild server/main.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/main.mjs",
+    "start:web": "node dist-server/main.mjs",
+    "test:web": "tsx scripts/web/web-site-test.ts"
   },
   "type": "module",
-  "version": "0.10.95",
+  "version": "0.10.96",
   "main": "electron/main.cjs"
 }

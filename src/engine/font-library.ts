@@ -731,7 +731,12 @@ async function loadSystemFontForPdf(family: string): Promise<boolean> {
  * fallback font) and the installed ones that could not be embedded.
  */
 export async function ensureFontsLoaded(families: Iterable<string>): Promise<{ missing: string[]; notEmbedded: string[] }> {
-  try { await autoScanFontsAtStartup(); } catch { /* the scan never blocks the export */ }
+  // The scan never blocks the export. In a web browser it can wait on the
+  // "see your fonts" permission prompt for as long as the person leaves it
+  // open, so the export waits at most a few seconds for it.
+  try {
+    await Promise.race([autoScanFontsAtStartup(), new Promise(r => setTimeout(r, 3000))]);
+  } catch { /* ignore */ }
   const missing: string[] = [];
   const notEmbedded: string[] = [];
   const seen = new Set<string>();

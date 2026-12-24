@@ -1,0 +1,45 @@
+# Render blueprint for the TEST site (this repository).
+# The live site uses deploy/render.live.yaml, which the "Promote to live"
+# action copies over this file in the site repository.
+# Secrets (sync: false) are typed into the Render dashboard, never here.
+services:
+  - type: web
+    name: tzurat-hadaf-test
+    runtime: node
+    plan: starter
+    branch: claude/confident-brown-d95gce
+    autoDeploy: true
+    buildCommand: npm install --include=dev --no-audit --no-fund && npm run build:web
+    startCommand: npm run start:web
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: SITE_ENV
+        value: test
+      - key: ELECTRON_SKIP_BINARY_DOWNLOAD
+        value: "1"
+      - key: SITE_URL
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: PAYPAL_CLIENT_ID
+        sync: false
+      - key: PAYPAL_CLIENT_SECRET
+        sync: false
+      - key: PAYPAL_ENV
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

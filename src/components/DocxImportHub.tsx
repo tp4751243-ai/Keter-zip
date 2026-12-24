@@ -5,6 +5,7 @@ import { DocxImporter, flagUncertainMatches, describeConfidence, type DocxImport
 import { classifyForImport, type AutoLayoutImportInfo } from '../engine/auto-layout';
 import { linkByDafHeadings, linkChumashCommentaries, looksLikeChumash } from '../engine/chumash-linker';
 import { isShulchanAruchBook } from '../engine/shulchan-aruch';
+import { trackEvent } from '../web/account';
 import { searchOnlineLibrary, fetchOnlineBookAsDocx, type OnlineBookHit, type OnlineLibrary } from '../engine/online-library';
 import { analyzeImportedDocx, formatPreviewCounts, type DocxPreviewStats } from '../engine/docx-semantics';
 // v0.9.8 Phase 3 — CommentaryLinkerEngine: the new fuzzy dibbur linker
@@ -283,6 +284,7 @@ export const DocxImportHub: React.FC<DocxImportHubProps> = ({
     setLibError(null);
     try {
       const file = await fetchOnlineBookAsDocx(hit);
+      trackEvent('import_online', { library: hit.library, title: hit.title });
       // in the slot wizard the book goes into the first empty slot
       const free = slots.find(sl => !filesList.some(e => e.slotKey === sl.key));
       if (slots.length > 0) handleFilesAdded([file], free?.key ?? slots[slots.length - 1].key);

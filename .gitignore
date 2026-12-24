@@ -20,3 +20,7 @@ release/
 
 # npm lockfile is not tracked (CI installs fresh)
 package-lock.json
+
+# local accounts store for development (server/store.ts)
+.data/
+dist-server/

@@ -13,6 +13,8 @@ on:
     branches: [react, claude/confident-brown-d95gce]
     paths:
       - 'electron/**'
+      - 'server/**'
+      - 'site/**'
       - 'package.json'
       - 'vite.config.ts'
       - 'src/**'
@@ -107,9 +109,18 @@ jobs:
         run: npx tsx scripts/training/prose-harness.ts --no-render --min-score 100
       - name: Whole-book import (Bereishit + Onkelos + Rashi) — no freeze, links correct
         run: TRUTH=training/chumash/genesis/corpus.json MIN_ACCURACY=0.95 npx tsx scripts/training/import-perf.ts training/chumash/genesis/docx --budget-ms 60000
+      - name: Type check
+        run: npx tsc --noEmit -p .
+      - name: Web site server (accounts, credits, watermark, payments webhook, admin)
+        run: npx tsx scripts/web/web-site-test.ts
+      - name: Web site build (what Render runs)
+        run: npm run build:web
 
+  # The product is now the web site (render.yaml). The Windows installer is
+  # built only when this workflow is started by hand (Actions → Run workflow).
   build-windows:
     needs: layout-rules
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - name: Check out

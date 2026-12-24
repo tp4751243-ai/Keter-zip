@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin · Tzurat HaDaf</title>
+<link rel="icon" href="/app/favicon.png">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<div class="viz-root shell">
+  <aside class="side">
+    <a class="brand" href="/" title="The site">
+      <svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><rect width="64" height="64" rx="13" fill="#5A3414"/><rect x="13" y="6" width="38" height="52" rx="2.5" fill="#F4EAD5"/><rect x="33" y="11" width="13.5" height="42" fill="#A8895A"/><rect x="17.5" y="11" width="13.5" height="42" fill="#7D6526"/><rect x="24" y="19" width="16" height="26" fill="#22150C"/></svg>
+      <span><b>Tzurat HaDaf</b><small>Admin</small></span>
+    </a>
+    <nav id="nav">
+      <button data-view="overview" class="active">📊 Overview</button>
+      <button data-view="users">👥 Users <span class="badge" id="b-users"></span></button>
+      <button data-view="billing">💳 Billing</button>
+      <button data-view="usage">📈 Usage</button>
+      <button data-view="reviews">⭐ Reviews <span class="badge warn" id="b-reviews"></span></button>
+      <button data-view="messages">✉️ Messages <span class="badge warn" id="b-messages"></span></button>
+      <button data-view="problems">⚠️ Problems <span class="badge bad" id="b-problems"></span></button>
+      <button data-view="settings">⚙️ Settings &amp; health</button>
+    </nav>
+    <div class="side-foot">
+      <div id="envTag" class="env"></div>
+      <a href="/app/" target="_blank" rel="noopener">Open the app ↗</a>
+      <a href="/" target="_blank" rel="noopener">Open the site ↗</a>
+      <button id="themeBtn" class="linkish" type="button">🌙 Dark mode</button>
+      <button id="logoutBtn" class="linkish" type="button">Log out</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <h1 id="viewTitle">Overview</h1>
+      <div class="top-right">
+        <span id="lastUpdated" class="muted"></span>
+        <button id="refreshBtn" class="btn" type="button">↻ Refresh</button>
+      </div>
+    </header>
+
+    <!-- OVERVIEW -->
+    <section class="view" id="v-overview">
+      <div class="filters">
+        <label>Period
+          <select id="period">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="365">Last 12 months</option>
+          </select>
+        </label>
+      </div>
+      <div class="kpis" id="kpis"></div>
+      <div class="alerts" id="alerts"></div>
+      <div class="grid2">
+        <div class="card chart-card" id="c-revenue"></div>
+        <div class="card chart-card" id="c-signups"></div>
+        <div class="card chart-card" id="c-exports"></div>
+        <div class="card chart-card" id="c-active"></div>
+      </div>
+      <div class="grid3">
+        <div class="card"><h3>Sales by plan</h3><div id="byPlan"></div></div>
+        <div class="card"><h3>What people do</h3><div id="eventCounts"></div></div>
+        <div class="card"><h3>Export formats</h3><div id="formatCounts"></div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>Most exported books</h3><div id="topBooks"></div></div>
+        <div class="card"><h3>Latest activity</h3><div id="recent" class="feed"></div></div>
+      </div>
+    </section>
+
+    <!-- USERS -->
+    <section class="view" id="v-users" hidden>
+      <div class="filters">
+        <input id="userSearch" type="search" placeholder="Search email or name…">
+        <a class="btn ghost" href="/api/admin/csv/profiles">⬇ CSV</a>
+      </div>
+      <div class="card"><div id="usersTable"></div></div>
+    </section>
+
+    <!-- BILLING -->
+    <section class="view" id="v-billing" hidden>
+      <div class="kpis" id="billingKpis"></div>
+      <div class="filters">
+        <label>Provider <select id="purchaseProvider"><option value="">All</option><option>stripe</option><option>paypal</option><option>admin</option></select></label>
+        <label>Status <select id="purchaseStatus"><option value="">All</option><option>paid</option><option>refunded</option><option>manual</option></select></label>
+        <input id="purchaseSearch" type="search" placeholder="Search email or payment id…">
+        <a class="btn ghost" href="/api/admin/csv/purchases">⬇ CSV</a>
+      </div>
+      <div class="card"><div id="purchasesTable"></div></div>
+      <div class="card"><h3>Payment setup</h3><div id="paySetup"></div></div>
+    </section>
+
+    <!-- USAGE -->
+    <section class="view" id="v-usage" hidden>
+      <div class="tabs" id="usageTabs">
+        <button data-tab="exports" class="active">Exports</button>
+        <button data-tab="events">Activity log</button>
+        <button data-tab="unlocks">Unlocked books</button>
+      </div>
+      <div class="filters">
+        <input id="usageSearch" type="search" placeholder="Search…">
+        <select id="usageKind" hidden>
+          <option value="">All activity</option>
+          <option>signup</option><option>login</option><option>app_open</option><option>purchase</option>
+          <option>checkout_started</option><option>book_unlocked</option><option>credits_adjusted</option>
+          <option>book_created</option><option>ai_used</option>
+        </select>
+        <a class="btn ghost" id="usageCsv" href="/api/admin/csv/exports">⬇ CSV</a>
+      </div>
+      <div class="card"><div id="usageTable"></div></div>
+    </section>
+
+    <!-- REVIEWS -->
+    <section class="view" id="v-reviews" hidden>
+      <div class="filters">
+        <label>Show <select id="reviewStatus"><option value="pending">Waiting for approval</option><option value="approved">On the site</option><option value="hidden">Hidden</option><option value="">All</option></select></label>
+        <a class="btn ghost" href="/api/admin/csv/reviews">⬇ CSV</a>
+      </div>
+      <div id="reviewsList" class="cards"></div>
+    </section>
+
+    <!-- MESSAGES -->
+    <section class="view" id="v-messages" hidden>
+      <div class="filters">
+        <label>Show <select id="messageStatus"><option value="new">New</option><option value="answered">Answered</option><option value="closed">Closed</option><option value="">All</option></select></label>
+        <label>From <select id="messageSource"><option value="">Site and app</option><option value="site">Site</option><option value="app">App</option></select></label>
+        <input id="messageSearch" type="search" placeholder="Search…">
+        <a class="btn ghost" href="/api/admin/csv/messages">⬇ CSV</a>
+      </div>
+      <div id="messagesList" class="cards"></div>
+    </section>
+
+    <!-- PROBLEMS -->
+    <section class="view" id="v-problems" hidden>
+      <div class="filters">
+        <label>Show <select id="problemResolved"><option value="false">Open</option><option value="true">Resolved</option><option value="">All</option></select></label>
+        <input id="problemSearch" type="search" placeholder="Search message, page or email…">
+        <a class="btn ghost" href="/api/admin/csv/errors">⬇ CSV</a>
+      </div>
+      <p class="muted small">Problems the app, the site and the server reported by themselves, grouped by message. People can also send problems by hand: those are under Messages.</p>
+      <div id="problemsList" class="cards"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view" id="v-settings" hidden>
+      <div class="grid2">
+        <div class="card"><h3>Health</h3><div id="health"></div></div>
+        <div class="card"><h3>Setup checklist</h3><div id="checklist"></div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>Plans and prices</h3><div id="plans"></div><p class="muted small">Prices are set in <code>server/billing.ts</code>. A change there needs a new deploy.</p></div>
+        <div class="card"><h3>Download everything (CSV, opens in Excel)</h3><div id="csvLinks" class="csv-links"></div></div>
+      </div>
+      <div class="card"><h3>Dashboards of the services the site uses</h3>
+        <div class="csv-links">
+          <a class="btn ghost" href="https://supabase.com/dashboard" target="_blank" rel="noopener">Supabase (accounts, database) ↗</a>
+          <a class="btn ghost" href="https://dashboard.render.com" target="_blank" rel="noopener">Render (hosting, logs) ↗</a>
+          <a class="btn ghost" href="https://dashboard.stripe.com" target="_blank" rel="noopener">Stripe (card payments, refunds) ↗</a>
+          <a class="btn ghost" href="https://www.paypal.com/businessmanage/account" target="_blank" rel="noopener">PayPal (payments, refunds) ↗</a>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- user details drawer -->
+<div id="drawer" class="drawer" hidden>
+  <div class="drawer-box viz-root" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <header><h2 id="drawerTitle"></h2><button class="x" id="drawerClose" type="button" aria-label="Close">×</button></header>
+    <div id="drawerBody"></div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<script src="/admin/admin.js"></script>
+</body>
+</html>

@@ -5,6 +5,9 @@
  * Real-time Dynamic Knee ("Berayim") Reflow, and High-Resolution PDF & IDML Exporters.
  */
 
+import { WebAccountModals } from './web/WebAccount';
+import { isWebSite, refreshAccount, installErrorReporting, trackEvent } from './web/account';
+import { ExportCancelled } from './web/export-gate';
 import { detectManualFormatting, acceptManualFormatting, assignCustomStyle, clearCustomStyle, createCustomStyle, customStyleOfUnit, customStylesOf, type ManualFormattingGroup } from './engine/custom-styles';
 import { ManualStylesPrompt, NewStyleDialog } from './components/ManualStylesPrompt';
 import React, { useState, useMemo, useCallback, useRef, useEffect, lazy, Suspense } from 'react';
@@ -327,6 +330,12 @@ export default function App() {
     initialBootRef.current = loadInitialBootState();
   }
   const boot = initialBootRef.current;
+  // the web site: account, credits and problem reports (src/web/)
+  useEffect(() => {
+    if (!isWebSite()) return;
+    installErrorReporting(document.querySelector('meta[name="th-version"]')?.getAttribute('content') || '');
+    void refreshAccount(true);
+  }, []);
   // v0.10.89 — the book restored from the last session saves back to its own file
   useEffect(() => {
     if (boot.recoveredFromAutosave) void ProjectPersistenceEngine.adoptFileFor(boot.snapshot);
@@ -2366,6 +2375,7 @@ export default function App() {
       } catch {
         /* the question is a help, never a reason for the import to fail */
       }
+      trackEvent('book_created', { paragraphs: units.length });
       showToast(
         imported ? `${t("קובץ DOCX יובא בהצלחה ועומד לספר!")} ${lang === 'en' ? imported.lineEn : imported.lineHe}` : t("קובץ DOCX יובא בהצלחה ועומד לספר!"),
         'success'
@@ -3268,6 +3278,10 @@ export default function App() {
       setHasExported(true);
       return true;
     } catch (err: any) {
+      if (err instanceof ExportCancelled) {
+        showToast(t('הייצוא בוטל.'), 'warning');
+        return false;
+      }
       showToast(t("שגיאה בהפקת PDF: ") + (err.message || err), 'error');
       return false;
     } finally {
@@ -4732,6 +4746,7 @@ export default function App() {
         className="hidden"
       />
 
+      <WebAccountModals notify={(m, k) => showToast(m, k === 'warning' ? 'warning' : 'success')} />
       {/* 1. Compact Editorial Studio Header (One Top Bar with 3 Real Work Modes: כניסה | עריכה | ייצוא) */}
       <EditorialStudioHeader
         activeWorkMode={activeWorkMode}
@@ -4803,7 +4818,7 @@ export default function App() {
         onSaveProjectAs={() => void handleSaveProjectFile(undefined, { saveAs: true })}
         onCloseProject={handleCloseProject}
         onExitApp={desktopBridge()?.quit ? () => desktopBridge()?.quit?.() : undefined}
-        onCheckForUpdates={() => setUpdateDialog({ initial: null })}
+        onCheckForUpdates={isWebSite() ? undefined : () => setUpdateDialog({ initial: null })}
         // v0.5.0 Part C (Module 7): secondary .docx import — the header owns
         // the modal; the merge only sets state, so edits, formatting and
         // unsaved state survive.

@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { ExportCancelled } from '../web/export-gate';
 import {
   Download,
   FileText,
@@ -242,7 +243,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
           : t('הפקת PDF לדפוס הושלמה בהצלחה!')
       );
     } catch (err: any) {
-      setExtraExportNotice(t('שגיאה בהפקת PDF לדפוס: ') + (err?.message || err));
+      setExtraExportNotice(err instanceof ExportCancelled ? t('הייצוא בוטל.') : t('שגיאה בהפקת PDF לדפוס: ') + (err?.message || err));
     } finally {
       setIsExportingPrint(false);
       setPrintProgress(null);
@@ -259,7 +260,7 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
       }
       setExtraExportNotice(t('הייצוא הושלם בהצלחה!'));
     } catch (err: any) {
-      setExtraExportNotice(t('שגיאה בייצוא: ') + (err?.message || err));
+      setExtraExportNotice(err instanceof ExportCancelled ? t('הייצוא בוטל.') : t('שגיאה בייצוא: ') + (err?.message || err));
     } finally {
       setIsExportingExtra(false);
     }
@@ -297,6 +298,8 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
             tf('שמירת קובץ פרויקט .keter הושלמה בהצלחה! הקובץ "{name}" הורד לתיקיית ההורדות.', { name: finalFileName })
         );
       }
+    } catch (err: any) {
+      setExportSuccessNotice(err instanceof ExportCancelled ? t('הייצוא בוטל.') : t('שגיאה בייצוא: ') + (err?.message || err));
     } finally {
       setIsExecutingExport(false);
     }

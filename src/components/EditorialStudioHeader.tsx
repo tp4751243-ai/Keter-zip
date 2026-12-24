@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { WebAccountChip, WebMenuItems } from '../web/WebAccount';
 import {
   Crown,
   BookOpen,
@@ -696,6 +697,8 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
           aria-hidden="true"
         />
 
+        <WebAccountChip />
+
         <div className="relative">
           <button
             onClick={() => setOpenMenu(openMenu === 'more' ? null : 'more')}
@@ -709,6 +712,7 @@ export const EditorialStudioHeader: React.FC<EditorialStudioHeaderProps> = ({
 
           {openMenu === 'more' && (
             <div className="absolute inset-e-0 mt-1.5 w-64 bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg shadow-[var(--ui-floating-shadow)] py-1.5 z-50 text-xs">
+              <WebMenuItems onClose={() => setOpenMenu(null)} />
               {onCloseProject && (
                 <button
                   onClick={() => {

@@ -1,0 +1,93 @@
+name: Promote to live
+
+# One click: Actions → "Promote to live" → Run workflow.
+# Takes the chosen commit of this (test) repository, runs the checks again,
+# and pushes it to the site repository, which Render deploys as the live
+# site. Nothing reaches the live site any other way.
+#
+# One-time setup (see docs/WEB-DEPLOY.md):
+#   - repository variable SITE_REPO, e.g. your-name/tzurat-hadaf-site
+#   - repository secret SITE_REPO_TOKEN: a fine-grained token with
+#     "Contents: read and write" on the site repository only
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit to put live'
+        required: true
+        default: 'claude/confident-brown-d95gce'
+      confirm:
+        description: 'Type LIVE to confirm'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promote-to-live
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm
+        if: inputs.confirm != 'LIVE'
+        run: |
+          echo "::error::Type LIVE in the confirm box to put this version on the live site."
+          exit 1
+
+      - name: Check the setup
+        env:
+          SITE_REPO: ${{ vars.SITE_REPO }}
+          SITE_REPO_TOKEN: ${{ secrets.SITE_REPO_TOKEN }}
+        run: |
+          if [ -z "$SITE_REPO" ]; then echo "::error::Set the repository variable SITE_REPO (Settings → Secrets and variables → Actions → Variables)."; exit 1; fi
+          if [ -z "$SITE_REPO_TOKEN" ]; then echo "::error::Set the repository secret SITE_REPO_TOKEN (Settings → Secrets and variables → Actions → Secrets)."; exit 1; fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --no-audit --no-fund
+
+      - name: Type check
+        run: npx tsc --noEmit -p .
+
+      - name: Web site tests
+        run: npx tsx scripts/web/web-site-test.ts
+
+      - name: Build exactly as Render will
+        run: npm run build:web
+
+      - name: Push to the site repository
+        env:
+          SITE_REPO: ${{ vars.SITE_REPO }}
+          SITE_REPO_TOKEN: ${{ secrets.SITE_REPO_TOKEN }}
+        run: |
+          set -e
+          SHA=$(git rev-parse HEAD)
+          VERSION=$(node -p "require('./package.json').version")
+          git config user.name "tzurat-hadaf-release"
+          git config user.email "release@users.noreply.github.com"
+          # the site repository deploys with the live settings
+          cp deploy/render.live.yaml render.yaml
+          git add render.yaml
+          git commit -m "Live: ${VERSION} (${SHA:0:7})" -m "Promoted from ${GITHUB_REPOSITORY}@${SHA} by ${GITHUB_ACTOR}."
+          git push --force "https://x-access-token:${SITE_REPO_TOKEN}@github.com/${SITE_REPO}.git" HEAD:main
+          echo "### Live: ${VERSION} (${SHA:0:7})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Pushed to ${SITE_REPO} (main). Render deploys it in a few minutes." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag the promoted commit here
+        run: |
+          TAG="live-$(date -u +%Y%m%d-%H%M)"
+          git tag "$TAG" HEAD~1
+          git push origin "$TAG"
