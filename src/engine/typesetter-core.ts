@@ -315,15 +315,33 @@ export class TypesetterEngine {
     // word: with no space at the run boundary, the next run's first piece
     // joins the previous run's last word instead of becoming a word of its
     // own (which set a space in the middle of the word).
+    // v0.10.91 (the user's Kedushat Levi: "כׇּל" came as three runs, "כ",
+    // "ׇ", "ּל") — a run used up by such a join (a lone vowel mark) is
+    // passed over, so the run after it still joins the word; and a piece
+    // that starts with a vowel mark or cantillation always belongs to the
+    // word before it (a mark has no letter of its own: it was set as a
+    // "word" with no letter and the print-PDF check refused the export).
+    const startsWithMark = (t: string) => /^[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/.test(t);
     for (let rIdx = 1; rIdx < runs.length; rIdx++) {
       const cur = runTokens[rIdx];
-      if (!cur.length || /^\s/.test(runs[rIdx].text)) continue;
-      if (cur.length === 1 && runs[rIdx].footnoteMarker !== undefined) continue;
+      if (!cur.length) continue;
+      const mark = startsWithMark(cur[0]);
+      if (!mark && /^\s/.test(runs[rIdx].text)) continue;
+      if (!mark && cur.length === 1 && runs[rIdx].footnoteMarker !== undefined) continue;
       let p = rIdx - 1;
-      while (p >= 0 && runTokens[p].length === 0 && runs[p].text.length === 0) p--;
+      while (p >= 0 && runTokens[p].length === 0 && (mark || !/\s/.test(runs[p].text))) p--;
       if (p < 0 || !runTokens[p].length) continue;
-      if (/\s$/.test(runs[p].text) || runs[p].footnoteMarker !== undefined) continue;
+      if (!mark && (/\s$/.test(runs[p].text) || runs[p].footnoteMarker !== undefined)) continue;
       runTokens[p][runTokens[p].length - 1] += cur.shift()!;
+    }
+    // a mark that opens a word inside one run (a space typed before it)
+    for (const toks of runTokens) {
+      for (let i = toks.length - 1; i > 0; i--) {
+        if (startsWithMark(toks[i])) {
+          toks[i - 1] += toks[i];
+          toks.splice(i, 1);
+        }
+      }
     }
     // v0.10.85 (the user's document: a lone ":" under the column) — a run
     // that opens with punctuation only (the closing colon in a run of its

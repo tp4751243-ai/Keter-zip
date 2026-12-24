@@ -129,6 +129,30 @@ export function indexPrompt(kind: AiIndexKind): string {
   ].join('\n');
 }
 
+const stripLabel = (x: string) => x.replace(/\[|\]|עמ(?:וד|ו?')?|דף|page|p\./gi, '').replace(/["״׳']/g, '').replace(/\s+/g, '').trim();
+const GEM: Array<[number, string]> = [[400, 'ת'], [300, 'ש'], [200, 'ר'], [100, 'ק'], [90, 'צ'], [80, 'פ'], [70, 'ע'], [60, 'ס'], [50, 'נ'], [40, 'מ'], [30, 'ל'], [20, 'כ'], [10, 'י'], [9, 'ט'], [8, 'ח'], [7, 'ז'], [6, 'ו'], [5, 'ה'], [4, 'ד'], [3, 'ג'], [2, 'ב'], [1, 'א']];
+function gematria(n: number): string {
+  let out = '';
+  while (n >= 400) { out += 'ת'; n -= 400; }
+  for (const [v, c] of GEM) {
+    if (n === 15 || n === 16) return out + (n === 15 ? 'טו' : 'טז');
+    while (n >= v) { out += c; n -= v; }
+  }
+  return out;
+}
+/** The page label a reply names (exact, without quotes / "עמוד", or a number). */
+export function matchLabel(raw: string, validLabels: Set<string>): string | undefined {
+  const x = raw.trim();
+  if (validLabels.has(x)) return x;
+  const k = stripLabel(x);
+  for (const l of validLabels) if (stripLabel(l) === k) return l;
+  if (/^\d+$/.test(k)) {
+    const g = gematria(Number(k));
+    for (const l of validLabels) if (stripLabel(l) === g || l === k) return l;
+  }
+  return undefined;
+}
+
 /** Reads the model's reply; tolerant of code fences and prose around the JSON. */
 export function parseIndexReply(raw: string, validLabels: Set<string>): AiIndexEntry[] {
   const start = raw.indexOf('{');
@@ -148,7 +172,10 @@ export function parseIndexReply(raw: string, validLabels: Set<string>): AiIndexE
     const term = typeof (e as AiIndexEntry).term === 'string' ? (e as AiIndexEntry).term.replace(/\s+/g, ' ').trim() : '';
     const pagesRaw = (e as AiIndexEntry).pages;
     if (!term || term.length > 120 || !Array.isArray(pagesRaw)) continue;
-    const pages = pagesRaw.map(x => String(x).trim()).filter(x => validLabels.has(x));
+    // v0.10.91 — the model often writes "עמוד ט", "ט׳", "[[ט]]" or the page
+    // number: each is matched to the label as it stands in the markers
+    // (an exact match only used to throw every page — and entry — away)
+    const pages = [...new Set(pagesRaw.map(x => matchLabel(String(x), validLabels)).filter((x): x is string => !!x))];
     if (pages.length) out.push({ term, pages });
   }
   return out;
@@ -253,6 +280,14 @@ const SOURCE_BOOKS = [
 const SOURCE_RE = new RegExp(`^(?:עי'|ע'|וע'|ועי'|ראה|כמ"ש|במס'|מס'|מסכת|פ'|פרק)?\\s*(${SOURCE_BOOKS.map(b => b.replace(/["״]/g, '["״]')).join('|')})(?=[\\s,.:]|$)([^()]{0,30})$`);
 const NAME_RE = /(?:^|[\s(])[וד]?(רבי|רבן|רבינו|רב|ר['׳])\s+([א-ת][א-ת"״׳']{1,12})(?:\s+(בן|בר)\s+([א-ת][א-ת"״׳']{1,12}))?/g;
 const NAME_STOP = new Set(['אמר', 'אומר', 'הוא', 'היה', 'לא', 'כי', 'אם', 'גם', 'על', 'של', 'את', 'זה', 'כל', 'מה', 'ולא', 'אבל', 'וכו', "וכו'", 'פליג', 'סבר', 'דאמר']);
+// a name is indexed only when the word after the title is a known first
+// name (or "X בן Y"): "רב" is also "much" (רב טוב, רב חסד) and "רבינו" is
+// mostly followed by a verb or a preposition (רבינו מביא, רבינו בענין)
+const FIRST_NAMES = new Set(('אליעזר יהושע עקיבא טרפון ישמעאל מאיר יהודה יוסי שמעון אלעזר נתן חנינא יוחנן גמליאל דוסא זירא אבא אבהו אמי אסי ' +
+  'הונא חסדא נחמן ששת יוסף פפא אשי רבינא ספרא כהנא זביד מרי חייא אושעיא הושעיא יהודה ינאי לוי שמואל ירמיה ירמיהו יצחק אחא חלבו ' +
+  'ביבי דימי אידי נחמיה פנחס חזקיה חזקיהו יונתן בנימין משה אהרן דוד שלמה ישראל יעקב אברהם מנחם מנשה צדוק תנחום תנחומא יהודא ' +
+  'עזרא נחום חנניה חנינה חיים צבי זאב דב אריה מרדכי שניאור אלימלך זושא מנדל ברוך שלום נפתלי אשר גרשון אפרים פנחס עובדיה ' +
+  'סעדיה האי שרירא נסים חננאל יונה בחיי ניסים אלחנן יחזקאל שמשון אליהו אלכסנדרי חלפתא אילעאי פרידא תחליפא אחאי יואש עמרם').split(' '));
 const HEADING_ROLES = new Set(['chapter', 'heading', 'subheading', 'siman', 'main_title']);
 
 function normalizeSource(book: string, rest: string): string {
@@ -279,8 +314,18 @@ export function buildLocalIndex(kind: AiIndexKind, pages: PageTypesetResult[]): 
     order.push(label);
     if (kind === 'subjects') {
       const all = [p.sourceLines, p.column2Lines, p.rashiLines, p.tosafotLines, p.tertiaryLines].flatMap(l => l ?? []);
+      // a section title Word left as a plain paragraph: one centred line
+      // of a few words that is its whole paragraph
+      const unitLines = new Map<string, number>();
+      for (const line of all) if (line.unitId) unitLines.set(line.unitId, (unitLines.get(line.unitId) ?? 0) + 1);
+      const titleLike = (line: (typeof all)[number]) => {
+        const al = String((line as { paragraphAlignment?: string }).paragraphAlignment ?? (line as { alignment?: string }).alignment ?? '');
+        const words = line.words.filter(w => !w.isSpace && w.text.trim()).length;
+        const text = line.words.filter(w => !w.isSpace).map(w => w.text).join(' ');
+        return /center/.test(al) && words > 0 && words <= 8 && unitLines.get(line.unitId ?? '') === 1 && !/[.:;,]\s*$|וכו/.test(text);
+      };
       for (const line of all) {
-        if (!HEADING_ROLES.has(String((line as { role?: string }).role))) continue;
+        if (!HEADING_ROLES.has(String((line as { role?: string }).role)) && !titleLike(line)) continue;
         const t = line.words.filter(w => !w.isSpace).map(w => w.text).join(' ').trim();
         if (t && t.length <= 60) add(t, label);
       }
@@ -295,6 +340,7 @@ export function buildLocalIndex(kind: AiIndexKind, pages: PageTypesetResult[]): 
     } else {
       for (const m of text.matchAll(NAME_RE)) {
         if (NAME_STOP.has(m[2])) continue;
+        if (!m[3] && !FIRST_NAMES.has(m[2].replace(/["״׳']/g, ''))) continue;
         const title = m[1].startsWith('ר') && m[1].length <= 2 ? 'רבי' : m[1];
         add(m[3] ? `${title} ${m[2]} ${m[3]} ${m[4]}` : `${title} ${m[2]}`, label);
       }

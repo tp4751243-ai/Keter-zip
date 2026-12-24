@@ -116,7 +116,12 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
   // v0.10.69 — a note with no anchor mark belongs to the paragraph just
   // before it (as the one-column pager places it). Before, such a note
   // was dropped: 126 words of a mussar sample never reached a page.
-  const fnByAnchor = new Map<string, TypesetLine[]>();
+  // v0.10.91 (the user's print-PDF export was refused: a note set a page
+  // before its mark) — each note goes on the page of the line that holds
+  // its mark; a note with no mark in the text goes with its paragraph's
+  // first line, as before
+  const noteLinesById = new Map<string, TypesetLine[]>();
+  const notesOfAnchor = new Map<string, string[]>();
   let lastTextId: string | undefined;
   const textIds = new Set(input.units.filter(u => u.role !== 'footnote').map(u => u.id));
   for (const u of [...input.units].sort((a, b) => a.order - b.order)) {
@@ -133,7 +138,8 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     // a one-line note is set flush, never stretched across the page
     const probe = fnEngine.typesetContentUnit(u, contentW, fnLeading, false);
     const ls = probe.length > 1 ? fnEngine.typesetContentUnit(u, contentW, fnLeading, true) : probe;
-    fnByAnchor.set(anchor, [...(fnByAnchor.get(anchor) ?? []), ...ls]);
+    noteLinesById.set(u.id, ls);
+    notesOfAnchor.set(anchor, [...(notesOfAnchor.get(anchor) ?? []), u.id]);
   }
   const fnHeight = (ls: TypesetLine[]) => ls.reduce((s, l) => s + (l.leadingPt || fnLeading), 0);
 
@@ -245,6 +251,17 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     if (!l.unitId || linesOfUnit.get(l.unitId) !== 1) return false;
     const centred = l.paragraphAlignment === 'center' || l.alignment === 'center';
     return centred && l.words.filter(w => !w.isSpace && w.text.trim()).length <= 8;
+  };
+  // the notes whose mark stands in the text (they go with that line)
+  const markedNotes = new Set<string>();
+  for (const it of items) for (const l of it.lines) for (const w of l.words) if (w.footnoteUnitId && noteLinesById.has(w.footnoteUnitId)) markedNotes.add(w.footnoteUnitId);
+  /** the notes a body line brings: the marks in it, and (on its paragraph's
+   *  first line) the paragraph's notes that have no mark */
+  const notesOnLine = (l: TypesetLine, starts: boolean): string[] => {
+    const ids: string[] = [];
+    if (starts && l.unitId) for (const id of notesOfAnchor.get(l.unitId) ?? []) if (!markedNotes.has(id)) ids.push(id);
+    for (const w of l.words) if (w.footnoteUnitId && noteLinesById.has(w.footnoteUnitId) && !ids.includes(w.footnoteUnitId)) ids.push(w.footnoteUnitId);
+    return ids;
   };
 
   if (!sawFront || !bookStarted) frontUnitIds.clear();
@@ -367,14 +384,23 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
     const avail = () => contentH - (fnH > 0 ? fnH + 10 : 0);
     /** the height a note will take on THIS page (the rest is carried) */
     const fnRoom = () => (carry.length ? 0 : Math.max(0, FN_CAP - fnH));
-    const takeFootnotes = (unitId: string): number => {
-      if (fnDone.has(unitId)) return 0;
-      return Math.min(fnHeight(fnByAnchor.get(unitId) ?? []), fnRoom());
+    /** the height the notes a line brings will take on this page */
+    const takeNotes = (l: TypesetLine, starts: boolean, seen: Set<string>): number => {
+      let h = 0;
+      for (const id of notesOnLine(l, starts)) {
+        if (fnDone.has(id) || seen.has(id)) continue;
+        seen.add(id);
+        h += fnHeight(noteLinesById.get(id) ?? []);
+      }
+      return h;
     };
-    const commitFootnotes = (unitId: string) => {
-      if (fnDone.has(unitId)) return;
-      fnDone.add(unitId);
-      const ls = fnByAnchor.get(unitId);
+    const commitNotes = (l: TypesetLine, starts: boolean) => {
+      for (const id of notesOnLine(l, starts)) commitNote(id);
+    };
+    const commitNote = (noteId: string) => {
+      if (fnDone.has(noteId)) return;
+      fnDone.add(noteId);
+      const ls = noteLinesById.get(noteId);
       if (!ls?.length) return;
       const room = fnRoom();
       let h = 0;
@@ -397,6 +423,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         pageIndex: p, pageNumber: p + 1, pageNumberHebrew: '', headerTitle: input.title, layoutType: 'two_column',
         geometry: { ...geometry }, sourceLines: [], rashiLines: [], tosafotLines: [], footnoteLines: fnPlaced, knee, designSettings,
         runningChapter: pages[p - 1]?.runningChapter ?? '', isFrontMatter: false,
+        continuedUnitIdsToNextPage: [...new Set(carry.map(l => l.unitId).filter((x): x is string => !!x))],
       } as PageTypesetResult);
       continue;
     }
@@ -418,7 +445,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
           if (y + h > avail() + 0.01) break;
           if (headish(rest[k]) && k + 1 < rest.length && y + h + nextH > avail() + 0.01 && placed.length > 0) break;
           if (pageChapter === undefined) pageChapter = chapterOfUnit.get(rest[k].unitId);
-          if (startsUnit(item, lineIdx + k)) commitFootnotes(rest[k].unitId);
+          commitNotes(rest[k], startsUnit(item, lineIdx + k));
           placed.push(place(rest[k], 0, contentW, y));
           y += h;
           k++;
@@ -530,15 +557,15 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
         while (fnSums.length <= k) {
           const i = fnSums.length - 1;
           let s = fnSums[i];
-          if (i < rest.length && startUnit(i) && !fnSeen.has(rest[i].unitId)) {
-            fnSeen.add(rest[i].unitId);
+          if (i < rest.length) {
             // v0.10.89 (the user's Kedushat Levi, ספר הזכירות) — the notes of
             // ALL the paragraphs that start on the page share one cap: what
             // does not fit goes on at the next page's foot. (Each paragraph
             // was counted up to the cap by itself, so a second paragraph
             // with many notes "needed" more than the page and the left
             // column stayed empty.)
-            s = Math.min(s + takeFootnotes(rest[i].unitId), fnRoom());
+            // v0.10.91 — each note with the line that holds its mark
+            s = Math.min(s + takeNotes(rest[i], startUnit(i), fnSeen), fnRoom());
           }
           fnSums.push(s);
         }
@@ -788,7 +815,7 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
       let yl = y;
       for (let i = 0; i < takeTotal; i++) {
         const l = rest[i];
-        if (startUnit(i)) commitFootnotes(l.unitId);
+        commitNotes(l, startUnit(i));
         if (pageChapter === undefined) pageChapter = chapterOfUnit.get(l.unitId);
         if (i < takeRight) {
           placed.push(place(l, contentW - colW, contentW, yr + above(l, i)));
@@ -841,6 +868,9 @@ export function paginateProseColumns(input: ProseColumnsInput): BookTypesetDocum
       designSettings,
       runningChapter: pageChapter ?? '',
       isFrontMatter: frontUnitIds.size > 0 && placed.length > 0 && placed.every(l => frontUnitIds.has(l.unitId)),
+      // v0.10.91 — notes that go on (or wholly wait) at the next page's foot:
+      // the export check knows they are not lost
+      continuedUnitIdsToNextPage: [...new Set(carry.map(l => l.unitId).filter((x): x is string => !!x))],
     } as PageTypesetResult);
   }
 

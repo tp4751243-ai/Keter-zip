@@ -79,6 +79,11 @@ import { COLOR_SCHEMES, applyColorScheme, ornamentColorOf } from '../../src/engi
 import { OrnamentLibraryEngine } from '../../src/engine/ornament-library';
 import type { HeadingOrnamentRule } from '../../src/types/design-settings';
 import { applyFrameEdit } from '../../src/engine/frame-edit';
+import { EngineHardRulesEngine } from '../../src/engine/engine-hard-rules';
+import { TypesetterEngine } from '../../src/engine/typesetter-core';
+import { layoutTitlePageFields } from '../../src/engine/title-page-borders';
+import { DEFAULT_TITLE_PAGE_SETTINGS } from '../../src/types/design-settings';
+import { matchLabel, parseIndexReply } from '../../src/engine/ai-index';
 
 void classifyForImport;
 const log = console.log;
@@ -331,6 +336,73 @@ const withChalon = (strict: boolean) => {
   const wide = runSa({ ...s0, pageElements: { ...s0.pageElements, saColumnGapPt: 24 } });
   check('"space between commentaries" opens the gap between them', gapOf(wide) > gapOf(d0) + 10 && gapOf(d0) < 16, `${gapOf(d0).toFixed(1)} → ${gapOf(wide).toFixed(1)}`);
   check('the spaces read and write', readSpec(writeSpec(s0, 'sa.columnGap', 20), 'sa.columnGap') === 20 && readSpec(writeSpec(s0, 'sa.bandGap', 12), 'sa.bandGap') === 12);
+}
+
+// ── v0.10.91 — the print PDF of the user's Kedushat Levi was refused:
+// (a) Word split "כׇּל" into runs "כ" "ׇ" "ּל" and the last was set as a word
+// with no letter; (b) a note was set a page before its mark, or waited for
+// the next page with no record of it
+{
+  const te = new TypesetterEngine(14, undefined as never, base());
+  const u = { id: 'kl', role: 'main_source', rawText: 'כׇּל יְמֵי', styleName: 'n', order: 0, hierarchyLevel: 3, language: 'he',
+    textRuns: [{ text: 'כ' }, { text: 'ׇ', fontSizePt: 12 }, { text: 'ּל ' }, { text: 'יְמֵי' }] } as unknown as ContentUnit;
+  const ws = te.shapeContentUnit(u).filter(w => !w.isSpace).map(w => w.text);
+  check('a word Word split into a letter and its marks is one word', JSON.stringify(ws) === JSON.stringify(['כׇּל', 'יְמֵי']), JSON.stringify(ws));
+
+  const FILL = 'ונראה לפרש על פי מה שכתוב בספרי קודש כי כל העולמות מקבלים שפע מהבורא יתברך והבן';
+  const units: ContentUnit[] = [];
+  let q = 0, n = 0;
+  for (let pi = 0; pi < 16; pi++) {
+    const id = `p${q}`;
+    const runs: Array<Record<string, unknown>> = [];
+    const notes: ContentUnit[] = [];
+    // long paragraphs (each runs over a page) with their marks spread
+    // through them, the last ones near the end
+    for (let k = 0; k < 8; k++) {
+      n++;
+      const nid = `fn${n}`;
+      runs.push({ text: `${FILL} ${FILL} ${FILL} ${FILL} ${FILL} ${FILL} ${FILL}`, footnoteMarker: n, footnoteUnitId: nid });
+      runs.push({ text: ' ' });
+      notes.push({ id: nid, role: 'footnote', rawText: `${n}. ${FILL}${k % 3 === 0 ? ' ' + FILL + ' ' + FILL : ''}`, styleName: 'fn', order: 0, hierarchyLevel: 4, language: 'he', footnoteAnchorUnitId: id } as ContentUnit);
+    }
+    units.push({ id, role: 'main_source', rawText: runs.map(r => r.text).join('').trim(), styleName: 'n', order: q++, hierarchyLevel: 3, language: 'he', textRuns: runs } as unknown as ContentUnit);
+    for (const x of notes) units.push({ ...x, order: q++ });
+  }
+  quiet();
+  const doc = PaginationEngine.paginateDocument({ title: 't', layoutType: 'two_column', units, geometry: base().pageLayout.geometry, designSettings: base() });
+  console.log = log;
+  const notePage = new Map<string, number>();
+  const markPage = new Map<string, number>();
+  doc.pages.forEach((p, i) => {
+    for (const l of p.footnoteLines) if (l.unitId && !notePage.has(l.unitId)) notePage.set(l.unitId, i);
+    for (const l of [...p.sourceLines, ...(p.column2Lines ?? [])]) for (const w of l.words) if (w.footnoteUnitId && !markPage.has(w.footnoteUnitId)) markPage.set(w.footnoteUnitId, i);
+  });
+  const early = [...markPage].filter(([id, pg]) => (notePage.get(id) ?? -1) < pg);
+  check('no note is set before the page of its mark', early.length === 0, `${early.length} of ${markPage.size}: ${early.slice(0, 3).map(([id, pg]) => `${id} mark p${pg + 1} note p${(notePage.get(id) ?? -1) + 1}`).join(', ')}`);
+  let blocked = '';
+  try { EngineHardRulesEngine.assertExportAllowed({ bookDoc: doc, links: doc.links }); } catch (e) { blocked = String((e as Error).message).slice(0, 200); }
+  check('a note-heavy two-column book passes the print-PDF check', blocked === '', blocked);
+}
+
+// ── v0.10.91 — the title page: a typed size is kept on a cover design
+// (it was shrunk back to the zone, so changing it did nothing), and bold
+// is a choice per field
+{
+  const tp = JSON.parse(JSON.stringify(DEFAULT_TITLE_PAGE_SETTINGS));
+  Object.assign(tp, { enabled: true, coverDesignId: 'sefer-37', customBorderImage: { dataUrl: 'x' } });
+  tp.title = { ...tp.title, text: 'ספר הזכירות', fontSizePt: 58.5 };
+  tp.author = { ...tp.author, text: 'מקדושת לוי' };
+  const row = (s: typeof tp, id = 'title') => layoutTitlePageFields(s, 't', 963, 680).find(r => r.fieldId === id)!;
+  const sizes = [40, 50, 72].map(z => row({ ...tp, title: { ...tp.title, fontSizePt: z, sizeSetByUser: true } }).fontSizePt);
+  check('a title size typed on a cover design is the size set', JSON.stringify(sizes) === '[40,50,72]', JSON.stringify(sizes));
+  check('bold can be turned off on the title and on for the author',
+    row({ ...tp, title: { ...tp.title, bold: false } }).isBold === false && row({ ...tp, author: { ...tp.author, bold: true } }, 'author').isBold === true);
+  // the index: page labels the AI writes as "עמוד ט", "ט׳" or 9
+  const labels = new Set(['א', 'ט', 'יב']);
+  const got = ['עמוד ט', 'ט׳', '9', '[[יב]]', 'כ'].map(x => matchLabel(x, labels) ?? '-').join(',');
+  check('index page labels the AI writes differently are matched', got === 'ט,ט,ט,יב,-', got);
+  const entries = parseIndexReply('{"entries":[{"term":"זכירת שבת","pages":["עמוד א","12"]}]}', labels);
+  check('an AI index entry is kept when its pages are written as "עמוד א" / 12', entries.length === 1 && entries[0].pages.join(',') === 'א,יב', JSON.stringify(entries));
 }
 
 // ── item 1: the text frame edited in place (one editor for the frame's

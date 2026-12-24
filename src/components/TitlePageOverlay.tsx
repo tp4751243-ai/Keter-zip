@@ -147,8 +147,14 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     return find(field);
   };
 
-  const onFieldPointerDown = (e: React.PointerEvent, key: string) => {
-    if (editingKey) return;
+  // v0.10.91 (the user: "the text boxes on the title page should be
+  // draggable") — a click opened the box for typing, and a box being typed
+  // in could not be dragged (the press selected text). Now a press and drag
+  // moves the box, a double click types in it, and while typing the handle
+  // at the box's corner still moves it (`force`).
+  const onFieldPointerDown = (e: React.PointerEvent, key: string, force = false) => {
+    if (editingKey && !force) return;
+    if (force) e.preventDefault();
     const off = fieldOffsets(key);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const st = {
@@ -176,7 +182,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     setDragState(next);
   };
 
-  const onFieldPointerUp = () => {
+  const onFieldPointerUp = (e?: React.PointerEvent) => {
     const st = dragRef.current;
     dragRef.current = null;
     setDragState(null);
@@ -187,7 +193,8 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
         Math.round((st.origXOffsetPt + st.dxPt) * 10) / 10,
         Math.round((st.origYOffsetPt + st.dyPt) * 10) / 10
       );
-    } else if (!st.moved) {
+    } else if (!st.moved && (e?.currentTarget as HTMLElement | undefined)?.dataset?.placeholder === '1') {
+      // an empty field offered on the page opens for typing on a click
       setEditingKey(st.key);
     }
   };
@@ -367,10 +374,27 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
     const drag = draggable && dragState?.key === key ? dragState : null;
     const topPx = Math.max(0, (row.yBaselinePt - row.fontSizePt) * scale + (drag ? drag.dyPt * scale : 0));
     const xShiftPx = (row.xOffsetPt + (drag ? drag.dxPt : 0)) * scale;
+    const leftPx = (row.leftPt != null ? row.leftPt * scale : marginOutPx) + xShiftPx;
+    const rightPx = (row.rightPt != null ? (pageWidthPt - row.rightPt) * scale : marginInPx) - xShiftPx;
     return (
+      <React.Fragment key={`${key}:${isEditing ? 'edit' : 'view'}`}>
+      {isEditing && draggable && (
+        <div
+          data-testid={`title-field-handle-${key}`}
+          title={t('גררו כדי להזיז')}
+          onPointerDown={e => onFieldPointerDown(e, key, true)}
+          onPointerMove={onFieldPointerMove}
+          onPointerUp={onFieldPointerUp}
+          className="absolute z-10 flex items-center justify-center rounded bg-[var(--ui-accent)] text-white cursor-move select-none"
+          style={{ top: `${Math.max(0, topPx - 18)}px`, right: `${Math.max(0, rightPx)}px`, width: '18px', height: '18px', fontSize: '12px' }}
+        >
+          ✥
+        </div>
+      )}
       <div
-        key={`${key}:${isEditing ? 'edit' : 'view'}`}
         data-title-field={key}
+        data-placeholder={isPlaceholder ? '1' : undefined}
+        title={draggable && !isEditing ? t('גררו כדי להזיז · לחיצה כפולה לעריכה') : undefined}
         dir="auto"
         contentEditable={isEditing}
         suppressContentEditableWarning
@@ -408,13 +432,13 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
             ? 'outline-2 outline outline-[var(--ui-accent)] bg-white/60'
             : drag?.moved
               ? 'outline-2 outline outline-[var(--ui-accent)] bg-white/40 cursor-grabbing'
-              : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#b0a58e] cursor-grab'
+              : `hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#b0a58e] ${draggable ? 'cursor-move' : ''}`
         } ${isPlaceholder && !isEditing ? 'italic border border-dashed border-[#c9c2b4] text-[#9a8f7d]' : ''}`}
         style={{
           top: `${topPx}px`,
           // v0.10.88 — a cover design's zone gives the row its own box
-          left: `${(row.leftPt != null ? row.leftPt * scale : marginOutPx) + xShiftPx}px`,
-          right: `${(row.rightPt != null ? (pageWidthPt - row.rightPt) * scale : marginInPx) - xShiftPx}px`,
+          left: `${leftPx}px`,
+          right: `${rightPx}px`,
           textAlign: row.alignment,
           fontSize: `${row.fontSizePt * scale}px`,
           lineHeight: row.lineHeight,
@@ -432,6 +456,7 @@ export const TitlePageOverlay: React.FC<TitlePageOverlayProps> = ({
           minHeight: `${row.fontSizePt * scale * row.lineHeight}px`,
         }}
       />
+      </React.Fragment>
     );
   };
 

@@ -12,6 +12,7 @@
 
 import { COVER_ART_STYLES, coverArtDataUrl } from '../engine/cover-art';
 import { CoverDesignGallery } from './CoverDesignGallery';
+import { NumberField } from './NumberField';
 import React, { useRef, useState } from 'react';
 import { RangeInput } from './RangeInput';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -496,15 +497,29 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                       </div>
                       <div>
                         <label className={labelCls}>{t('גודל')}</label>
-                        <input
-                          type="number"
+                        <NumberField
                           min={6}
                           max={72}
                           step={0.5}
                           value={r2(field.fontSizePt)}
-                          onChange={e => updateField(def.id, { fontSizePt: Number(e.target.value) || 12 }, `${t(def.labelHe)} ${t('— גודל עודכן')}`)}
+                          testId={`title-field-size-${def.id}`}
+                          // v0.10.91 — the size typed is the size set (a cover
+                          // design's zone no longer shrinks it back)
+                          onCommit={v => updateField(def.id, { fontSizePt: v, sizeSetByUser: true }, `${t(def.labelHe)} ${t('— גודל עודכן')}`)}
                           className={inputCls}
                         />
+                      </div>
+                      <div>
+                        <label className={labelCls}>{t('מודגש')}</label>
+                        <button
+                          type="button"
+                          data-testid={`title-field-bold-${def.id}`}
+                          aria-pressed={field.bold ?? def.id === 'title'}
+                          onClick={() => updateField(def.id, { bold: !(field.bold ?? def.id === 'title') }, `${t(def.labelHe)} ${t('— הדגשה עודכנה')}`)}
+                          className={`${inputCls} font-bold ${(field.bold ?? def.id === 'title') ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-accent)] border-[var(--ui-accent)]' : ''}`}
+                        >
+                          B
+                        </button>
                       </div>
                       <div>
                         <label className={labelCls}>{t('יישור')}</label>
@@ -715,19 +730,33 @@ export const TitlePagePanel: React.FC<TitlePagePanelProps> = ({
                   <div className="grid grid-cols-3 gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-subtle)] p-2">
                     <div>
                       <label className={labelCls}>{t('גודל')}</label>
-                      <input
-                        type="number"
+                      <NumberField
                         min={6}
                         max={72}
                         step={0.5}
                         value={r2(line.fontSizePt)}
-                        onChange={e =>
+                        onCommit={v =>
                           update(next => {
-                            next.extraLines = next.extraLines.map((l, j) => (j === i ? { ...l, fontSizePt: Number(e.target.value) || 12 } : l));
+                            next.extraLines = next.extraLines.map((l, j) => (j === i ? { ...l, fontSizePt: v, sizeSetByUser: true } : l));
                           }, 'שורה נוספת — גודל עודכן')
                         }
                         className={inputCls}
                       />
+                    </div>
+                    <div>
+                      <label className={labelCls}>{t('מודגש')}</label>
+                      <button
+                        type="button"
+                        aria-pressed={!!line.bold}
+                        onClick={() =>
+                          update(next => {
+                            next.extraLines = next.extraLines.map((l, j) => (j === i ? { ...l, bold: !l.bold } : l));
+                          }, 'שורה נוספת — הדגשה עודכנה')
+                        }
+                        className={`${inputCls} font-bold ${line.bold ? 'bg-[var(--ui-selected-bg)] text-[var(--ui-accent)] border-[var(--ui-accent)]' : ''}`}
+                      >
+                        B
+                      </button>
                     </div>
                     <div>
                       <label className={labelCls}>{t('יישור')}</label>

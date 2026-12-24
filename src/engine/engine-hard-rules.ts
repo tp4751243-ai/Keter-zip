@@ -1074,7 +1074,13 @@ export const ENGINE_HARD_RULES: ReadonlyArray<EngineHardRuleDefinition> = Object
     userEditable: false,
     check: (ctx: EngineHardRuleMachineContext): EngineHardRuleCheckOutcome => {
       const pages = ctx.bookDoc ? ctx.bookDoc.pages : ctx.currentPage ? [ctx.currentPage] : [];
-      for (const page of pages) {
+      // v0.10.91 — a note that did not fit goes on at the foot of a later
+      // page (continued notes): that is a kept relationship, not a lost one
+      const lastPageOfNote = new Map<string, number>();
+      pages.forEach((pg, pi) => {
+        for (const fl of pg.footnoteLines) if (fl.unitId) lastPageOfNote.set(fl.unitId, pi);
+      });
+      for (const [pageIdx, page] of pages.entries()) {
         const allBodyLines = [
           ...page.sourceLines,
           ...(page.column2Lines ?? []),
@@ -1092,7 +1098,7 @@ export const ENGINE_HARD_RULES: ReadonlyArray<EngineHardRuleDefinition> = Object
         const placedFnIds = new Set<string>(page.footnoteLines.map(fl => fl.unitId));
         const continuedIds = new Set<string>(page.continuedUnitIdsToNextPage ?? []);
         for (const reqId of anchoredIds) {
-          if (!placedFnIds.has(reqId) && !continuedIds.has(reqId)) {
+          if (!placedFnIds.has(reqId) && !continuedIds.has(reqId) && !((lastPageOfNote.get(reqId) ?? -1) > pageIdx)) {
             return {
               passed: false,
               message: `הפרת שלמות עוגן הערת שוליים (LEVEL 0): הערת שוליים '${reqId}' המעוגנת בעמוד ${page.pageNumber} חסרה מתחתית העמוד.`,

@@ -1594,9 +1594,12 @@ export default function App() {
       }
       setAiIndexProgress({ kind, done: 0, total: 1 });
       try {
-        const index = await buildAiIndex(kind, displayPages, (prompt, context) => askAi(prompt, context), (done, total) =>
+        const fromAi = await buildAiIndex(kind, displayPages, (prompt, context) => askAi(prompt, context), (done, total) =>
           setAiIndexProgress({ kind, done, total })
         );
+        // v0.10.91 — the AI found nothing it could place on a page: the
+        // index built on this computer is used, never an empty one
+        const index = fromAi.entries.length ? fromAi : buildLocalIndex(kind, displayPages);
         lastActionLabelRef.current = { label: `מפתח AI: ${index.title}`, key: `ai-index-${kind}-${Date.now()}`, coalesce: false };
         setDesignSettings(prev => withAiIndex(prev, index, kind));
         showToast(tf('{title} נבנה — {count} ערכים', { title: t(index.title), count: index.entries.length }), 'success');

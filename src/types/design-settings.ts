@@ -1066,6 +1066,11 @@ export interface TitlePageFieldStyle {
    *  points. Set by dragging the field on the title page itself. */
   yOffsetPt?: number;
   xOffsetPt?: number;
+  /** v0.10.91 — bold (unset: the title bold, the rest regular). */
+  bold?: boolean;
+  /** v0.10.91 — the user typed this size: a cover design's zone keeps it
+   *  (the line breaks, it is not shrunk to the zone). */
+  sizeSetByUser?: boolean;
 }
 
 /** A user-imported border image, applied as the title-page frame instead

@@ -984,7 +984,7 @@ export const BookSettingsBrowser: React.FC<{
     const tp = designSettings.titlePage;
     return (
       <>
-        <Panel title={he ? 'עמוד שער' : 'Title page'} hint={he ? 'בחרו עיצוב — הוא ממלא את כל העמוד הראשון של הספר, והשם, המחבר והפרטים נכנסים למקומות שבעיצוב. לחצו על טקסט בדף כדי לערוך אותו.' : 'Pick a design — it fills the whole first page, and the title, author and details go into the design\'s own places. Click any text on the page to edit it.'} testId="book-design-panel-title">
+        <Panel title={he ? 'עמוד שער' : 'Title page'} hint={he ? 'בחרו עיצוב — הוא ממלא את כל העמוד הראשון של הספר, והשם, המחבר והפרטים נכנסים למקומות שבעיצוב. גררו טקסט בדף כדי להזיז אותו, ולחיצה כפולה עורכת אותו.' : 'Pick a design — it fills the whole first page, and the title, author and details go into the design\'s own places. Drag any text on the page to move it; double-click it to edit.'} testId="book-design-panel-title">
           {/* v0.10.88 — the cover designs replace the old title-page templates */}
           <CoverDesignGallery titlePage={tp} he={he} onApply={(nextTp, summary) => onApply({ ...designSettings, titlePage: nextTp }, summary)} />
           <div className="mt-3 flex flex-wrap items-center gap-2">

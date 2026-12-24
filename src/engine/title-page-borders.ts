@@ -888,7 +888,7 @@ export function layoutTitlePageFields(
       text: trimmed,
       fontFamily: (field.fontFamily ?? '').trim(),
       fontSizePt: Math.max(6, Math.min(72, field.fontSizePt || 12)),
-      isBold: fieldId === 'title',
+      isBold: field.bold ?? fieldId === 'title',
       alignment: field.alignment || 'center',
       spaceAbovePt: Math.max(0, field.spaceAbovePt || 0),
       spaceBelowPt: Math.max(0, field.spaceBelowPt || 0),
@@ -933,7 +933,7 @@ export function layoutTitlePageFields(
       text: pubText,
       fontFamily: (settings.publisher.fontFamily ?? '').trim(),
       fontSizePt: Math.max(6, Math.min(72, settings.publisher.fontSizePt || 12)),
-      isBold: false,
+      isBold: settings.publisher.bold ?? false,
       alignment: settings.publisher.alignment || 'center',
       spaceAbovePt: 0,
       spaceBelowPt: 0,
@@ -1036,22 +1036,27 @@ function layoutCoverDesignFields(
     const reserved = g.anchor === 'center' ? footBlock.get(g.zone) ?? 0 : 0;
     const innerH = Math.max(10, g.zone.h - 2 * padY - reserved);
     const sized = g.items.map(it => {
-      const bold = it.fieldId === 'title';
+      const bold = it.field.bold ?? it.fieldId === 'title';
       const want = Math.max(6, Math.min(72, it.field.fontSizePt || 12));
+      // v0.10.91 (the user: "changing the text size doesn't change it") —
+      // a size the user typed is kept: the line breaks into up to three
+      // lines and may run past the zone, but it is never shrunk to fit
+      const fixed = !!it.field.sizeSetByUser;
       // A line too long for the zone breaks into two or three balanced
       // lines before it shrinks much; then it shrinks to the zone width.
       let lines = [it.text];
       const fit = (ls: string[]) => Math.min(want, ...ls.map(l => want * (innerW / Math.max(1, estimateLineWidthPt(l, want, bold)))));
-      if (fit(lines) < want * 0.75) {
+      if (fit(lines) < want * (fixed ? 1 : 0.75)) {
         for (const k of [2, 3]) {
           const split = splitBalanced(it.text, k);
           if (split.length < k) break;
           lines = split;
-          if (fit(lines) >= want * 0.75) break;
+          if (fit(lines) >= want * (fixed ? 1 : 0.75)) break;
         }
       }
-      const size = Math.max(6, fit(lines));
-      return { it, bold, size, lines };
+      const size = fixed ? want : Math.max(6, fit(lines));
+      const wide = fixed && fit(lines) < want;
+      return { it, bold, size, lines, fixed, wide };
     });
     const lh = (s: { it: Item; size: number; lines: string[] }) =>
       s.size * Math.max(1, Math.min(2, s.it.field.lineHeight ?? 1.2)) * s.lines.length;
@@ -1068,7 +1073,7 @@ function layoutCoverDesignFields(
       } else {
         gapScale = 0.2;
         const k = Math.max(0.35, (innerH - gaps * gapScale) / lines);
-        for (const s of sized) s.size = Math.max(6, s.size * k);
+        for (const s of sized) if (!s.fixed) s.size = Math.max(6, s.size * k);
       }
       total = sized.reduce((sum, s, i) => sum + lh(s) + gap(s, i) * gapScale, 0);
     }
@@ -1101,8 +1106,9 @@ function layoutCoverDesignFields(
         yOffsetPt: Math.max(-200, Math.min(200, f.yOffsetPt ?? 0)),
         yBaselinePt: baseline + Math.max(-200, Math.min(200, f.yOffsetPt ?? 0)),
         colorHex: g.zone.dark ? '#F6F2E8' : FIELD_COLORS[s.it.fieldId],
-        leftPt: g.zone.x + padX,
-        rightPt: g.zone.x + g.zone.w - padX,
+        // a typed size wider than the zone gets the page's width
+        leftPt: s.wide ? Math.min(g.zone.x + padX, pageWidthPt * 0.08) : g.zone.x + padX,
+        rightPt: s.wide ? Math.max(g.zone.x + g.zone.w - padX, pageWidthPt * 0.92) : g.zone.x + g.zone.w - padX,
       });
       y += lineH;
       if (i < sized.length - 1) y += Math.max(0, f.spaceBelowPt || 0) * gapScale;
