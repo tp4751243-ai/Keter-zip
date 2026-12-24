@@ -230,10 +230,10 @@
       card.className = 'review-card';
       card.innerHTML = `
         <div class="review-head">
-          <div><div class="review-author"></div><div class="review-role"></div></div>
+          <div><div class="review-author" dir="auto"></div><div class="review-role" dir="auto"></div></div>
           <div class="review-stars"></div>
         </div>
-        <p class="review-body"></p>`;
+        <p class="review-body" dir="auto"></p>`;
       card.querySelector('.review-author').textContent = v.name + (v.featured ? ' ★' : '');
       card.querySelector('.review-role').textContent = v.role || '';
       card.querySelector('.review-stars').textContent = '★'.repeat(v.rating) + '☆'.repeat(5 - v.rating);
@@ -247,6 +247,7 @@
         reply.appendChild(head);
         if (v.admin_reply) {
           const p = document.createElement('div');
+          p.dir = 'auto';
           p.textContent = v.admin_reply;
           reply.appendChild(p);
         }
