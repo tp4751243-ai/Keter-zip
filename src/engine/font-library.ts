@@ -739,13 +739,15 @@ export async function ensureFontsLoaded(families: Iterable<string>): Promise<{ m
     const family = (raw ?? '').trim();
     if (!family || seen.has(family.toLowerCase())) continue;
     seen.add(family.toLowerCase());
+    // v0.10.91 — whatever list a font is on, if no file of it is bundled or
+    // loaded yet, it is read from this computer's font folder. ("Times New
+    // Roman" was listed as built in, so it was never read, and the export
+    // stopped for want of its file.)
+    if (PdfNativeTextEngine.canEmbedFamily(family)) continue;
+    if (await loadSystemFontForPdf(family)) continue;
     const entry = findFontLibraryEntry(family);
-    if (!entry) {
-      if (!isFontAvailable(family)) missing.push(family);
-      continue;
-    }
-    if (entry.source !== 'system') continue;
-    if (!(await loadSystemFontForPdf(family))) notEmbedded.push(family);
+    if (!entry || !isFontAvailable(family)) missing.push(family);
+    else notEmbedded.push(family);
   }
   return { missing, notEmbedded };
 }

@@ -254,11 +254,36 @@ export class PdfNativeTextEngine {
     const bundled = KETER_EMBEDDED_FONTS.find(spec => spec.fontFamily.toLowerCase() === lower);
     if (bundled) return bundled.fontFamily;
 
-    // Do not silently substitute a different typeface. Silent substitution makes page
-    // measurements, line breaks, and the exported PDF disagree with the user's design.
-    throw new Error(
-      `The font "${requested}" has no embeddable font file. Upload its .ttf or .otf file in Font Manager before exporting a portable PDF.`
-    );
+    // v0.10.91 (the user: "I don't want to need all the TTF files") — a font
+    // this computer has is read from its font folder before export
+    // (font-library ensureFontsLoaded). One that is nowhere to be found no
+    // longer stops the export: its text prints in the closest bundled Hebrew
+    // face, and the substitution is recorded so the export can say so.
+    const fallback = this.fallbackFamilyFor(requested);
+    this.substitutedFonts.set(requested, fallback);
+    return fallback;
+  }
+
+  /** v0.10.91 — fonts the last export printed in a bundled face instead
+   *  (requested → used). Cleared with `resetSubstitutedFonts()`. */
+  public static substitutedFonts: Map<string, string> = new Map();
+  public static resetSubstitutedFonts(): void {
+    this.substitutedFonts.clear();
+  }
+
+  /** Can this family be embedded as it is (bundled, or its file loaded)? */
+  public static canEmbedFamily(family?: string): boolean {
+    const lower = (family || '').trim().toLowerCase();
+    if (!lower) return true;
+    return this.customFontBinaries.has(lower) || KETER_EMBEDDED_FONTS.some(spec => spec.fontFamily.toLowerCase() === lower);
+  }
+
+  /** The bundled face closest in kind to a missing font. */
+  public static fallbackFamilyFor(requested: string): string {
+    const l = requested.toLowerCase();
+    if (/rashi|רש"י|רש״י|mashait|משייט|ktav|cursive|script/.test(l)) return 'Noto Rashi Hebrew';
+    if (/david|דוד|narkis|נרקיס|miriam|מרים|arial|tahoma|segoe|calibri|sans|heebo|assistant|rubik|alef|גוטמן יד/.test(l)) return 'David Libre';
+    return 'Frank Ruhl Libre';
   }
 
   /**

@@ -160,6 +160,7 @@ import { buildAiIndex, buildAiIndexPages, buildLocalIndex, getAiIndexes, pageLab
 import { askAi, hasActiveAiKey } from './engine/ai-providers';
 import { seferTypeForLayout, seferTypeForRecipe, type SeferType } from './engine/sefer-type';
 import { PdfExporter } from './engine/pdf-exporter';
+import { PdfNativeTextEngine } from './engine/pdf-native-text-engine';
 import { IdmlExporter } from './engine/idml-exporter';
 import { QaEngine } from './engine/qa-engine';
 import {
@@ -3204,6 +3205,7 @@ export default function App() {
         // Dev server unreachable: fall through.
       }
 
+      PdfNativeTextEngine.resetSubstitutedFonts();
       const blob = await PdfExporter.generateMultiPagePdf(
         displayBookDoc,
         (current, total) => setExportProgress({ current, total }),
@@ -3213,9 +3215,13 @@ export default function App() {
         }
       );
       downloadBlob(blob, filename);
+      // v0.10.91 — a font found nowhere printed in a bundled face: say which
+      const subs = [...PdfNativeTextEngine.substitutedFonts].map(([a, b]) => `${a} → ${b}`);
       showToast(
-        t("קובץ PDF הופק באמצעות המייצא המובנה (שרת Chromium לא זמין באפליקציה המותקנת)"),
-        'success'
+        subs.length
+          ? tf('ה־PDF הופק. גופנים שאינם במחשב הודפסו בגופן דומה: {fonts}', { fonts: subs.join(', ') })
+          : t("קובץ PDF הופק באמצעות המייצא המובנה (שרת Chromium לא זמין באפליקציה המותקנת)"),
+        subs.length ? 'warning' : 'success'
       );
       setHasExported(true);
       return true;

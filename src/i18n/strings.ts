@@ -2586,6 +2586,8 @@ export const EN_STRINGS: Record<string, string> = {
   "בעמוד זה": "On this page",
   "גררו כדי להזיז את תיבת הטקסט": "Drag to move the text box",
   "גררו כדי להזיז": "Drag to move",
+  "ה־PDF הופק. גופנים שאינם במחשב הודפסו בגופן דומה: {fonts}": "The PDF was made. Fonts not on this computer were printed in a similar font: {fonts}",
+  "גופנים שאינם במחשב הודפסו בגופן דומה: {fonts}": "Fonts not on this computer were printed in a similar font: {fonts}",
   "גררו כדי להזיז · לחיצה כפולה לעריכה": "Drag to move · double-click to edit",
   "גררו למעלה או למטה כדי להזיז את הכותרת העליונה": "Drag up or down to move the running head",
   "הוספה לספר": "Add to the book",

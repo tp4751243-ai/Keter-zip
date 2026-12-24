@@ -84,6 +84,7 @@ import { TypesetterEngine } from '../../src/engine/typesetter-core';
 import { layoutTitlePageFields } from '../../src/engine/title-page-borders';
 import { DEFAULT_TITLE_PAGE_SETTINGS } from '../../src/types/design-settings';
 import { matchLabel, parseIndexReply } from '../../src/engine/ai-index';
+import { PdfNativeTextEngine } from '../../src/engine/pdf-native-text-engine';
 
 void classifyForImport;
 const log = console.log;
@@ -403,6 +404,21 @@ const withChalon = (strict: boolean) => {
   check('index page labels the AI writes differently are matched', got === 'ט,ט,ט,יב,-', got);
   const entries = parseIndexReply('{"entries":[{"term":"זכירת שבת","pages":["עמוד א","12"]}]}', labels);
   check('an AI index entry is kept when its pages are written as "עמוד א" / 12', entries.length === 1 && entries[0].pages.join(',') === 'א,יב', JSON.stringify(entries));
+}
+
+// ── v0.10.92 — the user's print PDF stopped: 'The font "Times New Roman"
+// has no embeddable font file'. A font with no file is read from the
+// computer's font folder before export; one found nowhere prints in the
+// closest bundled face and is reported, never stopping the export.
+{
+  PdfNativeTextEngine.resetSubstitutedFonts();
+  let got = '';
+  try { got = PdfNativeTextEngine.resolveEmbeddedFontFamily('Times New Roman'); } catch (e) { got = 'THREW ' + String((e as Error).message).slice(0, 60); }
+  const rashi = PdfNativeTextEngine.resolveEmbeddedFontFamily('Some Rashi Script');
+  check('a font with no file does not stop the PDF export', got === 'Frank Ruhl Libre' && rashi === 'Noto Rashi Hebrew', `${got} / ${rashi}`);
+  check('the fonts printed in another face are reported', PdfNativeTextEngine.substitutedFonts.get('Times New Roman') === 'Frank Ruhl Libre');
+  check('a bundled font is embedded as itself', PdfNativeTextEngine.canEmbedFamily('David Libre') && !PdfNativeTextEngine.canEmbedFamily('Times New Roman'));
+  PdfNativeTextEngine.resetSubstitutedFonts();
 }
 
 // ── item 1: the text frame edited in place (one editor for the frame's

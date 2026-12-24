@@ -26,6 +26,7 @@ import { ensureFontsLoaded, fontsUsedBy, isFontEmbeddableInPdf } from '../engine
 import { Hint } from './Hint';
 import { PrintChecksPanel } from './PrintChecksPanel';
 import { PdfExporter, PrintPdfOptions } from '../engine/pdf-exporter';
+import { PdfNativeTextEngine } from '../engine/pdf-native-text-engine';
 import { buildTocFromBook, titlePageSettingsToCoverData, type TocEntry } from '../engine/toc-engine';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
 import { exportWord } from '../engine/word-exporter';
@@ -227,12 +228,19 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
       // v0.10.42 — installed fonts are read and embedded automatically
       await ensureFontsLoaded(fontsUsedBy(designSettings, bookDoc.pages)).catch(() => undefined);
       const options = buildPrintOptions();
+      PdfNativeTextEngine.resetSubstitutedFonts();
       const blob = await PdfExporter.generateMultiPagePdf(bookDoc, (current, total) => {
         setPrintProgress({ current, total });
       }, options);
       const suffix = options.spreads ? '_spreads' : options.purpose === 'proof' ? '_proof' : '_print';
       downloadBlob(blob, `${getCleanBaseName()}${suffix}.pdf`);
-      setExtraExportNotice(t('הפקת PDF לדפוס הושלמה בהצלחה!'));
+      // v0.10.91 — a font found nowhere printed in a bundled face: say which
+      const subs = [...PdfNativeTextEngine.substitutedFonts].map(([a, b]) => `${a} → ${b}`);
+      setExtraExportNotice(
+        subs.length
+          ? t('הפקת PDF לדפוס הושלמה בהצלחה!') + ' ' + tf('גופנים שאינם במחשב הודפסו בגופן דומה: {fonts}', { fonts: subs.join(', ') })
+          : t('הפקת PDF לדפוס הושלמה בהצלחה!')
+      );
     } catch (err: any) {
       setExtraExportNotice(t('שגיאה בהפקת PDF לדפוס: ') + (err?.message || err));
     } finally {
