@@ -85,6 +85,8 @@ import { layoutTitlePageFields } from '../../src/engine/title-page-borders';
 import { DEFAULT_TITLE_PAGE_SETTINGS } from '../../src/types/design-settings';
 import { matchLabel, parseIndexReply } from '../../src/engine/ai-index';
 import { PdfNativeTextEngine } from '../../src/engine/pdf-native-text-engine';
+import { bookTocEntries, buildBookTocPages } from '../../src/engine/book-toc-pages';
+import { DesignSettingsEngine } from '../../src/engine/design-settings-engine';
 
 void classifyForImport;
 const log = console.log;
@@ -419,6 +421,34 @@ const withChalon = (strict: boolean) => {
   check('the fonts printed in another face are reported', PdfNativeTextEngine.substitutedFonts.get('Times New Roman') === 'Frank Ruhl Libre');
   check('a bundled font is embedded as itself', PdfNativeTextEngine.canEmbedFamily('David Libre') && !PdfNativeTextEngine.canEmbedFamily('Times New Roman'));
   PdfNativeTextEngine.resetSubstitutedFonts();
+}
+
+// ── v0.10.93 — the user's PDF: Hebrew in a Latin display font printed as
+// boxes; the table of contents of a book whose section titles are plain
+// centred paragraphs was empty, and its dotted lines overlapped the titles
+{
+  const fake = new Uint8Array(64);
+  check('a font with no cmap is not called Latin-only', PdfNativeTextEngine.fontHasCodePoint(fake, 0x5d0) !== false);
+  const units: ContentUnit[] = [];
+  let q = 0;
+  const FILL = 'ונראה לפרש על פי מה שכתוב בספרי קודש כי כל העולמות מקבלים שפע מהבורא יתברך והבן היטב';
+  units.push({ id: 'open', role: 'main_source', rawText: 'ספר הזיכרונות', styleName: 'n', order: q++, hierarchyLevel: 3 } as ContentUnit);
+  for (const name of ['זכירת שבת', 'זכירת המן', 'זכירת עמלק']) {
+    units.push({ id: `t${q}`, role: 'main_source', rawText: name, styleName: 'n', order: q++, hierarchyLevel: 3 } as ContentUnit);
+    for (let k = 0; k < 6; k++) units.push({ id: `p${q}`, role: 'main_source', rawText: `${FILL} ${FILL} ${FILL}`, styleName: 'n', order: q++, hierarchyLevel: 3 } as ContentUnit);
+  }
+  let ds = base();
+  for (const u of units) if (u.rawText.length < 20) ds = DesignSettingsEngine.setLocalUnitOverride(ds, u.id, { paragraph: { alignment: 'center', lastLineAlignment: 'center' } as never }, 'ai');
+  quiet();
+  const doc = PaginationEngine.paginateDocument({ title: 't', layoutType: 'two_column', units, geometry: base().pageLayout.geometry, designSettings: ds });
+  const tocDs = { ...ds, bookToc: { enabled: true, position: 'start' as const, columns: 1 as const, maxLevel: 2 } };
+  const entries = bookTocEntries(doc.pages, tocDs, 't', units);
+  const tocPages = buildBookTocPages(entries, { title: 't', designSettings: tocDs, layoutType: 'two_column', blankPage: () => ({ ...doc.pages[0], sourceLines: [], footnoteLines: [], column2Lines: [] }), firstSideIndex: 0 });
+  console.log = log;
+  check('centred one-line section titles are the contents (the opening line is not)', entries.map(e => e.title).join('|') === 'זכירת שבת|זכירת המן|זכירת עמלק', entries.map(e => e.title).join('|'));
+  let blocked = '';
+  try { EngineHardRulesEngine.assertExportAllowed({ bookDoc: { ...doc, pages: [...tocPages, ...doc.pages] }, links: doc.links }); } catch (e) { blocked = String((e as Error).message).slice(0, 160); }
+  check('a contents page with dotted lines passes the print-PDF check', tocPages.length === 1 && blocked === '', blocked);
 }
 
 // ── item 1: the text frame edited in place (one editor for the frame's

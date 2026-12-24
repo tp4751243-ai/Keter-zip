@@ -716,11 +716,26 @@ export const ExportWorkspaceView: React.FC<ExportWorkspaceViewProps> = ({
                   <input
                     type="checkbox"
                     checked={printIncludeToc || hasBookToc}
-                    disabled={hasBookToc}
-                    onChange={e => setPrintIncludeToc(e.target.checked)}
+                    data-testid="print-include-toc"
+                    onChange={e => {
+                      // v0.10.93 (the user: "the table of contents doesn't
+                      // show up at all when editing") — this turns on the
+                      // book's own contents pages: they show in the editor,
+                      // after the title page, and export from there
+                      if (designSettings && onUpdateDesignSettings) {
+                        const cur = (designSettings as { bookToc?: Record<string, unknown> }).bookToc ?? {};
+                        onUpdateDesignSettings(
+                          { ...designSettings, bookToc: { position: 'start', columns: 1, maxLevel: 2, ...cur, enabled: e.target.checked } } as ProfessionalDesignSettings,
+                          e.target.checked ? 'תוכן עניינים נוסף לספר' : 'תוכן העניינים הוסר'
+                        );
+                        setPrintIncludeToc(false);
+                      } else {
+                        setPrintIncludeToc(e.target.checked);
+                      }
+                    }}
                     className="w-4 h-4 accent-[var(--ui-accent)]"
                   />
-                  <span>{hasBookToc ? t("תוכן העניינים כבר בספר") : t("הוסף תוכן עניינים")}</span>
+                  <span>{t("הוסף תוכן עניינים")}</span>
                 </label>
               </div>
             </div>

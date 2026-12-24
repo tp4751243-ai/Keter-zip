@@ -18,6 +18,7 @@ import {
   DynamicKneeContour,
   PageGeometry,
   PageTypesetResult,
+  TypesetLine,
 } from '../types/typesetter';
 import type {
   TitlePageBorderStyleId,
@@ -369,6 +370,33 @@ export function buildToc(units: ContentUnit[], options: BuildTocOptions = {}): T
  * are inserted before body pages, while Talmud/body folio labels remain
  * anchored when `excludeFrontMatter` is enabled.
  */
+/**
+ * v0.10.93 — a section title Word left as a plain paragraph ("זכירת המן"
+ * in the user's Kedushat Levi): one centred line of at most 8 words that
+ * is its whole paragraph, with no closing punctuation. Used by the TOC and
+ * the subjects index when a book has no heading paragraphs at all.
+ */
+export function isTitleLikeLine(line: TypesetLine, linesOfUnit: number): boolean {
+  if (linesOfUnit !== 1) return false;
+  const al = String((line as { paragraphAlignment?: string }).paragraphAlignment ?? (line as { alignment?: string }).alignment ?? '');
+  if (!/center/.test(al)) return false;
+  const ws = (line.words ?? []).filter(w => !w.isSpace && w.text.trim());
+  const text = ws.map(w => w.text).join(' ');
+  // an edition or imprint line ("ע״פ דפוס ראשון…", "הוצאת…", a year) is not a section
+  return ws.length > 0 && ws.length <= 8 && !/[.:;,]\s*$|וכו/.test(text) && !/דפוס|הוצא|נדפס|מהדור|[0-9]/.test(text);
+}
+
+/** Lines per paragraph over the given pages (for `isTitleLikeLine`). */
+export function linesPerUnit(pages: PageTypesetResult[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const p of pages) {
+    for (const l of [...(p.sourceLines ?? []), ...(p.column2Lines ?? [])]) {
+      if (l.unitId) m.set(l.unitId, (m.get(l.unitId) ?? 0) + 1);
+    }
+  }
+  return m;
+}
+
 export function buildTocFromBook(
   bookDoc: BookTypesetDocument,
   pages: PageTypesetResult[] = bookDoc.pages,
@@ -388,7 +416,30 @@ export function buildTocFromBook(
   };
   const excludeFrontMatter =
     bookDoc.designSettings?.pageElements?.folioNumbering?.excludeFrontMatter !== false;
+  // v0.10.93 — a book with no heading paragraphs (all its section titles
+  // came from Word as centred plain paragraphs) lists those titles
+  const bodyLinesOf = (p: PageTypesetResult) => [...(p.sourceLines ?? []), ...(p.column2Lines ?? [])];
+  const hasHeadings = pages.some(
+    p => !p.isTitlePage && bodyLinesOf(p).some(l => l.role !== 'main_title' && levelOf(l.role) !== undefined)
+  );
+  const unitLines = hasHeadings ? null : linesPerUnit(pages.filter(p => !p.isTitlePage && !p.isFrontMatter));
 
+  // the book's opening lines (its name, the edition) come before the first
+  // body paragraph: they are not sections — only the last of them, the
+  // title right above the first paragraph, is
+  const openingLines = new Set<string>();
+  if (unitLines) {
+    const before: string[] = [];
+    scan: for (const page of pages) {
+      if (page.isTitlePage || page.isFrontMatter) continue;
+      for (const l of bodyLinesOf(page)) {
+        const n = unitLines.get(l.unitId ?? '') ?? 0;
+        if (n > 1) break scan;
+        if (l.unitId && isTitleLikeLine(l, n)) before.push(l.unitId);
+      }
+    }
+    before.slice(0, -1).forEach(id => openingLines.add(id));
+  }
   for (const page of pages) {
     if (page.isTitlePage) continue;
     const lines = [
@@ -406,9 +457,10 @@ export function buildTocFromBook(
         : String(shiftedPageNumber);
     for (const line of lines) {
       const role = line.role;
-      const level = levelOf(role);
+      const titleLike = !!unitLines && !page.isFrontMatter && !openingLines.has(line.unitId ?? '') && isTitleLikeLine(line, unitLines.get(line.unitId ?? '') ?? 0);
+      const level = titleLike ? 2 : levelOf(role);
       const customLevel = role ? typeof tocOpts?.roleLevels?.[role] === 'number' : false;
-      if (level === undefined || (!customLevel && level > maxLevel)) continue;
+      if (level === undefined || (!customLevel && !titleLike && level > maxLevel)) continue;
       if (role === 'main_title' && !opts.includeBookTitle && !customLevel) continue;
       const unitId = line.unitId ?? '';
       if (!unitId || seen.has(unitId)) continue;

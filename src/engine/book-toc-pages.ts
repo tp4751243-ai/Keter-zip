@@ -197,7 +197,10 @@ export function buildBookTocPages(entries: TocEntry[], input: BookTocInput): Pag
     const xRight = colRight - indent;
     const out = pages[pages.length - 1];
     lines.forEach((l, k) => {
-      set(l, y, xRight - avail, xRight, 'right', isBold);
+      // v0.10.93 — the line that carries the dots ends at its own words:
+      // its box ran over the dots, and the export check refused the page
+      const last = k === lines.length - 1 && !!numLine;
+      set(l, y, last ? Math.max(xRight - avail, xRight - l.width - 0.5) : xRight - avail, xRight, 'right', isBold);
       out.push(l);
       if (k === lines.length - 1 && numLine) {
         const lineY = y;

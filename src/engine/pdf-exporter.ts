@@ -3400,7 +3400,7 @@ export class PdfExporter {
     const plan = this.buildPageRenderPlan(page);
     for (const line of plan.lines) {
       for (const word of line.words) {
-        const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(word.fontFamily);
+        const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(word.fontFamily, word.text);
         PdfNativeTextEngine.setFontSafe(doc, family, word.isBold ? 'bold' : 'normal');
         doc.setFontSize(word.fontSizePt);
         // Use jsPDF's Unicode text path for the hidden layer rather than custom glyph IDs.
@@ -3425,7 +3425,7 @@ export class PdfExporter {
       const mLeft = textBlockLeft(page.geometry);
       const mRight = textBlockRight(page.geometry);
       for (const row of plan.titlePage.rows) {
-        const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(row.fontFamily || 'Frank Ruhl Libre');
+        const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(row.fontFamily || 'Frank Ruhl Libre', row.text);
         PdfNativeTextEngine.setFontSafe(doc, family, row.isBold ? 'bold' : 'normal');
         doc.setFontSize(row.fontSizePt);
         const rowL = row.leftPt ?? mLeft;
@@ -3440,7 +3440,7 @@ export class PdfExporter {
       // v0.9.9 — template metadata rows are searchable too.
       for (const mRow of plan.titlePage.metadataRows ?? []) {
         if (!mRow.text.trim()) continue;
-        const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(mRow.fontFamily || 'Frank Ruhl Libre');
+        const family = PdfNativeTextEngine.resolveEmbeddedFontFamily(mRow.fontFamily || 'Frank Ruhl Libre', mRow.text);
         PdfNativeTextEngine.setFontSafe(doc, family, mRow.isBold ? 'bold' : 'normal');
         doc.setFontSize(mRow.smallCaps ? mRow.fontSizePt * 0.85 : mRow.fontSizePt);
         const x =

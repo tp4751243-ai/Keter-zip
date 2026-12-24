@@ -146,7 +146,60 @@ export class PdfNativeTextEngine {
    * into every exported PDF. A family name alone is not enough to make a portable PDF:
    * the actual font program must be available to jsPDF.
    */
-  private static customFontBinaries: Map<string, { fileName: string; base64: string; family: string }> = new Map();
+  private static customFontBinaries: Map<string, { fileName: string; base64: string; family: string; hasHebrew?: boolean }> = new Map();
+
+  /**
+   * v0.10.93 — does a TrueType/OpenType file map this code point to a
+   * glyph (its cmap, formats 4 and 12)? Used to see that a font has Hebrew
+   * letters: a Latin face (the user's "Bernard MT Condensed", "Century")
+   * printed every Hebrew letter as an empty box.
+   */
+  public static fontHasCodePoint(bytes: Uint8Array, cp: number): boolean | undefined {
+    try {
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const numTables = dv.getUint16(4);
+      let cmap = -1;
+      for (let i = 0; i < numTables; i++) {
+        const o = 12 + i * 16;
+        if (String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]) === 'cmap') { cmap = dv.getUint32(o + 8); break; }
+      }
+      if (cmap < 0) return undefined;
+      const n = dv.getUint16(cmap + 2);
+      for (let i = 0; i < n; i++) {
+        const platform = dv.getUint16(cmap + 4 + i * 8);
+        const enc = dv.getUint16(cmap + 6 + i * 8);
+        if (!(platform === 0 || (platform === 3 && (enc === 1 || enc === 10)))) continue;
+        const st = cmap + dv.getUint32(cmap + 8 + i * 8);
+        const format = dv.getUint16(st);
+        if (format === 4) {
+          const segX2 = dv.getUint16(st + 6);
+          const ends = st + 14, starts = ends + segX2 + 2, deltas = starts + segX2, ranges = deltas + segX2;
+          for (let k = 0; k < segX2 / 2; k++) {
+            const end = dv.getUint16(ends + k * 2);
+            if (cp > end) continue;
+            const start = dv.getUint16(starts + k * 2);
+            if (cp < start) break;
+            const ro = dv.getUint16(ranges + k * 2);
+            if (ro === 0) return ((cp + dv.getInt16(deltas + k * 2)) & 0xffff) !== 0;
+            const g = dv.getUint16(ranges + k * 2 + ro + (cp - start) * 2);
+            return g !== 0;
+          }
+          return false;
+        }
+        if (format === 12) {
+          const groups = dv.getUint32(st + 12);
+          for (let k = 0; k < groups; k++) {
+            const o = st + 16 + k * 12;
+            if (cp >= dv.getUint32(o) && cp <= dv.getUint32(o + 4)) return true;
+          }
+          return false;
+        }
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
 
   public static registerCustomFont(fontFamily: string, fontData: ArrayBuffer): void {
     const family = fontFamily.trim();
@@ -171,7 +224,8 @@ export class PdfNativeTextEngine {
       ? btoa(binary)
       : (() => { throw new Error('This font upload path requires a browser with base64 support.'); })();
     const fileName = 'CustomFont_' + Array.from(family).map(ch => /[a-z0-9]/i.test(ch) ? ch : '_').join('') + '.ttf';
-    this.customFontBinaries.set(family.toLowerCase(), { fileName, base64, family });
+    const hasHebrew = this.fontHasCodePoint(bytes, 0x05d0);
+    this.customFontBinaries.set(family.toLowerCase(), { fileName, base64, family, hasHebrew: hasHebrew !== false });
   }
 
   /**
@@ -245,12 +299,23 @@ export class PdfNativeTextEngine {
    * Maps any requested font family name from `ProfessionalDesignSettings` to one of the
    * embedded TrueType font families (`Frank Ruhl Libre`, `Noto Rashi Hebrew`, `David Libre`).
    */
-  public static resolveEmbeddedFontFamily(requestedFamily?: string): string {
+  public static resolveEmbeddedFontFamily(requestedFamily?: string, text?: string): string {
     const requested = (requestedFamily || '').trim();
     if (!requested) return 'Frank Ruhl Libre';
 
     const lower = requested.toLowerCase();
-    if (this.customFontBinaries.has(lower)) return requested;
+    const custom = this.customFontBinaries.get(lower);
+    if (custom) {
+      // v0.10.93 — Hebrew text in a face with no Hebrew letters (a Latin
+      // display font chosen for the title) prints in a Hebrew face, not
+      // as boxes; Latin text keeps the chosen face
+      if (custom.hasHebrew === false && text && /[\u05D0-\u05EA]/.test(text)) {
+        const fallback = this.fallbackFamilyFor(requested);
+        this.substitutedFonts.set(`${requested} (no Hebrew letters)`, fallback);
+        return fallback;
+      }
+      return requested;
+    }
     const bundled = KETER_EMBEDDED_FONTS.find(spec => spec.fontFamily.toLowerCase() === lower);
     if (bundled) return bundled.fontFamily;
 
@@ -477,7 +542,7 @@ export class PdfNativeTextEngine {
    */
   public static measureWordPt(doc: jsPDF, text: string, family: string, fontSizePt: number, isBold: boolean): number | null {
     try {
-      const fam = this.resolveEmbeddedFontFamily(family);
+      const fam = this.resolveEmbeddedFontFamily(family, text);
       const prev = (doc as any).internal.getFont();
       this.setFontSafe(doc, fam, isBold ? 'bold' : 'normal');
       const meta = (doc as any).internal.getFont()?.metadata;
@@ -520,7 +585,7 @@ export class PdfNativeTextEngine {
     const cleaned = options.text.replace(/[\u200E\u200F]/g, '');
     if (!cleaned.trim()) return;
 
-    const resolvedFamily = this.resolveEmbeddedFontFamily(options.fontFamily);
+    const resolvedFamily = this.resolveEmbeddedFontFamily(options.fontFamily, options.text);
     // v0.10.85 — a family with no bold face (an imported font, a bundled
     // font shipped regular-only): jsPDF would fall back to its built-in
     // Latin font and the Hebrew came out as "ÕÒÕÑèÐ". Use the regular face

@@ -12,6 +12,7 @@
 import type { BookLayoutType, PageTypesetResult } from '../types/typesetter';
 import type { ProfessionalDesignSettings } from '../types/design-settings';
 import { buildCustomFrontPages } from './front-pages';
+import { isTitleLikeLine, linesPerUnit } from './toc-engine';
 import type { PaginationInput } from './pagination-engine';
 
 export type AiIndexKind = 'sources' | 'subjects' | 'names';
@@ -307,6 +308,8 @@ export function buildLocalIndex(kind: AiIndexKind, pages: PageTypesetResult[]): 
     if (!list) { list = []; found.set(t, list); }
     if (!list.includes(label)) list.push(label);
   };
+  // a section title Word left as a plain centred paragraph (shared with the TOC)
+  const bookUnitLines = linesPerUnit(pages);
   for (const p of pages) {
     const f = p as PageTypesetResult & { isFrontMatter?: boolean; isTitlePage?: boolean; aiIndexKind?: string };
     if (f.isFrontMatter || f.isTitlePage || f.aiIndexKind) continue;
@@ -316,16 +319,8 @@ export function buildLocalIndex(kind: AiIndexKind, pages: PageTypesetResult[]): 
       const all = [p.sourceLines, p.column2Lines, p.rashiLines, p.tosafotLines, p.tertiaryLines].flatMap(l => l ?? []);
       // a section title Word left as a plain paragraph: one centred line
       // of a few words that is its whole paragraph
-      const unitLines = new Map<string, number>();
-      for (const line of all) if (line.unitId) unitLines.set(line.unitId, (unitLines.get(line.unitId) ?? 0) + 1);
-      const titleLike = (line: (typeof all)[number]) => {
-        const al = String((line as { paragraphAlignment?: string }).paragraphAlignment ?? (line as { alignment?: string }).alignment ?? '');
-        const words = line.words.filter(w => !w.isSpace && w.text.trim()).length;
-        const text = line.words.filter(w => !w.isSpace).map(w => w.text).join(' ');
-        return /center/.test(al) && words > 0 && words <= 8 && unitLines.get(line.unitId ?? '') === 1 && !/[.:;,]\s*$|וכו/.test(text);
-      };
       for (const line of all) {
-        if (!HEADING_ROLES.has(String((line as { role?: string }).role)) && !titleLike(line)) continue;
+        if (!HEADING_ROLES.has(String((line as { role?: string }).role)) && !isTitleLikeLine(line, bookUnitLines.get(line.unitId ?? '') ?? 0)) continue;
         const t = line.words.filter(w => !w.isSpace).map(w => w.text).join(' ').trim();
         if (t && t.length <= 60) add(t, label);
       }
