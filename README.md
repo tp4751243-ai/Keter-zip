@@ -4,7 +4,7 @@
 
 # צורת הדף · Tzurat HaDaf
 
-**Typesetting for sifrei kodesh: Word files in, a print-ready book out.**
+**The typesetting studio for sifrei kodesh. If you can use Word, you can typeset a sefer.**
 
 Gemara with Rashi and Tosafot, Shulchan Aruch with its commentaries, Mikraot Gedolot,
 one- and two-column sefarim, Yiddish books. Each kind is laid out the way it is printed.
