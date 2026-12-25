@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../../server/app.ts';
-import { LocalStore } from '../../server/store.ts';
+import { LocalStore, SupabaseStore, createStore } from '../../server/store.ts';
 import { stripeVerifySignature } from '../../server/billing.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-web-'));
@@ -184,6 +184,41 @@ async function main() {
   let limited = false;
   for (let i = 0; i < 25; i++) if ((await spam.post('/api/auth/login', { email: 'x@y.z', password: 'nopenope' })).status === 429) limited = true;
   ok(limited, 'too many log-in attempts are slowed down');
+
+  console.log('Supabase keys (new sb_ keys and older JWT keys)');
+  const realFetch = globalThis.fetch;
+  const seen: { url: string; h: Record<string, string> }[] = [];
+  globalThis.fetch = (async (url: any, init: any = {}) => {
+    seen.push({ url: String(url), h: init.headers || {} });
+    const body = String(url).includes('/auth/v1/token') ? { access_token: 'user.jwt.token', refresh_token: 'r', user: { id: 'u1', email: 'a@b.co' } } : [];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  try {
+    const sbNew = new SupabaseStore('https://x.supabase.co/', 'sb_publishable_TEST', 'sb_secret_TEST');
+    await sbNew.select('profiles', { limit: 1 });
+    await sbNew.signIn('a@b.co', 'pw').catch(() => null);
+    await sbNew.verify('user.jwt.token').catch(() => null);
+    const restCall = seen.find(c => c.url.includes('/rest/v1/'))!;
+    ok(restCall.h.apikey === 'sb_secret_TEST' && !restCall.h.Authorization, 'new secret key: sent as apikey only, never as a Bearer token');
+    const login = seen.find(c => c.url.includes('/auth/v1/token'))!;
+    ok(login.h.apikey === 'sb_publishable_TEST' && !login.h.Authorization, 'new publishable key: log in sends apikey only');
+    const ver = seen.find(c => c.url.endsWith('/auth/v1/user'));
+    ok(!!ver && ver.h.Authorization === 'Bearer user.jwt.token' && ver.h.apikey === 'sb_publishable_TEST', 'a logged-in person\'s own token still goes as Bearer');
+    seen.length = 0;
+    const sbOld = new SupabaseStore('https://x.supabase.co', 'eyJ.anon.x', 'eyJ.service.x');
+    await sbOld.select('profiles', { limit: 1 });
+    ok(seen[0].h.apikey === 'eyJ.service.x' && seen[0].h.Authorization === 'Bearer eyJ.service.x', 'older JWT keys: apikey and Bearer, as before');
+    const env = { ...process.env };
+    Object.assign(process.env, { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_A', SUPABASE_SECRET_KEY: 'sb_secret_B' });
+    ok(createStore().kind === 'supabase', 'SUPABASE_PUBLISHABLE_KEY + SUPABASE_SECRET_KEY are read');
+    Object.assign(process.env, { SUPABASE_PUBLISHABLE_KEY: 'sb_secret_B', SUPABASE_SECRET_KEY: 'sb_publishable_A' });
+    let swapped = '';
+    try { createStore(); } catch (e) { swapped = String((e as Error).message); }
+    ok(/swapped/.test(swapped), 'swapped keys give a clear error');
+    for (const k of ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 
   server.close();
   fs.rmSync(dir, { recursive: true, force: true });

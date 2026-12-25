@@ -284,7 +284,7 @@ export function adminRouter({ store, version, siteEnv, config }: Deps) {
   // ───── health and settings ─────
   r.get('/health', wrap(async (_req, res) => {
     const t0 = Date.now();
-    const db = await store.ping();
+    const db = await store.ping().catch(err => { console.error('[health] database:', err.message); return false; });
     const mem = process.memoryUsage();
     res.json({
       version, siteEnv: siteEnv(), node: process.version,

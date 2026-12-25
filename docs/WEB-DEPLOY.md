@@ -37,7 +37,8 @@ Do these in order. Each step says where to click.
 3. **Authentication → URL Configuration**:
    - **Site URL**: your live address, e.g. `https://tzurathadaf.com`
    - **Redirect URLs**: add `https://tzurathadaf.com/**` and your test address, e.g. `https://tzurat-hadaf-test.onrender.com/**`
-4. **Project Settings → API**: copy the **Project URL**, the **anon public** key and the **service_role** key. Treat the service_role key like a password. It goes only into Render, never into the code.
+4. **Project Settings → API Keys**: copy the **publishable** key (`sb_publishable_…`) and the **secret** key (`sb_secret_…`; click the eye or copy icon to reveal it). The **Project URL** is under **Project Settings → Data API** (it looks like `https://abcdefgh.supabase.co`). Treat the secret key like a password: it goes only into Render, never into the code, a chat or a screenshot.
+   - Older projects show an **anon** key and a **service_role** key instead. They work the same way: anon goes where the publishable key goes, service_role where the secret key goes.
 5. Recommended: **Authentication → Emails → SMTP Settings**. Connect your own email sender (Resend, Postmark, SendGrid…). Supabase's built-in sender sends only a few emails an hour, which is not enough for sign-up confirmations once real people arrive.
 
 > You may want two Supabase projects, one for the test site and one for the live site, so test accounts and test payments never mix with real ones. That's recommended, but one project also works.
@@ -68,7 +69,7 @@ Do these in order. Each step says where to click.
 |---|---|
 | `SITE_URL` | The site's address, no slash at the end (`https://tzurathadaf.com`) |
 | `ADMIN_EMAILS` | Your email (comma-separated for more). These accounts get `/admin`. |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | From Supabase step 4 |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | From Supabase step 4 |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | From Stripe, below |
 | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_ENV` | From PayPal, below. `PAYPAL_ENV=live` only on the live site. |
 | `GEMINI_API_KEY` | Optional: lets people use the AI assistant without their own key. It is billed to you, so it is limited to logged-in people. |

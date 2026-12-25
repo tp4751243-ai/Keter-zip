@@ -76,6 +76,19 @@ const normEmail = (e: string) => String(e || '').trim().toLowerCase();
 
 // ───────────────────────────── Supabase ─────────────────────────────
 
+/**
+ * Supabase has two kinds of API key. The older ones (anon, service_role) are
+ * JWTs and go in both `apikey` and `Authorization: Bearer`. The newer ones
+ * (sb_publishable_…, sb_secret_…) go in `apikey` only: Supabase refuses them
+ * as a Bearer token. A logged-in person's own token is always a Bearer token.
+ */
+export function keyHeaders(key: string, bearer?: string): Record<string, string> {
+  const h: Record<string, string> = { apikey: key };
+  if (bearer) h.Authorization = `Bearer ${bearer}`;
+  else if (!key.startsWith('sb_')) h.Authorization = `Bearer ${key}`;
+  return h;
+}
+
 export class SupabaseStore implements Store {
   kind = 'supabase' as const;
   constructor(private url: string, private anonKey: string, private serviceKey: string) {
@@ -87,8 +100,7 @@ export class SupabaseStore implements Store {
     const res = await fetch(this.url + '/auth/v1' + pathname, {
       ...init,
       headers: {
-        apikey: key,
-        Authorization: `Bearer ${init.bearer ?? key}`,
+        ...keyHeaders(key, init.bearer),
         'Content-Type': 'application/json',
         ...(init.headers as Record<string, string> | undefined),
       },
@@ -180,8 +192,7 @@ export class SupabaseStore implements Store {
     const res = await fetch(this.url + '/rest/v1/' + pathname, {
       ...init,
       headers: {
-        apikey: this.serviceKey,
-        Authorization: `Bearer ${this.serviceKey}`,
+        ...keyHeaders(this.serviceKey),
         'Content-Type': 'application/json',
         ...(prefer ? { Prefer: prefer } : {}),
       },
@@ -469,14 +480,20 @@ export class LocalStore implements Store {
 
 export function createStore(): Store {
   const url = process.env.SUPABASE_URL?.trim();
-  const anon = process.env.SUPABASE_ANON_KEY?.trim();
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (url && anon && service) return new SupabaseStore(url, anon, service);
+  // newer Supabase projects call these the publishable and secret keys
+  const anon = (process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY)?.trim();
+  const service = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)?.trim();
+  if (url && anon && service) {
+    if (service.startsWith('sb_publishable_') || anon.startsWith('sb_secret_')) {
+      throw new Error('The Supabase keys are swapped: the publishable key (sb_publishable_…) goes in SUPABASE_PUBLISHABLE_KEY, the secret key (sb_secret_…) in SUPABASE_SECRET_KEY.');
+    }
+    return new SupabaseStore(url, anon, service);
+  }
   if (url && (!anon || !service)) {
-    throw new Error('SUPABASE_URL is set but SUPABASE_ANON_KEY or SUPABASE_SERVICE_ROLE_KEY is missing.');
+    throw new Error('SUPABASE_URL is set but SUPABASE_PUBLISHABLE_KEY or SUPABASE_SECRET_KEY is missing.');
   }
   if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_STORE !== '1') {
-    throw new Error('Production needs Supabase: set SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY.');
+    throw new Error('Production needs Supabase: set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY.');
   }
   const file = process.env.LOCAL_DB_FILE || path.resolve('.data/local-db.json');
   console.warn(`[store] Supabase is not configured: using the local file store at ${file} (development only).`);

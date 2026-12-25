@@ -609,7 +609,7 @@
         <tr><td>Node.js</td><td class="num">${esc(h.node)}</td></tr>
       </tbody></table>`;
     $('#checklist').innerHTML = checkRows([
-      [c.store === 'supabase', 'Accounts and data in Supabase', 'Set SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY on Render, and run server/supabase/schema.sql once in Supabase’s SQL editor. Until then accounts live in a temporary file that is wiped on every deploy.'],
+      [c.store === 'supabase', 'Accounts and data in Supabase', 'Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY on Render, and run server/supabase/schema.sql once in Supabase’s SQL editor. Until then accounts live in a temporary file that is wiped on every deploy.'],
       [!!c.siteUrl, 'SITE_URL is set' + (c.siteUrl ? ` (${c.siteUrl})` : ''), 'Set SITE_URL to the site’s address (for example https://tzurathadaf.com) so payment and email links come back to the right place.'],
       [c.adminEmails.length > 0, `Admin emails: ${c.adminEmails.join(', ') || 'none set'}`, 'Set ADMIN_EMAILS on Render (comma-separated). You can also make someone admin from their user page.'],
       [c.stripe !== 'off', `Stripe: ${c.stripe}`, 'Set STRIPE_SECRET_KEY.'],
