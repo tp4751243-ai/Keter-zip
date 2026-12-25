@@ -22,6 +22,10 @@ services:
       - key: ELECTRON_SKIP_BINARY_DOWNLOAD
         value: "1"
       - key: SITE_URL
+        value: https://www.tzurathadaf.com
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
+      - key: BING_SITE_VERIFICATION
         sync: false
       - key: ADMIN_EMAILS
         sync: false

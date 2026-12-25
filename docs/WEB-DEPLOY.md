@@ -130,6 +130,28 @@ The tests:
 npx tsx scripts/web/web-site-test.ts
 ```
 
+## Search engines (SEO)
+
+Only the live site is indexed. The server decides from `SITE_ENV`:
+
+| | Live site (`SITE_ENV=live`) | Test site |
+|---|---|---|
+| `robots.txt` | allows the site, hides `/app/`, `/admin`, `/api/`, `/reset/`, names the sitemap | blocks everything |
+| `X-Robots-Tag` header | only on `/app/`, `/admin`, `/api/`, `/reset/` | `noindex` on every response |
+| `sitemap.xml` | the English page `/` and the Hebrew page `/?lang=he`, with hreflang | same, but blocked |
+
+The landing page is sent with its canonical address, hreflang alternates, link-preview tags
+(`og-image.png`), and structured data (organisation, web site, the product with its three prices,
+the FAQ, and the other spellings of the name). `/?lang=he` is sent already in Hebrew, so search
+engines index the Hebrew text. The Hebrew text lives in `site/js/landing-i18n.js`.
+
+Settings (Render → the live service → Environment):
+
+- `SITE_URL` — `https://www.tzurathadaf.com` (set in `deploy/render.live.yaml`). The bare domain redirects to it.
+- `GOOGLE_SITE_VERIFICATION` — optional: the code from Google Search Console's "HTML tag" method (only the `content` value).
+- `BING_SITE_VERIFICATION` — optional: the code from Bing Webmaster Tools' "meta tag" method.
+- `SEO_NOINDEX=1` — optional: hides even the live site from search engines.
+
 ## Things to know
 
 - **The watermark is added in the browser.** Someone technical enough could get around it. Stopping that completely would mean making the PDF on the server, which is a bigger change. The server records every export (book, pages, words, watermarked or not), so unusual use shows up in **Usage**.

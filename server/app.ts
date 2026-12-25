@@ -15,6 +15,7 @@ import {
   stripeConfigured, stripeCreateCheckout, stripeMode, stripeVerifySignature, stripeWebhookConfigured,
 } from './billing.ts';
 import { adminRouter } from './admin.ts';
+import { registerSeo } from './seo.ts';
 
 export interface AppOptions {
   store: Store;
@@ -71,6 +72,7 @@ export function createApp(opts: AppOptions) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  registerSeo(app, { siteDir, dev: !!opts.viteMiddleware });
 
   const authLimit = limiter(20, 10 * 60_000);
   const postLimit = limiter(30, 10 * 60_000);

@@ -462,6 +462,8 @@ footer { background: var(--obsidian); color: rgba(255, 255, 255, 0.6); padding: 
 .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
 .footer-links a { color: rgba(255, 255, 255, 0.7); text-decoration: none; font-size: 14.5px; }
 .footer-links a:hover { color: var(--gold-light); }
+.footer-aka { margin: 26px 0 0; font-size: 13px; line-height: 1.7; color: rgba(255, 255, 255, 0.42); max-width: 980px; }
+.footer-aka strong { color: rgba(255, 255, 255, 0.6); font-weight: 600; }
 .footer-copy { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line-dark); font-size: 13.5px; }
 
 /* ───── modals ───── */

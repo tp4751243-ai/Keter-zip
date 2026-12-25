@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import http from 'node:http';
 import { createApp } from '../../server/app.ts';
 import { LocalStore, SupabaseStore, createStore } from '../../server/store.ts';
 import { stripeVerifySignature } from '../../server/billing.ts';
@@ -71,6 +72,41 @@ async function main() {
   ok((await anon.get('/admin')).location?.startsWith('/?login=1'), '/admin sends a visitor to log in');
   ok((await anon.get('/api/me')).status === 401, '/api/me needs a login');
   ok((await anon.get('/api/admin/overview')).status === 401, 'admin API needs a login');
+
+  console.log('search engines');
+  {
+    const get = (p: string, host?: string) => fetch(base + p, { redirect: 'manual', headers: host ? { host } : {} });
+    // Test site: nothing is indexed.
+    let r = await get('/');
+    ok(r.headers.get('x-robots-tag')?.includes('noindex'), 'test site: every page says noindex');
+    ok((await get('/robots.txt').then(x => x.text())).includes('Disallow: /'), 'test site: robots.txt blocks everything');
+    // Live site.
+    const saved = { SITE_ENV: process.env.SITE_ENV, SITE_URL: process.env.SITE_URL, GOOGLE_SITE_VERIFICATION: process.env.GOOGLE_SITE_VERIFICATION };
+    Object.assign(process.env, { SITE_ENV: 'live', SITE_URL: 'https://www.tzurathadaf.com', GOOGLE_SITE_VERIFICATION: 'g-code-123' });
+    r = await get('/');
+    const en = await r.text();
+    ok(!r.headers.get('x-robots-tag'), 'live site: the landing page can be indexed');
+    ok((await get('/app/')).headers.get('x-robots-tag')?.includes('noindex') && (await get('/api/health')).headers.get('x-robots-tag')?.includes('noindex'), 'live site: the app and the API stay out of search');
+    const robots = await get('/robots.txt').then(x => x.text());
+    ok(robots.includes('Allow: /') && robots.includes('Disallow: /app/') && robots.includes('Sitemap: https://www.tzurathadaf.com/sitemap.xml'), 'live robots.txt allows the site, hides the app, names the sitemap');
+    const sm = await get('/sitemap.xml').then(x => x.text());
+    ok(sm.includes('<loc>https://www.tzurathadaf.com/</loc>') && sm.includes('?lang=he') && sm.includes('hreflang="he"'), 'sitemap lists the English and Hebrew pages with hreflang');
+    ok(en.includes('<link rel="canonical" href="https://www.tzurathadaf.com/" />') && en.includes('hreflang="he" href="https://www.tzurathadaf.com/?lang=he"'), 'English page: canonical and language alternates');
+    ok(en.includes('og:image" content="https://www.tzurathadaf.com/og-image.png"') && en.includes('google-site-verification" content="g-code-123"'), 'link preview image and Google verification tag');
+    const ld = JSON.parse(en.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]);
+    const types = ld['@graph'].map((g: any) => g['@type']);
+    ok(['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage'].every(t => types.includes(t)), 'structured data: organisation, site, product with prices, FAQ');
+    ok(ld['@graph'].find((g: any) => g['@type'] === 'Organization').alternateName.includes('Tzuras HaDaf'), 'structured data lists other spellings of the name');
+    const heRes = await get('/?lang=he');
+    const he = await heRes.text();
+    ok(he.includes('<html lang="he" dir="rtl">') && he.includes('אתם יכולים לעמד ספר') && he.includes('<link rel="canonical" href="https://www.tzurathadaf.com/?lang=he" />'), 'Hebrew page is sent in Hebrew, with its own canonical address');
+    ok(he.includes('window.TH_I18N_EN') && heRes.headers.get('content-language') === 'he', 'Hebrew page carries the English text for switching back');
+    const loc = await new Promise<string>((resolve, reject) => {
+      http.get(base + '/pricing?x=1', { headers: { host: 'tzurathadaf.com' } }, res => { res.resume(); resolve(String(res.headers.location || '')); }).on('error', reject);
+    });
+    ok(loc === 'https://www.tzurathadaf.com/pricing?x=1', 'the bare domain redirects to www');
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 
   console.log('sign up and log in');
   ok((await user.post('/api/auth/signup', { email: 'bad', password: 'longenough' })).data.error === 'BAD_EMAIL', 'rejects a bad email');
